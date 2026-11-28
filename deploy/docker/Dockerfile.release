@@ -1,0 +1,12 @@
+FROM scratch
+ARG TARGETARCH
+COPY --chown=0:0 out/${TARGETARCH}/smartspk /smartspk
+USER 65532:65532
+EXPOSE 8080
+ENV SMARTSPK_CONFIG=/etc/smartspk/smartspk.toml
+LABEL org.opencontainers.image.source="https://github.com/SoulInfernoDE/smartspk" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later" \
+      org.opencontainers.image.description="Package registry for Synology Package Center"
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD ["/smartspk", "healthcheck"]
+ENTRYPOINT ["/smartspk"]
+CMD ["serve", "/packages"]

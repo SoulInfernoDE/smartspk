@@ -1,0 +1,22 @@
+# smartspk behind a reverse proxy that terminates HTTPS.
+services:
+  smartspk:
+    image: ghcr.io/soulinfernode/smartspk:0.1.0
+    restart: unless-stopped
+    # Only a proxy on this machine can connect. Remove "127.0.0.1:" if the proxy
+    # runs on another one.
+    ports:
+      - "127.0.0.1:8085:8080"
+    volumes:
+      - ./packages:/packages:ro
+      - ./smartspk.toml:/etc/smartspk/smartspk.toml:ro
+    # Files must be readable for this user, see `smartspk doctor`.
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 128m
+    # Optional; some NAS kernels do not support these and refuse to start:
+    # pids_limit: 64
+    # cpus: 1.0
