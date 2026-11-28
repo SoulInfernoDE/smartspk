@@ -1,0 +1,500 @@
+# Failure mode and effects analysis. `cargo xtask fmea` checks this file and writes
+# docs/en/fmea.md and docs/de/fmea.md. Every row names its tests as
+# "file::test" or, for checks outside of the test suite, as "ci:text", which has
+# to appear in a workflow. From the version in `since` on, they must exist.
+
+[[area]]
+en = "Upload"
+de = "Upload"
+
+[[area.row]]
+id = "U1"
+since = "0.3.0"
+severity = 10
+before = { occurrence = 5, detection = 7 }
+after = { occurrence = 2, detection = 3 }
+tests = []
+en = { failure = "Foreign SPK under a known package name", effect = "Malicious code on many devices", cause = "Stolen token", measure = "Tokens per package, with expiry and network; new versions wait for a release with another right; notification" }
+de = { failure = "Fremdes SPK unter bekanntem Paketnamen", effect = "Schadcode auf vielen Geräten", cause = "Gestohlener Token", measure = "Token je Paket, mit Ablauf und Netz; neue Versionen warten auf Freigabe mit anderem Recht; Meldung" }
+
+[[area.row]]
+id = "U2"
+since = "0.3.0"
+severity = 10
+before = { occurrence = 4, detection = 6 }
+after = { occurrence = 2, detection = 3 }
+tests = []
+en = { failure = "A new package name captures a foreign package", effect = "A device takes the wrong package as an update", cause = "Names can be chosen freely", measure = "Only the admin creates names; list of blocked names" }
+de = { failure = "Neuer Paketname kapert ein fremdes Paket", effect = "Gerät nimmt das falsche Paket als Aktualisierung", cause = "Namen frei wählbar", measure = "Namen legt nur der Admin an; Sperrliste" }
+
+[[area.row]]
+id = "U3"
+since = "0.2.0"
+severity = 9
+before = { occurrence = 4, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = []
+en = { failure = "An existing version is replaced", effect = "Same version, other content", cause = "Versions are not immutable", measure = "Unique in the database, file stored by SHA-256, withdrawal only" }
+de = { failure = "Vorhandene Version wird ersetzt", effect = "Gleiche Version, anderer Inhalt", cause = "Fehlende Unveränderlichkeit", measure = "Eindeutig in der Datenbank, Datei nach SHA-256, nur Zurückziehen" }
+
+[[area.row]]
+id = "U4"
+since = "0.2.0"
+severity = 7
+before = { occurrence = 5, detection = 4 }
+after = { occurrence = 2, detection = 2 }
+tests = []
+en = { failure = "An interrupted upload is offered", effect = "Installation fails", cause = "File visible before it is complete", measure = "Temporary file, fsync, atomic rename, then the database entry" }
+de = { failure = "Abgebrochener Upload wird angeboten", effect = "Installation schlägt fehl", cause = "Datei vor Abschluss sichtbar", measure = "Temporäre Datei, fsync, atomares Umbenennen, dann Datenbankeintrag" }
+
+[[area.row]]
+id = "U5"
+since = "0.3.0"
+severity = 7
+before = { occurrence = 6, detection = 4 }
+after = { occurrence = 2, detection = 2 }
+tests = []
+en = { failure = "The disk fills up", effect = "Service stops", cause = "No limits", measure = "Limits per token and in total, minimum free space, feed runs from memory" }
+de = { failure = "Platte läuft voll", effect = "Dienst steht", cause = "Keine Grenzen", measure = "Grenzen je Token und gesamt, Mindestplatz, Feed läuft aus dem RAM" }
+
+[[area]]
+en = "Reading and checking packages"
+de = "Pakete lesen und prüfen"
+
+[[area.row]]
+id = "P1"
+since = "0.1.0"
+severity = 6
+before = { occurrence = 6, detection = 4 }
+after = { occurrence = 3, detection = 2 }
+tests = ["crates/spk-format/tests/robustness.rs::damaged_packages_never_panic", "crates/spk-format/tests/robustness.rs::random_bytes_never_panic", "crates/spk-format/tests/robustness.rs::limits_hold", "crates/spk-format/tests/robustness.rs::many_entries_are_read_in_reasonable_time"]
+en = { failure = "The parser crashes or hangs", effect = "Checks stop", cause = "Manipulated archive", measure = "Own strict parser with limits, no unpacking, property tests; separate process from 0.2" }
+de = { failure = "Parser stürzt ab oder hängt", effect = "Prüfungen stehen", cause = "Manipuliertes Archiv", measure = "Eigener strenger Parser mit Grenzen, kein Entpacken, Property-Tests; eigener Prozess ab 0.2" }
+
+[[area.row]]
+id = "P2"
+since = "0.1.0"
+severity = 10
+before = { occurrence = 3, detection = 7 }
+after = { occurrence = 1, detection = 4 }
+tests = ["crates/smartspk/src/sandbox.rs::the_call_filter_forbids_writing_programs_and_connections", "crates/smartspk/src/sandbox.rs::the_file_sandbox_leaves_only_the_folder", "crates/smartspk/tests/program.rs::the_mcp_server_speaks_only_the_protocol_and_ends_with_its_client"]
+en = { failure = "The parser leads to code execution", effect = "Server taken over", cause = "Error in a library", measure = "No unsafe code of our own, no C parser, sandbox without writing, programs and network" }
+de = { failure = "Parser führt zu Codeausführung", effect = "Server übernommen", cause = "Fehler in einer Bibliothek", measure = "Kein eigenes unsafe, kein C-Parser, Sandbox ohne Schreiben, Programme und Netz" }
+
+[[area.row]]
+id = "P3"
+since = "0.1.0"
+severity = 8
+before = { occurrence = 5, detection = 7 }
+after = { occurrence = 2, detection = 3 }
+tests = ["crates/spk-format/tests/corpus.rs::every_corpus_case_gives_exactly_the_expected_findings", "crates/spk-format/tests/corpus.rs::accepted_packages_look_the_same_to_a_common_tar_library", "crates/spk-format/src/info.rs::reports_everything_ambiguous"]
+en = { failure = "A package is read differently than by DSM", effect = "Wrong package for a device, filter bypassed", cause = "Duplicate or ambiguous content", measure = "Everything ambiguous is an error; neutral test corpus; comparison with a common tar library" }
+de = { failure = "Paket wird anders gelesen als von DSM", effect = "Falsches Paket für ein Gerät, Filter umgangen", cause = "Doppelter oder mehrdeutiger Inhalt", measure = "Alles Mehrdeutige ist ein Fehler; neutraler Testkorpus; Vergleich mit einer üblichen tar-Bibliothek" }
+
+[[area.row]]
+id = "P4"
+since = "0.6.0"
+severity = 9
+before = { occurrence = 5, detection = 8 }
+after = { occurrence = 2, detection = 4 }
+tests = []
+en = { failure = "The linter misses malicious code", effect = "Users trust wrongly", cause = "The linter is not a virus scanner", measure = "Clear wording in the catalog and documentation, shown origin, optional external scanner" }
+de = { failure = "Linter übersieht Schadcode", effect = "Nutzer vertrauen zu Unrecht", cause = "Der Linter ist kein Virenscanner", measure = "Klare Worte in Katalog und Doku, gezeigte Herkunft, optionaler externer Scanner" }
+
+[[area.row]]
+id = "P5"
+since = "0.1.0"
+severity = 6
+before = { occurrence = 5, detection = 5 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/spk-format/src/finding.rs::values_from_packages_cannot_disturb_a_terminal", "crates/smartspk/src/report.rs::a_package_cannot_inject_workflow_commands"]
+en = { failure = "Texts from a package control a terminal or a CI run", effect = "Misleading output, injected commands", cause = "Control characters, workflow commands", measure = "Every text from a package is made harmless before output" }
+de = { failure = "Texte aus einem Paket steuern Terminal oder CI", effect = "Irreführende Ausgabe, eingeschleuste Befehle", cause = "Steuerzeichen, Workflow-Befehle", measure = "Jeder Text aus einem Paket wird vor der Ausgabe entschärft" }
+
+[[area]]
+en = "Feed and delivery"
+de = "Feed und Auslieferung"
+
+[[area.row]]
+id = "F1"
+since = "0.1.0"
+severity = 7
+before = { occurrence = 5, detection = 5 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/spk-format/src/arch.rs::every_platform_matches_exactly_its_family", "crates/spk-format/src/arch.rs::unknown_platform_only_gets_noarch_or_exact", "crates/spk-format/src/device.rs::exclusions_and_models", "crates/spk-format/src/device.rs::firmware_limits"]
+en = { failure = "A package for the wrong architecture is offered", effect = "Package does not start", cause = "Platform missing in the table", measure = "Unknown platforms only get noarch; table compared with spksrc every week" }
+de = { failure = "Paket für die falsche Architektur wird angeboten", effect = "Paket startet nicht", cause = "Plattform fehlt in der Tabelle", measure = "Unbekannte Plattformen erhalten nur noarch; Tabelle wöchentlich mit spksrc verglichen" }
+
+[[area.row]]
+id = "F2"
+since = "0.1.0"
+severity = 8
+before = { occurrence = 4, detection = 6 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk/tests/program.rs::changed_files_are_never_delivered_unchecked", "crates/smartspk/src/catalog.rs::a_half_copied_file_is_refused_until_it_is_complete", "crates/smartspk/src/catalog.rs::changed_files_are_read_again_and_unchanged_files_are_not"]
+en = { failure = "A file is delivered that was not checked", effect = "Installation fails or runs unchecked content", cause = "File changed after the check", measure = "Identity of the file is checked on every download and during it" }
+de = { failure = "Ungeprüfte Datei wird ausgeliefert", effect = "Installation scheitert oder ungeprüfter Inhalt läuft", cause = "Datei nach der Prüfung verändert", measure = "Identität der Datei wird bei jedem Download und währenddessen geprüft" }
+
+[[area.row]]
+id = "F3"
+since = "0.4.0"
+severity = 8
+before = { occurrence = 4, detection = 5 }
+after = { occurrence = 1, detection = 2 }
+tests = []
+en = { failure = "A withdrawn version stays visible", effect = "A faulty package is still installed", cause = "Stale cached answers", measure = "Cached answers belong to one catalog, which is replaced as a whole" }
+de = { failure = "Zurückgezogene Version bleibt sichtbar", effect = "Fehlerhaftes Paket wird weiter installiert", cause = "Veraltete Antworten", measure = "Zwischengespeicherte Antworten gehören zu einem Katalog, der im Ganzen getauscht wird" }
+
+[[area.row]]
+id = "F4"
+since = "0.4.0"
+severity = 9
+before = { occurrence = 3, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = []
+en = { failure = "A private package appears in a public feed", effect = "Data leak", cause = "Cache without the feed as key", measure = "Feed is part of every key and signature; private is the default" }
+de = { failure = "Privates Paket in öffentlichem Feed", effect = "Datenabfluss", cause = "Cache ohne Feed als Schlüssel", measure = "Feed ist Teil jedes Schlüssels und jeder Signatur; privat ist Vorgabe" }
+
+[[area.row]]
+id = "F5"
+since = "0.4.0"
+severity = 7
+before = { occurrence = 5, detection = 6 }
+after = { occurrence = 2, detection = 2 }
+tests = []
+en = { failure = "A secret appears in logs", effect = "Access to a private feed", cause = "Full address logged", measure = "Shortened paths in logs; several keys, revoked one by one" }
+de = { failure = "Geheimnis steht in Protokollen", effect = "Zugang zum privaten Feed", cause = "Adresse vollständig protokolliert", measure = "Gekürzte Pfade in Protokollen; mehrere Schlüssel, einzeln widerrufbar" }
+
+[[area.row]]
+id = "F6"
+since = "0.8.0"
+severity = 6
+before = { occurrence = 5, detection = 3 }
+after = { occurrence = 2, detection = 2 }
+tests = []
+en = { failure = "No feed while the database is down", effect = "No updates", cause = "Feed depends on the database", measure = "Catalog in memory and as a checked file on disk" }
+de = { failure = "Kein Feed während Datenbankausfall", effect = "Keine Aktualisierungen", cause = "Feed hängt an der Datenbank", measure = "Katalog im RAM und als geprüfte Datei auf Platte" }
+
+[[area.row]]
+id = "F7"
+since = "0.1.0"
+severity = 7
+before = { occurrence = 4, detection = 5 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/src/catalog.rs::the_same_version_twice_is_not_offered_at_all"]
+en = { failure = "Two different files for the same version", effect = "It depends on chance which one is installed", cause = "File copied or replaced by mistake", measure = "Neither of them is offered, with a message naming both" }
+de = { failure = "Zwei verschiedene Dateien für dieselbe Version", effect = "Zufall entscheidet, welche installiert wird", cause = "Datei versehentlich kopiert oder ersetzt", measure = "Keine von beiden wird angeboten, mit Meldung beider Namen" }
+
+[[area.row]]
+id = "F8"
+since = "0.1.0"
+severity = 6
+before = { occurrence = 6, detection = 4 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk/src/conn.rs::a_peer_that_does_not_read_is_dropped", "crates/smartspk/src/conn.rs::the_number_of_connections_is_limited_and_shutdown_is_clean", "crates/smartspk/src/server.rs::prepared_answers_stay_in_bounded_memory", "crates/smartspk/src/limiter.rs::memory_is_bounded_under_a_flood", "crates/smartspk/src/limiter.rs::refills_over_time_and_counts_every_client_alone"]
+en = { failure = "Slow or numerous clients block the service", effect = "Outage", cause = "No limits", measure = "Limits for connections, requests, downloads, header and write time, memory" }
+de = { failure = "Langsame oder zahlreiche Clients blockieren den Dienst", effect = "Ausfall", cause = "Keine Grenzen", measure = "Grenzen für Verbindungen, Anfragen, Downloads, Kopf- und Schreibzeit, Speicher" }
+
+[[area.row]]
+id = "F9"
+since = "0.1.0"
+severity = 8
+before = { occurrence = 4, detection = 5 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/program.rs::requests_that_are_not_from_a_device", "crates/smartspk/src/server.rs::escapes_html", "crates/smartspk/src/feed.rs::renders_what_package_center_reads", "crates/spk-format/src/png.rs::reads_dimensions_and_refuses_polyglots"]
+en = { failure = "Content of a package runs in a browser", effect = "Foreign code in the browser or the DSM desktop", cause = "Description, link or icon not checked", measure = "Everything escaped, strict CSP without scripts, only http(s) links, checked PNG only" }
+de = { failure = "Inhalt eines Pakets läuft im Browser", effect = "Fremder Code im Browser oder DSM-Desktop", cause = "Beschreibung, Link oder Symbol ungeprüft", measure = "Alles maskiert, strikte CSP ohne Skripte, nur http(s)-Links, nur geprüfte PNG" }
+
+[[area]]
+en = "Database"
+de = "Datenbank"
+
+[[area.row]]
+id = "D1"
+since = "0.2.0"
+severity = 8
+before = { occurrence = 3, detection = 5 }
+after = { occurrence = 2, detection = 2 }
+tests = []
+en = { failure = "Database damaged", effect = "Tokens, audit and channels lost", cause = "Crash, network drive, SQLite bug", measure = "SQLite 3.51.3 or newer enforced, WAL on local disks only, synchronous=FULL, check at start, online backup" }
+de = { failure = "Datenbank beschädigt", effect = "Tokens, Audit, Kanäle verloren", cause = "Absturz, Netzlaufwerk, SQLite-Fehler", measure = "SQLite ab 3.51.3 erzwungen, WAL nur lokal, synchronous=FULL, Prüfung beim Start, Online-Backup" }
+
+[[area.row]]
+id = "D2"
+since = "0.2.0"
+severity = 8
+before = { occurrence = 4, detection = 4 }
+after = { occurrence = 2, detection = 2 }
+tests = []
+en = { failure = "Schema migration fails", effect = "Service does not start", cause = "Skipped versions, interruption", measure = "Backup before the migration, every earlier version tested" }
+de = { failure = "Schema-Migration misslingt", effect = "Dienst startet nicht", cause = "Versionssprung, Abbruch", measure = "Backup vor der Migration, jede Vorversion getestet" }
+
+[[area.row]]
+id = "D3"
+since = "0.8.0"
+severity = 9
+before = { occurrence = 5, detection = 7 }
+after = { occurrence = 2, detection = 2 }
+tests = []
+en = { failure = "Databases behave differently", effect = "Rights or uniqueness differ", cause = "Collation, case, transactions", measure = "Fixed binary collation, serialized critical steps, the same test suite for all" }
+de = { failure = "Datenbanken verhalten sich verschieden", effect = "Rechte oder Eindeutigkeit anders", cause = "Kollation, Groß/Klein, Transaktionen", measure = "Feste binäre Kollation, serialisierte kritische Schritte, gleiche Testsuite für alle" }
+
+[[area.row]]
+id = "D4"
+since = "0.8.0"
+severity = 8
+before = { occurrence = 4, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = []
+en = { failure = "Unencrypted connection to the database", effect = "Credentials can be read", cause = "TLS optional", measure = "Verified TLS required except on loopback and Unix sockets; password from a file only" }
+de = { failure = "Unverschlüsselte Verbindung zur Datenbank", effect = "Zugangsdaten mitlesbar", cause = "TLS optional", measure = "Geprüftes TLS Pflicht außer Loopback und Unix-Socket; Passwort nur aus Datei" }
+
+[[area.row]]
+id = "D5"
+since = "0.2.0"
+severity = 9
+before = { occurrence = 5, detection = 7 }
+after = { occurrence = 2, detection = 2 }
+tests = []
+en = { failure = "A backup cannot be restored", effect = "Total loss", cause = "Backup never tested", measure = "Backup reads its result back; neutral format; documented exercise" }
+de = { failure = "Backup nicht wiederherstellbar", effect = "Totalverlust", cause = "Backup nie geprüft", measure = "Backup liest das Ergebnis zurück; neutrales Format; dokumentierte Übung" }
+
+[[area]]
+en = "Access and administration"
+de = "Zugang und Verwaltung"
+
+[[area.row]]
+id = "Z1"
+since = "0.3.0"
+severity = 9
+before = { occurrence = 3, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = []
+en = { failure = "Token stored or logged in plain text", effect = "Abuse after a data leak", cause = "Programming error", measure = "Hash only, own type without output, recognizable prefix for secret scanners" }
+de = { failure = "Token im Klartext gespeichert oder protokolliert", effect = "Missbrauch nach Datenleck", cause = "Programmierfehler", measure = "Nur Hash, eigener Typ ohne Ausgabe, erkennbares Präfix für Secret-Scanner" }
+
+[[area.row]]
+id = "Z2"
+since = "0.7.0"
+severity = 10
+before = { occurrence = 3, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = []
+en = { failure = "A forged OIDC token is accepted", effect = "Foreign CI publishes", cause = "Issuer, audience or repository not bound", measure = "Fixed issuers, audience, repository ID, workflow and environment; asymmetric algorithms only" }
+de = { failure = "Gefälschtes OIDC-Token akzeptiert", effect = "Fremde CI veröffentlicht", cause = "Aussteller, Empfänger oder Repository nicht gebunden", measure = "Feste Aussteller, Empfänger, Repository-ID, Workflow, Umgebung; nur asymmetrische Verfahren" }
+
+[[area.row]]
+id = "Z3"
+since = "0.1.0"
+severity = 6
+before = { occurrence = 5, detection = 5 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk/src/server.rs::forwarded_addresses_count_only_from_trusted_proxies", "crates/smartspk/src/limiter.rs::ipv6_clients_share_the_limit_of_their_network", "crates/smartspk/tests/program.rs::networks_and_rates_are_limited"]
+en = { failure = "Limits are bypassed with X-Forwarded-For", effect = "Overload, network restriction bypassed", cause = "Proxy chain evaluated wrongly", measure = "Header counts only from named proxies, from the right; IPv6 per /64" }
+de = { failure = "Grenzen werden über X-Forwarded-For umgangen", effect = "Überlast, Netzbeschränkung umgangen", cause = "Proxy-Kette falsch ausgewertet", measure = "Kopfzeile zählt nur von genannten Proxys, von rechts; IPv6 je /64" }
+
+[[area]]
+en = "MCP"
+de = "MCP"
+
+[[area.row]]
+id = "M1"
+since = "0.1.0"
+severity = 9
+before = { occurrence = 5, detection = 5 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/src/mcp.rs::nothing_outside_the_released_folders_can_be_reached", "crates/smartspk/src/mcp.rs::several_folders_are_kept_apart", "crates/smartspk/src/catalog.rs::links_and_pipes_are_never_followed", "crates/smartspk/src/catalog.rs::a_pipe_does_not_block_the_server"]
+en = { failure = "A client reads files outside the released folders", effect = "Data leak", cause = "Path traversal, links, race", measure = "Only plain relative names of SPK files, real path compared, no links, file sandbox, uniform answer" }
+de = { failure = "Client liest Dateien außerhalb der freigegebenen Ordner", effect = "Datenabfluss", cause = "Pfadausbruch, Verknüpfungen, Wettlauf", measure = "Nur einfache relative Namen von SPK-Dateien, echter Pfad verglichen, keine Verknüpfungen, Datei-Sandbox, einheitliche Antwort" }
+
+[[area.row]]
+id = "M2"
+since = "0.1.0"
+severity = 9
+before = { occurrence = 7, detection = 6 }
+after = { occurrence = 2, detection = 4 }
+tests = ["crates/smartspk/src/mcp.rs::texts_from_packages_stay_data"]
+en = { failure = "A package contains instructions for the model", effect = "The model acts against the user's interest", cause = "Texts look like instructions", measure = "Texts only below data with a notice, hidden characters made visible, none in prompts; no tool can change anything" }
+de = { failure = "Paket enthält Anweisungen an das Modell", effect = "Modell handelt gegen das Interesse des Nutzers", cause = "Texte sehen wie Anweisungen aus", measure = "Texte nur unter data mit Hinweis, verborgene Zeichen sichtbar gemacht, keine in Prompts; kein Werkzeug kann etwas ändern" }
+
+[[area.row]]
+id = "M3"
+since = "0.1.0"
+severity = 10
+before = { occurrence = 4, detection = 5 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/src/mcp.rs::every_tool_only_reads_and_says_so"]
+en = { failure = "A tool changes something without a person deciding", effect = "Unwanted publication or deletion", cause = "Writing tool, wrong annotation", measure = "Only reading tools, enforced by the sandbox; later changing tools need a separate right and a confirmation" }
+de = { failure = "Werkzeug ändert etwas ohne Entscheidung eines Menschen", effect = "Ungewollte Veröffentlichung oder Löschung", cause = "Schreibendes Werkzeug, falsche Kennzeichnung", measure = "Nur lesende Werkzeuge, durch die Sandbox erzwungen; spätere ändernde brauchen ein eigenes Recht und eine Bestätigung" }
+
+[[area.row]]
+id = "M4"
+since = "0.1.0"
+severity = 5
+before = { occurrence = 5, detection = 5 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/src/mcp.rs::every_line_of_output_is_a_message_and_many_calls_are_queued", "crates/smartspk/tests/program.rs::the_mcp_server_speaks_only_the_protocol_and_ends_with_its_client"]
+en = { failure = "Foreign output between the messages", effect = "Connection breaks", cause = "Log on standard output", measure = "Log on standard error only" }
+de = { failure = "Fremde Ausgaben zwischen den Nachrichten", effect = "Verbindung bricht ab", cause = "Protokoll auf der Standardausgabe", measure = "Protokoll nur auf der Standardfehlerausgabe" }
+
+[[area.row]]
+id = "M5"
+since = "0.1.0"
+severity = 6
+before = { occurrence = 5, detection = 4 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk/src/mcp.rs::broken_and_oversized_messages_do_not_stop_the_server", "crates/smartspk/src/mcp.rs::wrong_arguments_are_refused", "crates/smartspk/src/mcp.rs::long_lists_come_in_pages"]
+en = { failure = "Messages exhaust memory or time", effect = "Server or computer stalls", cause = "No limits", measure = "Limits for messages, results, pages, parallel calls and time; strict arguments" }
+de = { failure = "Nachrichten erschöpfen Speicher oder Zeit", effect = "Server oder Rechner steht", cause = "Keine Grenzen", measure = "Grenzen für Nachrichten, Ergebnisse, Seiten, parallele Aufrufe und Zeit; strenge Argumente" }
+
+[[area.row]]
+id = "M6"
+since = "0.1.0"
+severity = 6
+before = { occurrence = 4, detection = 5 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk/src/mcp.rs::both_protocol_generations_work", "crates/smartspk/src/mcp.rs::resources_prompts_and_completion_work"]
+en = { failure = "Client and server misunderstand each other", effect = "Wrong results or no connection", cause = "Protocol revisions differ", measure = "Official SDK; tests with plain messages for the current and the previous revision" }
+de = { failure = "Client und Server missverstehen sich", effect = "Falsche Ergebnisse oder keine Verbindung", cause = "Verschiedene Protokollfassungen", measure = "Offizielles SDK; Tests mit rohen Nachrichten für die aktuelle und die vorige Fassung" }
+
+[[area.row]]
+id = "M7"
+since = "0.7.0"
+severity = 10
+before = { occurrence = 4, detection = 6 }
+after = { occurrence = 1, detection = 3 }
+tests = []
+en = { failure = "MCP over the network accepts a foreign token or origin", effect = "Foreign clients act for the user", cause = "Audience or origin not checked, DNS rebinding", measure = "Audience-bound tokens, origin and host check, never forwarding tokens, off by default" }
+de = { failure = "MCP über das Netz nimmt ein fremdes Token oder fremde Herkunft an", effect = "Fremde Clients handeln für den Nutzer", cause = "Empfänger oder Herkunft ungeprüft, DNS-Rebinding", measure = "Empfängergebundene Tokens, Prüfung von Herkunft und Host, nie Tokens weiterreichen, ab Werk aus" }
+
+[[area]]
+en = "Sources and network"
+de = "Quellen und Netz"
+
+[[area.row]]
+id = "Q1"
+since = "0.5.0"
+severity = 8
+before = { occurrence = 4, detection = 6 }
+after = { occurrence = 2, detection = 2 }
+tests = []
+en = { failure = "Fetching reaches internal services (SSRF)", effect = "Internal services exposed", cause = "Redirect, changing DNS answer", measure = "Address checked after resolution and kept, private networks only if named" }
+de = { failure = "Abruf erreicht interne Dienste (SSRF)", effect = "Interne Dienste offengelegt", cause = "Weiterleitung, wechselnde DNS-Antwort", measure = "Adresse nach Auflösung geprüft und festgehalten, private Netze nur ausdrücklich" }
+
+[[area.row]]
+id = "Q2"
+since = "0.7.0"
+severity = 10
+before = { occurrence = 3, detection = 8 }
+after = { occurrence = 2, detection = 4 }
+tests = []
+en = { failure = "A source release was taken over", effect = "Malicious code is imported", cause = "Account of the source stolen", measure = "Same check and release as uploads, attestation can be required" }
+de = { failure = "Übernommenes Quell-Release", effect = "Schadcode wird eingespielt", cause = "Konto der Quelle gestohlen", measure = "Gleiche Prüfung und Freigabe wie beim Upload, Attestierung erzwingbar" }
+
+[[area]]
+en = "Operation"
+de = "Betrieb"
+
+[[area.row]]
+id = "B1"
+since = "0.1.0"
+severity = 4
+before = { occurrence = 7, detection = 3 }
+after = { occurrence = 4, detection = 1 }
+tests = ["crates/smartspk/src/config.rs::an_unreadable_file_is_explained_with_owner_and_mode", "crates/smartspk/tests/program.rs::an_unreadable_folder_is_explained"]
+en = { failure = "A file or folder cannot be read", effect = "Start fails without a useful message", cause = "Mode 0600, wrong owner", measure = "The message names file, owner, mode and user" }
+de = { failure = "Datei oder Ordner nicht lesbar", effect = "Start scheitert ohne brauchbare Meldung", cause = "Modus 0600, falscher Besitzer", measure = "Meldung nennt Datei, Besitzer, Modus und Benutzer" }
+
+[[area.row]]
+id = "B2"
+since = "0.1.0"
+severity = 6
+before = { occurrence = 4, detection = 4 }
+after = { occurrence = 1, detection = 1 }
+tests = ["crates/smartspk/src/server.rs::a_panicking_request_does_not_take_the_server_down"]
+en = { failure = "A panic in a request ends the service", effect = "Outage", cause = "panic = \"abort\"", measure = "panic = \"unwind\", every request isolated" }
+de = { failure = "Panik in einer Anfrage beendet den Dienst", effect = "Ausfall", cause = "panic = \"abort\"", measure = "panic = \"unwind\", jede Anfrage isoliert" }
+
+[[area.row]]
+id = "B3"
+since = "0.1.0"
+severity = 8
+before = { occurrence = 5, detection = 6 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk/src/config.rs::exposing_the_server_takes_a_decision", "crates/smartspk/src/config.rs::the_defaults_are_private", "crates/smartspk/tests/program.rs::unsafe_settings_do_not_start", "crates/smartspk/src/doctor.rs::names_what_is_wrong"]
+en = { failure = "Unsafe default or example", effect = "Server open to the internet by accident", cause = "Example used unchanged", measure = "Loopback by default, exposure takes two explicit settings, doctor" }
+de = { failure = "Unsichere Vorgabe oder unsicheres Beispiel", effect = "Server versehentlich offen im Internet", cause = "Beispiel unverändert übernommen", measure = "Loopback als Vorgabe, Öffnen braucht zwei ausdrückliche Angaben, doctor" }
+
+[[area.row]]
+id = "B4"
+since = "0.7.0"
+severity = 5
+before = { occurrence = 4, detection = 6 }
+after = { occurrence = 3, detection = 3 }
+tests = []
+en = { failure = "The clock of the server is wrong", effect = "Tokens invalid or valid too long", cause = "No NTP", measure = "Deviation is reported, tolerance limited" }
+de = { failure = "Uhr des Servers falsch", effect = "Tokens ungültig oder zu lange gültig", cause = "Kein NTP", measure = "Abweichung wird gemeldet, Toleranz begrenzt" }
+
+[[area.row]]
+id = "B5"
+since = "0.1.0"
+severity = 7
+before = { occurrence = 5, detection = 7 }
+after = { occurrence = 2, detection = 3 }
+tests = ["ci:SMARTSPK_REQUIRE_SANDBOX", "crates/smartspk/src/sandbox.rs::the_call_filter_forbids_writing_programs_and_connections"]
+en = { failure = "The sandbox is inactive and nobody notices", effect = "Errors have more serious consequences", cause = "Kernel without Landlock, test skips itself", measure = "State is logged at every start; two independent layers; CI requires both" }
+de = { failure = "Sandbox ist inaktiv, und niemand merkt es", effect = "Fehler haben schwerere Folgen", cause = "Kernel ohne Landlock, Test überspringt sich", measure = "Zustand steht bei jedem Start im Protokoll; zwei unabhängige Schichten; CI verlangt beide" }
+
+[[area.row]]
+id = "B6"
+since = "0.1.0"
+severity = 5
+before = { occurrence = 4, detection = 5 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/program.rs::the_server_shuts_down_cleanly", "crates/smartspk/tests/program.rs::the_health_check_follows_the_server"]
+en = { failure = "Stopping or supervising fails", effect = "Interrupted downloads, hanging container", cause = "Signals not handled", measure = "Clean shutdown on SIGTERM, health check without extra programs" }
+de = { failure = "Beenden oder Überwachen misslingt", effect = "Abgebrochene Downloads, hängender Container", cause = "Signale unbehandelt", measure = "Sauberes Ende bei SIGTERM, Zustandsprüfung ohne Zusatzprogramme" }
+
+[[area]]
+en = "Supply chain and project"
+de = "Lieferkette und Projekt"
+
+[[area.row]]
+id = "L1"
+since = "0.1.0"
+severity = 10
+before = { occurrence = 2, detection = 8 }
+after = { occurrence = 1, detection = 3 }
+tests = ["ci:actions/attest@"]
+en = { failure = "Manipulated smartspk release", effect = "Every operator affected", cause = "CI or account taken over", measure = "Builds on GitHub Actions only, actions pinned by hash, protected environment, attestation, MFA" }
+de = { failure = "Manipuliertes smartspk-Release", effect = "Alle Betreiber betroffen", cause = "CI oder Konto übernommen", measure = "Builds nur in GitHub Actions, Actions per Hash, geschützte Umgebung, Attestierung, MFA" }
+
+[[area.row]]
+id = "L2"
+since = "0.1.0"
+severity = 8
+before = { occurrence = 6, detection = 4 }
+after = { occurrence = 3, detection = 2 }
+tests = ["ci:cargo deny", "ci:cargo audit"]
+en = { failure = "Vulnerable dependency", effect = "Depends on the finding", cause = "Late update", measure = "Daily check, fix as a patch release, short list of dependencies" }
+de = { failure = "Verwundbare Abhängigkeit", effect = "Abhängig vom Fund", cause = "Spätes Update", measure = "Tägliche Prüfung, Korrektur als Patch-Release, kurze Abhängigkeitsliste" }
+
+[[area.row]]
+id = "L3"
+since = "0.1.0"
+severity = 9
+before = { occurrence = 4, detection = 5 }
+after = { occurrence = 1, detection = 2 }
+tests = ["ci:xtask private", "xtask/src/hygiene.rs::bait_is_found"]
+en = { failure = "Private data get into the repository", effect = "Privacy violated, cannot be undone", cause = "Address, path or e-mail overlooked", measure = "Check before every push, general check in CI, builds on GitHub only" }
+de = { failure = "Private Daten gelangen ins Repository", effect = "Datenschutz verletzt, nicht rückholbar", cause = "Adresse, Pfad oder E-Mail übersehen", measure = "Prüfung vor jedem Push, allgemeine Prüfung in der CI, Builds nur auf GitHub" }
+
+[[area.row]]
+id = "L4"
+since = "0.1.0"
+severity = 6
+before = { occurrence = 5, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = ["ci:xtask fmea", "ci:xtask languages", "crates/smartspk/src/i18n.rs::german_and_english_have_the_same_messages_and_placeholders", "crates/smartspk/src/i18n.rs::every_finding_has_a_text_and_a_help_text"]
+en = { failure = "Documentation, texts and FMEA fall behind the code", effect = "Wrong expectations, missing tests", cause = "No automatic comparison", measure = "CI compares languages, generated pages and the FMEA with the code" }
+de = { failure = "Doku, Texte und FMEA hinken dem Code hinterher", effect = "Falsche Erwartungen, fehlende Tests", cause = "Kein automatischer Abgleich", measure = "CI vergleicht Sprachen, erzeugte Seiten und FMEA mit dem Code" }
