@@ -1,0 +1,3 @@
+# A global PAX path renames every following entry.
+findings = ["pax-record"]
+tweak = "pax-global-path"

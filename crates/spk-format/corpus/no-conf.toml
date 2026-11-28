@@ -1,0 +1,3 @@
+# Without conf.
+findings = ["missing-conf", "missing-privilege"]
+remove = ["conf/privilege"]

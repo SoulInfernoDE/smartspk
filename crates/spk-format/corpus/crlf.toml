@@ -1,0 +1,11 @@
+# Windows line endings.
+findings = ["info-line-ending"]
+info = """
+package=\"demo\"\r
+version=\"1.0.0-1\"\r
+os_min_ver=\"7.0-40000\"\r
+description=\"Demonstration package\"\r
+arch=\"noarch\"\r
+maintainer=\"Example\"\r
+checksum=\"{payload_md5}\"\r
+"""

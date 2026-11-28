@@ -1,0 +1,6 @@
+# A GNU long name.
+findings = []
+
+[[entry]]
+path = "ui/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png"
+text = '''x'''

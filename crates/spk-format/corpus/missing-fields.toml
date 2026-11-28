@@ -1,0 +1,5 @@
+# Only the name.
+findings = ["missing-field", "missing-field", "missing-field", "missing-field", "missing-field", "checksum-missing"]
+info = '''
+package="demo"
+'''

@@ -1,0 +1,7 @@
+# run-as root for one script.
+findings = ["privilege-root"]
+remove = ["conf/privilege"]
+
+[[entry]]
+path = "conf/privilege"
+text = '''{"defaults":{"run-as":"package"},"ctrl-script":[{"action":"preinst","run-as":"root"}]}'''

@@ -1,0 +1,7 @@
+# An icon in the size of DSM 6.
+findings = ["icon-size"]
+remove = ["PACKAGE_ICON.PNG"]
+
+[[entry]]
+path = "PACKAGE_ICON.PNG"
+png = [72, 72]

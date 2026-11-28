@@ -1,0 +1,3 @@
+# Without icons.
+findings = ["icon-missing", "icon-missing"]
+remove = ["PACKAGE_ICON.PNG", "PACKAGE_ICON_256.PNG"]

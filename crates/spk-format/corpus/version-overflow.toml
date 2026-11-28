@@ -1,0 +1,11 @@
+# A number above 2^31-1.
+findings = ["version-format"]
+info = '''
+package="demo"
+version="1.0.0-2147483648"
+os_min_ver="7.0-40000"
+description="Demonstration package"
+arch="noarch"
+maintainer="Example"
+checksum="{payload_md5}"
+'''

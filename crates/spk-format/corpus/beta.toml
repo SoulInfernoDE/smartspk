@@ -1,0 +1,12 @@
+# A beta package.
+findings = ["beta-package"]
+info = '''
+package="demo"
+version="1.0.0-1"
+os_min_ver="7.0-40000"
+description="Demonstration package"
+arch="noarch"
+maintainer="Example"
+checksum="{payload_md5}"
+beta="yes"
+'''

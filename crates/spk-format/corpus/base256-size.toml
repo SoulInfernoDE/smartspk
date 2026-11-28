@@ -1,0 +1,4 @@
+# A size in base 256.
+fatal = "bad-header"
+findings = []
+tweak = "base256"

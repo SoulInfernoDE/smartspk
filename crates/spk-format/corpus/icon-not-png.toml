@@ -1,0 +1,7 @@
+# An icon that is no PNG.
+findings = ["icon-not-png"]
+remove = ["PACKAGE_ICON.PNG"]
+
+[[entry]]
+path = "PACKAGE_ICON.PNG"
+text = '''<svg/>'''

@@ -1,0 +1,4 @@
+# Without an end marker.
+fatal = "truncated"
+findings = []
+tweak = "no-end"

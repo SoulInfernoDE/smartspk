@@ -1,0 +1,7 @@
+# package.tgz is not compressed.
+findings = ["checksum-mismatch", "payload-compression"]
+remove = ["package.tgz"]
+
+[[entry]]
+path = "package.tgz"
+text = '''plain'''

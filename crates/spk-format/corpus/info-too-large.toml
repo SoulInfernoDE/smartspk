@@ -1,0 +1,7 @@
+# An INFO of more than 256 KiB.
+findings = ["file-too-large", "missing-field", "missing-field", "missing-field", "missing-field", "missing-field", "missing-field", "checksum-missing"]
+remove = ["INFO"]
+
+[[entry]]
+path = "INFO"
+repeat = 300000

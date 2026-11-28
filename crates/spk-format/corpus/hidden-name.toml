@@ -1,0 +1,4 @@
+# Bytes behind the end of a name.
+fatal = "bad-header"
+findings = []
+tweak = "hidden-name"

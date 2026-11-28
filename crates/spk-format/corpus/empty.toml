@@ -1,0 +1,4 @@
+# An empty file.
+fatal = "not-a-tar"
+findings = []
+tweak = "empty"

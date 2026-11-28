@@ -1,0 +1,6 @@
+# A path that leaves the package.
+findings = ["unsafe-path"]
+
+[[entry]]
+path = "../evil"
+text = '''x'''

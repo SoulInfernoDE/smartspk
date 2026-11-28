@@ -1,0 +1,3 @@
+# Without the start-stop-status script.
+findings = ["missing-script"]
+remove = ["scripts/start-stop-status"]

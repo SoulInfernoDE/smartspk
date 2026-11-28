@@ -1,0 +1,6 @@
+# A hard link.
+findings = ["special-entry"]
+
+[[entry]]
+path = "INFO2"
+kind = "hardlink"

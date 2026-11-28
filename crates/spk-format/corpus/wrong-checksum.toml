@@ -1,0 +1,4 @@
+# A damaged header.
+fatal = "bad-header"
+findings = []
+tweak = "wrong-checksum"

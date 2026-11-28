@@ -1,0 +1,11 @@
+# Made for DSM 6.
+findings = ["os-version-too-low"]
+info = '''
+package="demo"
+version="1.0.0-1"
+os_min_ver="6.2-25556"
+description="Demonstration package"
+arch="noarch"
+maintainer="Example"
+checksum="{payload_md5}"
+'''

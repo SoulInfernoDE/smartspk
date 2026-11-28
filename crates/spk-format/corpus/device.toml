@@ -1,0 +1,6 @@
+# A device node.
+findings = ["special-entry"]
+
+[[entry]]
+path = "dev"
+kind = "device"

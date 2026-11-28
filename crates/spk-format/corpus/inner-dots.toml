@@ -1,0 +1,6 @@
+# A path with ".." in the middle.
+findings = ["unsafe-path"]
+
+[[entry]]
+path = "conf/../INFO"
+text = '''x'''

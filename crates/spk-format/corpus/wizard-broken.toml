@@ -1,0 +1,6 @@
+# A wizard that is not JSON.
+findings = ["broken-wizard"]
+
+[[entry]]
+path = "WIZARD_UIFILES/install_uifile"
+text = '''['''

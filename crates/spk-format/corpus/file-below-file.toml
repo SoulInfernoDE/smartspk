@@ -1,0 +1,6 @@
+# A file that is a directory for another entry.
+findings = ["duplicate-entry"]
+
+[[entry]]
+path = "INFO/x"
+text = '''x'''

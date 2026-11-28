@@ -1,0 +1,3 @@
+# Without INFO.
+findings = ["missing-info"]
+remove = ["INFO"]

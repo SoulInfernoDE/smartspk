@@ -1,0 +1,4 @@
+# Compressed as a whole.
+fatal = "not-a-tar"
+findings = []
+tweak = "gzip-magic"

@@ -1,0 +1,6 @@
+# A path with a backslash.
+findings = ["unsafe-path"]
+
+[[entry]]
+path = "conf\\privilege"
+text = '''x'''

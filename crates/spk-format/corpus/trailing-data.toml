@@ -1,0 +1,3 @@
+# A second archive behind the end marker.
+findings = ["trailing-data"]
+tweak = "trailing-data"

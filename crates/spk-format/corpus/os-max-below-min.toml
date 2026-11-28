@@ -1,0 +1,12 @@
+# The highest DSM version is below the lowest.
+findings = ["os-max-below-min"]
+info = '''
+package="demo"
+version="1.0.0-1"
+os_min_ver="7.2-64570"
+description="Demonstration package"
+arch="noarch"
+maintainer="Example"
+checksum="{payload_md5}"
+os_max_ver="7.1-42661"
+'''

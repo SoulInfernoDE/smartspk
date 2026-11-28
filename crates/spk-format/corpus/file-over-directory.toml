@@ -1,0 +1,6 @@
+# A file that replaces a directory.
+findings = ["duplicate-entry"]
+
+[[entry]]
+path = "scripts"
+text = '''x'''

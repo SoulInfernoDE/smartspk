@@ -1,0 +1,4 @@
+# Cut off in the middle.
+fatal = "truncated"
+findings = []
+tweak = "cut"

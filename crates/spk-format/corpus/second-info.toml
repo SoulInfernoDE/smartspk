@@ -1,0 +1,7 @@
+# A second INFO: which one counts depends on the reader.
+findings = ["duplicate-entry"]
+
+[[entry]]
+path = "INFO"
+text = '''package="evil"
+'''

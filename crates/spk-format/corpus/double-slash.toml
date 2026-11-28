@@ -1,0 +1,6 @@
+# A path with an empty part.
+findings = ["unsafe-path"]
+
+[[entry]]
+path = "conf//privilege"
+text = '''x'''

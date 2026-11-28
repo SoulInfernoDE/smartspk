@@ -1,0 +1,6 @@
+# An absolute path.
+findings = ["unsafe-path"]
+
+[[entry]]
+path = "/etc/evil"
+text = '''x'''

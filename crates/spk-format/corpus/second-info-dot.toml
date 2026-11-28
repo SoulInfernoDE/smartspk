@@ -1,0 +1,7 @@
+# The same with another spelling of the path.
+findings = ["duplicate-entry"]
+
+[[entry]]
+path = "./INFO"
+text = '''package="evil"
+'''

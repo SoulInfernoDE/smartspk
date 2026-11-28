@@ -1,0 +1,3 @@
+# Without package.tgz.
+findings = ["missing-payload"]
+remove = ["package.tgz"]

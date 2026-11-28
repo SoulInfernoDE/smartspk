@@ -1,0 +1,11 @@
+# Letters in the version.
+findings = ["version-format"]
+info = '''
+package="demo"
+version="1.0.0-beta"
+os_min_ver="7.0-40000"
+description="Demonstration package"
+arch="noarch"
+maintainer="Example"
+checksum="{payload_md5}"
+'''

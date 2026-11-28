@@ -1,0 +1,6 @@
+# A GNU sparse file, whose stored and real size differ.
+findings = ["special-entry"]
+
+[[entry]]
+path = "big"
+kind = "sparse"

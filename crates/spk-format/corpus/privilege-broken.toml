@@ -1,0 +1,7 @@
+# conf/privilege is not JSON.
+findings = ["privilege-invalid"]
+remove = ["conf/privilege"]
+
+[[entry]]
+path = "conf/privilege"
+text = '''{'''

@@ -1,0 +1,7 @@
+# run-as system was removed in DSM 7.
+findings = ["privilege-run-as"]
+remove = ["conf/privilege"]
+
+[[entry]]
+path = "conf/privilege"
+text = '''{"defaults":{"run-as":"system"}}'''

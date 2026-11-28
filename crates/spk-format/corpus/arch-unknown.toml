@@ -1,0 +1,11 @@
+# An unknown platform.
+findings = ["arch-unknown"]
+info = '''
+package="demo"
+version="1.0.0-1"
+os_min_ver="7.0-40000"
+description="Demonstration package"
+arch="x86_64 future9000"
+maintainer="Example"
+checksum="{payload_md5}"
+'''

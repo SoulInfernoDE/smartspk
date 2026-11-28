@@ -1,0 +1,4 @@
+# A GNU long name and a PAX path for the same entry.
+fatal = "bad-header"
+findings = []
+tweak = "two-names"
