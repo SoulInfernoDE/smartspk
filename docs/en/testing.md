@@ -7,7 +7,7 @@ is enough for you.
 
 ## Automatic tests
 
-More than 80 tests run on every change: unit tests, a corpus of 67 good and
+80 tests run on every change: unit tests, a corpus of 67 good and
 broken packages, property tests with damaged and random input, tests of the
 finished program over real connections, and the MCP server over plain protocol
 messages in the current and the previous revision. The strict reader is compared

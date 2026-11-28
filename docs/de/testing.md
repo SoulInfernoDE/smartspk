@@ -7,7 +7,7 @@ kann, ob es für den eigenen Zweck reicht.
 
 ## Automatische Tests
 
-Bei jeder Änderung laufen mehr als 80 Tests: Unit-Tests, ein Korpus aus 67 guten
+Bei jeder Änderung laufen 80 Tests: Unit-Tests, ein Korpus aus 67 guten
 und kaputten Paketen, Property-Tests mit beschädigten und zufälligen Eingaben,
 Tests des fertigen Programms über echte Verbindungen und der MCP-Server über
 rohe Protokollnachrichten in der aktuellen und der vorigen Fassung. Der strenge
