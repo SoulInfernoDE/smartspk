@@ -1,0 +1,466 @@
+//! Command line entry point of smartspk.
+
+use std::io::Write;
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use clap::builder::PossibleValuesParser;
+use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
+
+use smartspk::catalog::{Catalog, Reason, read_package};
+use smartspk::config::{Beta, Config, LimitsConfig};
+use smartspk::doctor::{self, Mark};
+use smartspk::preview;
+use smartspk::report::{self, Checked, Format};
+use smartspk::server::{self, App};
+use smartspk::{conn, i18n, sandbox, t};
+use spk_format::{DeviceError, printable};
+
+fn path_arg(name: &'static str, help: &str) -> Arg {
+    Arg::new(name)
+        .value_parser(value_parser!(PathBuf))
+        .help(t!(help))
+}
+
+fn format_arg() -> Arg {
+    Arg::new("format")
+        .long("format")
+        .value_parser(PossibleValuesParser::new(["text", "json", "github"]))
+        .default_value("text")
+        .help(t!("cli-format"))
+}
+
+fn server_args(command: Command) -> Command {
+    command
+        .arg(path_arg("folder", "cli-folder"))
+        .arg(
+            path_arg("config", "cli-config")
+                .short('c')
+                .long("config")
+                .env("SMARTSPK_CONFIG"),
+        )
+        .arg(
+            Arg::new("listen")
+                .long("listen")
+                .value_parser(value_parser!(SocketAddr))
+                .help(t!("cli-listen")),
+        )
+        .arg(
+            Arg::new("public-url")
+                .long("public-url")
+                .help(t!("cli-public-url")),
+        )
+        .arg(
+            Arg::new("public")
+                .long("public")
+                .action(ArgAction::SetTrue)
+                .help(t!("cli-public")),
+        )
+}
+
+fn cli() -> Command {
+    let command = Command::new("smartspk")
+        .version(env!("CARGO_PKG_VERSION"))
+        .about(t!("cli-about"))
+        .subcommand_required(true)
+        .arg_required_else_help(true)
+        .arg(
+            Arg::new("language")
+                .long("language")
+                .global(true)
+                .help(t!("cli-language")),
+        )
+        .subcommand(
+            Command::new("lint")
+                .about(t!("cli-lint"))
+                .arg(
+                    path_arg("files", "cli-lint-files")
+                        .num_args(1..)
+                        .required(true),
+                )
+                .arg(
+                    Arg::new("strict")
+                        .long("strict")
+                        .action(ArgAction::SetTrue)
+                        .help(t!("cli-lint-strict")),
+                )
+                .arg(format_arg()),
+        )
+        .subcommand(
+            Command::new("inspect")
+                .about(t!("cli-inspect"))
+                .arg(path_arg("file", "cli-lint-files").required(true))
+                .arg(format_arg()),
+        )
+        .subcommand(
+            Command::new("explain")
+                .about(t!("cli-explain"))
+                .arg(Arg::new("code").help(t!("cli-explain-code"))),
+        )
+        .subcommand(
+            Command::new("preview")
+                .about(t!("cli-preview"))
+                .arg(path_arg("folder", "cli-folder").required(true))
+                .arg(
+                    Arg::new("arch")
+                        .long("arch")
+                        .required(true)
+                        .help(t!("cli-arch")),
+                )
+                .arg(
+                    Arg::new("dsm")
+                        .long("dsm")
+                        .required(true)
+                        .help(t!("cli-dsm")),
+                )
+                .arg(Arg::new("model").long("model").help(t!("cli-model")))
+                .arg(
+                    Arg::new("beta")
+                        .long("beta")
+                        .action(ArgAction::SetTrue)
+                        .help(t!("cli-beta")),
+                ),
+        )
+        .subcommand(server_args(Command::new("serve").about(t!("cli-serve"))))
+        .subcommand(server_args(Command::new("doctor").about(t!("cli-doctor"))))
+        .subcommand(
+            Command::new("healthcheck")
+                .about(t!("cli-healthcheck"))
+                .arg(
+                    Arg::new("listen")
+                        .long("listen")
+                        .value_parser(value_parser!(SocketAddr))
+                        .help(t!("cli-listen")),
+                )
+                .arg(
+                    path_arg("config", "cli-config")
+                        .short('c')
+                        .long("config")
+                        .env("SMARTSPK_CONFIG"),
+                ),
+        );
+    #[cfg(feature = "mcp")]
+    let command = command.subcommand(
+        Command::new("mcp").about(t!("cli-mcp")).arg(
+            path_arg("root", "cli-mcp-root")
+                .long("root")
+                .action(ArgAction::Append)
+                .required(true),
+        ),
+    );
+    command
+}
+
+fn main() -> ExitCode {
+    i18n::init();
+    // Before parsing, so that the help text is in the right language as well.
+    let mut arguments = std::env::args().skip_while(|a| a != "--language");
+    if let Some(language) = arguments.nth(1) {
+        i18n::set_language(&language);
+    }
+    let matches = cli().get_matches();
+    let result = match matches.subcommand() {
+        Some(("lint", args)) => lint(args),
+        Some(("inspect", args)) => inspect(args),
+        Some(("explain", args)) => explain(args.get_one::<String>("code").map(String::as_str)),
+        Some(("preview", args)) => preview_folder(args),
+        Some(("serve", args)) => config(args).and_then(|config| serve(&config)),
+        Some(("doctor", args)) => config(args).and_then(|config| examine(&config)),
+        Some(("healthcheck", args)) => healthcheck(args),
+        #[cfg(feature = "mcp")]
+        Some(("mcp", args)) => {
+            log_to_stderr();
+            let roots: Vec<PathBuf> = args
+                .get_many::<PathBuf>("root")
+                .into_iter()
+                .flatten()
+                .cloned()
+                .collect();
+            smartspk::mcp::run(&roots).map(|()| ExitCode::SUCCESS)
+        }
+        _ => Ok(ExitCode::from(2)),
+    };
+    result.unwrap_or_else(|message| {
+        let _ = writeln!(std::io::stderr(), "smartspk: {message}");
+        ExitCode::from(2)
+    })
+}
+
+/// Messages of smartspk itself. Libraries only get a say when something is
+/// wrong, because they also log what clients send.
+fn log_to_stderr() {
+    use tracing_subscriber::filter::{LevelFilter, Targets};
+    use tracing_subscriber::layer::{Layer as _, SubscriberExt as _};
+    use tracing_subscriber::util::SubscriberInitExt as _;
+    let level = std::env::var("SMARTSPK_LOG")
+        .ok()
+        .and_then(|v| v.parse::<LevelFilter>().ok())
+        .unwrap_or(LevelFilter::INFO);
+    let targets = Targets::new()
+        .with_default(LevelFilter::WARN.min(level))
+        .with_target("smartspk", level);
+    let output = tracing_subscriber::fmt::layer()
+        .with_target(false)
+        .with_writer(std::io::stderr)
+        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()));
+    tracing_subscriber::registry()
+        .with(output.with_filter(targets))
+        .init();
+}
+
+fn config(args: &ArgMatches) -> Result<Config, String> {
+    let mut config = match args.get_one::<PathBuf>("config") {
+        Some(path) => Config::load(path)?,
+        None => Config::default(),
+    };
+    if let Some(folder) = args.get_one::<PathBuf>("folder") {
+        config.folder.clone_from(folder);
+    }
+    if let Some(listen) = args.get_one::<SocketAddr>("listen") {
+        config.listen = *listen;
+    }
+    if let Some(url) = args.get_one::<String>("public-url") {
+        config.public_url = Some(url.clone());
+    }
+    config.public |= args.get_flag("public");
+    let chosen = args.get_one::<String>("language").is_some()
+        || std::env::var_os("SMARTSPK_LANGUAGE").is_some();
+    if let (false, Some(language)) = (chosen, &config.language) {
+        i18n::set_language(language);
+    }
+    Ok(config)
+}
+
+/// Paths of SPK files; folders stand for the files in them.
+fn lint(args: &ArgMatches) -> Result<ExitCode, String> {
+    let format = Format::parse(args.get_one::<String>("format").map_or("", String::as_str));
+    let limits = LimitsConfig::default();
+    let checked: Vec<Checked> = args
+        .get_many::<PathBuf>("files")
+        .into_iter()
+        .flatten()
+        .map(|path| Checked::new(path, read_package(path, &limits)))
+        .collect();
+    print(|out| report::write(out, &checked, format))?;
+    let (errors, warnings) = report::count(&checked);
+    let failed = errors > 0 || (args.get_flag("strict") && warnings > 0);
+    Ok(ExitCode::from(u8::from(failed)))
+}
+
+fn inspect(args: &ArgMatches) -> Result<ExitCode, String> {
+    let Some(path) = args.get_one::<PathBuf>("file") else {
+        return Ok(ExitCode::from(2));
+    };
+    let package = read_package(path, &LimitsConfig::default()).map_err(|reason| match reason {
+        Reason::Archive(code) => t!(&format!("archive-{code}")),
+        Reason::Unreadable(message) => message,
+        Reason::Findings(_) | Reason::Conflict(_) => String::new(),
+    })?;
+    if args.get_one::<String>("format").map(String::as_str) == Some("json") {
+        print(|out| writeln!(out, "{}", report::describe(&package)))?;
+    } else {
+        print(|out| report::write_inspect(out, &package))?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn explain(code: Option<&str>) -> Result<ExitCode, String> {
+    let language = i18n::language();
+    match code {
+        Some(code) if spk_format::CODES.contains(&code) => {
+            print(|out| writeln!(out, "{code}: {}", i18n::finding_help(language, code)))?;
+        }
+        Some(code) => return Err(t!("explain-unknown", code = printable(code))),
+        None => print(|out| {
+            for code in spk_format::CODES {
+                writeln!(out, "{code}: {}", i18n::finding_help(language, code))?;
+            }
+            Ok(())
+        })?,
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn preview_folder(args: &ArgMatches) -> Result<ExitCode, String> {
+    let get = |name: &str| args.get_one::<String>(name).map(String::as_str);
+    let folder = args
+        .get_one::<PathBuf>("folder")
+        .cloned()
+        .unwrap_or_default();
+    let device = preview::device(
+        get("arch").unwrap_or_default(),
+        get("dsm").unwrap_or_default(),
+        get("model"),
+        "enu",
+        args.get_flag("beta"),
+    )
+    .map_err(|error| {
+        let name = match error {
+            DeviceError::Invalid("unique") => "model",
+            DeviceError::Invalid(name) => name,
+            DeviceError::Missing => "arch",
+        };
+        t!("device-invalid", name = name)
+    })?;
+    let catalog = Catalog::scan(&folder, &LimitsConfig::default(), &Catalog::default())?;
+    let language = i18n::language();
+    print(|out| {
+        for verdict in preview::verdicts(&catalog, &device, Beta::Channel, language) {
+            let mark = if verdict.reason.is_none() {
+                '✓'
+            } else {
+                '–'
+            };
+            writeln!(
+                out,
+                "{mark} {} {} ({}): {}",
+                printable(verdict.package.spk.package()),
+                printable(verdict.package.spk.version()),
+                printable(&verdict.package.file_name),
+                verdict.reason.unwrap_or_else(|| t!("preview-offered"))
+            )?;
+        }
+        for rejected in &catalog.rejected {
+            let reason = rejected.describe(language);
+            writeln!(
+                out,
+                "✗ {}: {}",
+                printable(&rejected.path.display().to_string()),
+                t!("preview-refused", reason = reason)
+            )?;
+        }
+        Ok(())
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn examine(config: &Config) -> Result<ExitCode, String> {
+    let results = doctor::examine(config);
+    print(|out| {
+        for (mark, text) in &results {
+            let sign = match mark {
+                Mark::Good => '✓',
+                Mark::Note => '!',
+                Mark::Bad => '✗',
+            };
+            writeln!(out, "{sign} {text}")?;
+        }
+        Ok(())
+    })?;
+    let failed = results.iter().any(|(mark, _)| *mark == Mark::Bad);
+    Ok(ExitCode::from(u8::from(failed)))
+}
+
+/// Writes to standard output. A reader that went away is not an error.
+fn print(write: impl FnOnce(&mut dyn Write) -> std::io::Result<()>) -> Result<(), String> {
+    let mut out = std::io::BufWriter::new(std::io::stdout().lock());
+    match write(&mut out).and_then(|()| out.flush()) {
+        Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => Err(error.to_string()),
+        _ => Ok(()),
+    }
+}
+
+fn serve(config: &Config) -> Result<ExitCode, String> {
+    config.check()?;
+    log_to_stderr();
+    let folder = std::fs::canonicalize(&config.folder)
+        .map_err(|error| smartspk::config::explain(&config.folder, &error))?;
+    let config = Config {
+        folder: folder.clone(),
+        ..config.clone()
+    };
+    // The socket is bound before the sandbox, which then forbids new ones. All
+    // threads of the runtime start afterwards and inherit it.
+    let listen = config.listen;
+    let socket = std::net::TcpListener::bind(listen)
+        .and_then(|socket| socket.set_nonblocking(true).map(|()| socket))
+        .map_err(|error| t!("server-bind-failed", address = listen, error = error))?;
+    for message in sandbox::enter(std::slice::from_ref(&folder)).messages() {
+        tracing::info!("{}", t!(message));
+    }
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(std::thread::available_parallelism().map_or(2, |n| n.get().clamp(2, 4)))
+        .max_blocking_threads(16)
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())?;
+    runtime.block_on(async move {
+        let listener =
+            tokio::net::TcpListener::from_std(socket).map_err(|error| error.to_string())?;
+        let connections = config.limits.connections;
+        let app = App::new(config);
+        let first = Arc::clone(&app);
+        tokio::task::spawn_blocking(move || first.refresh())
+            .await
+            .map_err(|error| error.to_string())??;
+        tokio::spawn(Arc::clone(&app).watch());
+        tracing::info!(
+            "{}",
+            t!(
+                "server-listening",
+                folder = printable(&folder.display().to_string()),
+                address = listen
+            )
+        );
+        conn::serve(
+            listener,
+            server::router(app),
+            connections,
+            shutdown_signal(),
+        )
+        .await;
+        tracing::info!("{}", t!("server-stopping"));
+        Ok(ExitCode::SUCCESS)
+    })
+}
+
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        if let Ok(mut terminate) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = terminate.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
+}
+
+/// A plain HTTP request without any client library.
+fn healthcheck(args: &ArgMatches) -> Result<ExitCode, String> {
+    use std::io::Read as _;
+    let configured = match args.get_one::<PathBuf>("config") {
+        Some(path) if path.exists() => Some(Config::load(path)?.listen),
+        _ => None,
+    };
+    let mut address = args
+        .get_one::<SocketAddr>("listen")
+        .copied()
+        .or(configured)
+        .unwrap_or(Config::default().listen);
+    if address.ip().is_unspecified() {
+        address.set_ip(std::net::Ipv4Addr::LOCALHOST.into());
+    }
+    let limit = Duration::from_secs(4);
+    let check = || -> std::io::Result<bool> {
+        let mut stream = std::net::TcpStream::connect_timeout(&address, limit)?;
+        stream.set_read_timeout(Some(limit))?;
+        stream.set_write_timeout(Some(limit))?;
+        stream
+            .write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?;
+        let mut status = [0u8; 12];
+        stream.read_exact(&mut status)?;
+        Ok(status.ends_with(b" 200"))
+    };
+    match check() {
+        Ok(true) => Ok(ExitCode::SUCCESS),
+        Ok(false) => Ok(ExitCode::FAILURE),
+        Err(error) => Err(error.to_string()),
+    }
+}

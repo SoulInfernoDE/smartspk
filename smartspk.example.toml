@@ -1,0 +1,37 @@
+# Configuration of smartspk. Everything here is the default unless stated
+# otherwise; `smartspk doctor --config FILE` explains the result.
+
+# Folder with SPK files, searched four levels deep. Links are never followed.
+folder = "/srv/spk"
+
+# Address and port to listen on.
+listen = "127.0.0.1:8080"
+
+# Address under which devices reach the server. Required as soon as `listen` is
+# not a loopback address.
+# public_url = "https://packages.example.com"
+
+# Listening on anything but loopback takes one of these two decisions:
+# public = true
+# allow_from = ["192.0.2.0/24", "2001:db8::/32"]
+
+# Reverse proxies whose X-Forwarded-For is trusted.
+# trusted_proxies = ["192.0.2.10/32"]
+
+# Packages with beta="yes" go to: "channel" (devices with beta updates),
+# "always" or "never".
+beta = "channel"
+
+# Seconds between two looks at the folder.
+rescan_seconds = 30
+
+# Language of log messages: "en" or "de". The environment decides if unset.
+# language = "en"
+
+[limits]
+requests_per_minute = 120
+downloads_per_minute = 20
+concurrent_downloads = 16
+connections = 256
+max_spk_bytes = 2147483648
+max_files = 5000

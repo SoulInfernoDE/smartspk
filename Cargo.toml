@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/spk-format"]
+members = ["crates/spk-format", "crates/smartspk"]
 
 [workspace.package]
 version = "0.1.0"

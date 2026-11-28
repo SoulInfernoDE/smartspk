@@ -1,0 +1,648 @@
+//! HTTP front end: the feed, downloads, icons and a page for browsers.
+
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::net::{IpAddr, SocketAddr};
+use std::panic::AssertUnwindSafe;
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::{Body, Bytes};
+use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, Request, State};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use base64::Engine as _;
+use futures_util::{FutureExt as _, StreamExt as _};
+use ipnet::IpNet;
+use sha2::{Digest as _, Sha256};
+use spk_format::{Device, DeviceError, DeviceQuery, Limits};
+use tokio::sync::Semaphore;
+use tokio_util::io::ReaderStream;
+
+use crate::catalog::{self, Catalog, Stamp};
+use crate::config::{Config, canonical};
+use crate::limiter::Limiter;
+use crate::{feed, i18n, t};
+
+/// Memory for prepared answers. Different devices are few, so this is plenty.
+const MAX_CACHED_BYTES: usize = 8 * 1024 * 1024;
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+type CacheKey = (Device, String);
+
+/// Prepared answers in bounded memory.
+#[derive(Debug, Default)]
+struct Answers {
+    known: HashMap<CacheKey, Bytes>,
+    bytes: usize,
+}
+
+impl Answers {
+    fn insert(&mut self, key: CacheKey, answer: Bytes) {
+        if self.bytes.saturating_add(answer.len()) > MAX_CACHED_BYTES {
+            self.known.clear();
+            self.bytes = 0;
+        }
+        if answer.len() <= MAX_CACHED_BYTES {
+            self.bytes = self.bytes.saturating_add(answer.len());
+            self.known.insert(key, answer);
+        }
+    }
+}
+
+/// The published catalog together with the answers made from it.
+#[derive(Debug, Default)]
+struct Published {
+    catalog: Catalog,
+    answers: Mutex<Answers>,
+    ready: bool,
+}
+
+#[derive(Debug)]
+pub struct App {
+    config: Config,
+    published: RwLock<Arc<Published>>,
+    requests: Limiter,
+    downloads: Limiter,
+    slots: Arc<Semaphore>,
+    rescan: tokio::sync::Notify,
+}
+
+impl App {
+    pub fn new(config: Config) -> Arc<Self> {
+        Arc::new(Self {
+            requests: Limiter::new(config.limits.requests_per_minute),
+            downloads: Limiter::new(config.limits.downloads_per_minute),
+            slots: Arc::new(Semaphore::new(config.limits.concurrent_downloads)),
+            published: RwLock::default(),
+            rescan: tokio::sync::Notify::new(),
+            config,
+        })
+    }
+
+    fn published(&self) -> Arc<Published> {
+        Arc::clone(
+            &self
+                .published
+                .read()
+                .unwrap_or_else(PoisonError::into_inner),
+        )
+    }
+
+    /// Reads the folder and publishes the result. On failure the previous
+    /// catalog stays.
+    pub fn refresh(&self) -> Result<(), String> {
+        let current = self.published();
+        let next = Catalog::scan(&self.config.folder, &self.config.limits, &current.catalog)?;
+        if !current.ready || !next.same_packages(&current.catalog) {
+            tracing::info!(
+                "{}",
+                t!(
+                    "catalog-loaded",
+                    count = next.packages.len(),
+                    rejected = next.rejected.len()
+                )
+            );
+        }
+        for rejected in &next.rejected {
+            let known = current
+                .catalog
+                .rejected
+                .iter()
+                .any(|old| old.path == rejected.path);
+            if !known {
+                tracing::warn!(
+                    "{}",
+                    t!(
+                        "catalog-rejected",
+                        file = spk_format::printable(&rejected.path.display().to_string()),
+                        reason = rejected.describe(i18n::language())
+                    )
+                );
+            }
+        }
+        if next.incomplete && !current.catalog.incomplete {
+            tracing::warn!(
+                "{}",
+                t!("catalog-incomplete", max = self.config.limits.max_files)
+            );
+        }
+        let published = Arc::new(Published {
+            catalog: next,
+            answers: Mutex::default(),
+            ready: true,
+        });
+        *self
+            .published
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = published;
+        Ok(())
+    }
+
+    /// Looks at the folder regularly and whenever a download found a changed file.
+    pub async fn watch(self: Arc<Self>) {
+        let pause = Duration::from_secs(self.config.rescan_seconds);
+        loop {
+            let _ = tokio::time::timeout(pause, self.rescan.notified()).await;
+            let app = Arc::clone(&self);
+            match tokio::task::spawn_blocking(move || app.refresh()).await {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => tracing::error!("{error}"),
+                Err(error) => tracing::error!("{error}"),
+            }
+            // Not more often than once a second, however often it is requested.
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+
+    fn client(&self, peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
+        client_ip(&self.config.trusted_proxies, peer, headers)
+    }
+
+    fn allowed(&self, ip: IpAddr) -> bool {
+        let nets = &self.config.allow_from;
+        nets.is_empty() || nets.iter().any(|net| net.contains(&ip))
+    }
+
+    /// Address for links: the configured one, else the host the client used.
+    /// Without a configured address the server only listens on loopback.
+    fn base(&self, headers: &HeaderMap) -> String {
+        if let Some(base) = self.config.base_url() {
+            return base.to_owned();
+        }
+        let host = headers
+            .get(header::HOST)
+            .and_then(|h| h.to_str().ok())
+            .filter(|h| {
+                h.len() <= 255
+                    && !h.is_empty()
+                    && h.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c))
+            });
+        format!("http://{}", host.unwrap_or("localhost"))
+    }
+}
+
+/// The client address. `X-Forwarded-For` counts only from trusted proxies, and
+/// of its addresses only the last one no trusted proxy added.
+fn client_ip(trusted: &[IpNet], peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
+    let is_trusted = |ip: &IpAddr| trusted.iter().any(|net| net.contains(ip));
+    let mut client = canonical(peer.ip());
+    let chain: Vec<&str> = headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .collect();
+    for hop in chain.into_iter().rev() {
+        if !is_trusted(&client) {
+            break;
+        }
+        // An unreadable hop ends the chain: what stands before it is unproven.
+        let Ok(ip) = hop.trim().parse::<IpAddr>() else {
+            break;
+        };
+        client = canonical(ip);
+    }
+    client
+}
+
+pub fn router(app: Arc<App>) -> Router {
+    protect(
+        Router::new()
+            .route("/", get(feed).post(feed))
+            .route("/healthz", get(health))
+            .route("/dl/{sha256}/{name}", get(download))
+            .route("/icon/{sha256}/{file}", get(icon))
+            .fallback(|| async { not_found() })
+            .with_state(Arc::clone(&app)),
+        app,
+    )
+}
+
+/// Wraps routes in the protections that apply to every request.
+fn protect(router: Router, app: Arc<App>) -> Router {
+    router
+        .layer(DefaultBodyLimit::max(16 * 1024))
+        .layer(middleware::from_fn_with_state(app, guard))
+        .layer(middleware::from_fn(isolate))
+        .layer(middleware::from_fn(security_headers))
+}
+
+/// Rate limit and network check. Refused networks get the same answer as an
+/// unknown path.
+async fn guard(
+    State(app): State<Arc<App>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let ip = app.client(peer, request.headers());
+    let health = request.uri().path() == "/healthz" && canonical(peer.ip()).is_loopback();
+    if !health && !app.requests.allow(ip) {
+        return too_many();
+    }
+    if !health && !app.allowed(ip) {
+        return not_found();
+    }
+    next.run(request).await
+}
+
+/// One failing or stuck request must not affect others.
+async fn isolate(request: Request, next: Next) -> Response {
+    let work = AssertUnwindSafe(next.run(request)).catch_unwind();
+    match tokio::time::timeout(REQUEST_TIMEOUT, work).await {
+        Ok(Ok(response)) => response,
+        Ok(Err(_)) => {
+            tracing::error!("{}", t!("http-panic"));
+            error(StatusCode::INTERNAL_SERVER_ERROR, "http-internal")
+        }
+        Err(_) => error(StatusCode::GATEWAY_TIMEOUT, "http-timeout"),
+    }
+}
+
+const STYLE: &str = "body{font-family:system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;line-height:1.5}code{background:#8882;padding:.1rem .3rem;border-radius:.2rem;word-break:break-all}table{border-collapse:collapse}td,th{padding:.2rem .8rem .2rem 0;text-align:left}@media(prefers-color-scheme:dark){body{background:#1b1b1b;color:#ddd}}";
+
+async fn security_headers(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let hash = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(STYLE.as_bytes()));
+    let policy = format!(
+        "default-src 'none'; style-src 'sha256-{hash}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; sandbox"
+    );
+    let headers = response.headers_mut();
+    for (name, value) in [
+        ("x-content-type-options", "nosniff"),
+        ("referrer-policy", "no-referrer"),
+        ("x-frame-options", "DENY"),
+        ("cross-origin-resource-policy", "cross-origin"),
+        ("permissions-policy", "interest-cohort=()"),
+        ("content-security-policy", policy.as_str()),
+    ] {
+        if let Ok(value) = HeaderValue::from_str(value) {
+            headers.insert(HeaderName::from_static(name), value);
+        }
+    }
+    response
+}
+
+fn error(status: StatusCode, message: &str) -> Response {
+    let body = serde_json::json!({ "error": t!(message) }).to_string();
+    (
+        status,
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+fn too_many() -> Response {
+    let mut response = error(StatusCode::TOO_MANY_REQUESTS, "http-rate-limited");
+    response
+        .headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
+    response
+}
+
+fn not_found() -> Response {
+    error(StatusCode::NOT_FOUND, "http-not-found")
+}
+
+async fn health(State(app): State<Arc<App>>) -> Response {
+    if app.published().ready {
+        (StatusCode::OK, [(header::CACHE_CONTROL, "no-store")], "ok").into_response()
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE.into_response()
+    }
+}
+
+/// What Package Center asks for. DSM 7.4.1 uses GET; a form is accepted as well.
+async fn feed(
+    State(app): State<Arc<App>>,
+    method: Method,
+    headers: HeaderMap,
+    uri: Uri,
+    body: Bytes,
+) -> Response {
+    let mut query = Query::<DeviceQuery>::try_from_uri(&uri).map_or_default(|q| q.0);
+    if method == Method::POST
+        && let Ok(form) = serde_urlencoded::from_bytes::<DeviceQuery>(&body)
+    {
+        query = form;
+    }
+    let device = match Device::from_query(&query) {
+        Ok(device) => device,
+        Err(DeviceError::Missing) if wants_html(&headers) => return page(&app, &headers),
+        Err(DeviceError::Missing) => {
+            return error(StatusCode::BAD_REQUEST, "http-missing-params");
+        }
+        Err(DeviceError::Invalid(_)) => {
+            return error(StatusCode::BAD_REQUEST, "http-invalid-param");
+        }
+    };
+    let published = app.published();
+    let base = app.base(&headers);
+    let key = (device, base);
+    let cached = published
+        .answers
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .known
+        .get(&key)
+        .cloned();
+    let answer = cached.unwrap_or_else(|| {
+        let (device, base) = &key;
+        let packages: Vec<_> = published
+            .catalog
+            .select(device, app.config.beta)
+            .into_iter()
+            .map(|package| feed::render(package, device, base))
+            .collect();
+        let answer = Bytes::from(serde_json::json!({ "packages": packages }).to_string());
+        let mut answers = published
+            .answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        answers.insert(key, answer.clone());
+        answer
+    });
+    (
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        answer,
+    )
+        .into_response()
+}
+
+fn wants_html(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::ACCEPT)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.contains("text/html"))
+}
+
+fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// A short page for people who open the address in a browser.
+fn page(app: &App, headers: &HeaderMap) -> Response {
+    let accept = headers
+        .get(header::ACCEPT_LANGUAGE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    let lang = i18n::negotiate(accept);
+    let published = app.published();
+    let mut rows = String::new();
+    for package in &published.catalog.packages {
+        let spk = &package.spk;
+        let name = spk.info.get("displayname").unwrap_or_else(|| spk.package());
+        let shown = |text: &str| escape(&spk_format::printable(text));
+        let _ = write!(
+            rows,
+            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+            shown(name),
+            shown(spk.version()),
+            shown(&spk.archs().join(" ")),
+            if package.beta { "β" } else { "" }
+        );
+    }
+    let tr = |id: &str| escape(&i18n::tr_in(lang, id, &[]));
+    let html = format!(
+        "<!doctype html><html lang=\"{lang}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><meta name=\"robots\" content=\"noindex\"><title>{title}</title><style>{STYLE}</style></head><body><h1>{title}</h1><p>{intro}</p><p><code>{address}/</code></p><p>{steps}</p><h2>{packages}</h2><table><tr><th>{name}</th><th>{version}</th><th>{arch}</th><th></th></tr>{rows}</table><p><small>{note}</small></p></body></html>",
+        title = tr("page-title"),
+        intro = tr("page-intro"),
+        steps = tr("page-steps"),
+        packages = tr("page-packages"),
+        name = tr("page-name"),
+        version = tr("page-version"),
+        arch = tr("page-arch"),
+        note = tr("page-note"),
+        address = escape(&app.base(headers)),
+    );
+    (
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        html,
+    )
+        .into_response()
+}
+
+async fn download(
+    State(app): State<Arc<App>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    method: Method,
+    headers: HeaderMap,
+    Path((sha256, _name)): Path<(String, String)>,
+) -> Response {
+    if !app.downloads.allow(app.client(peer, &headers)) {
+        return too_many();
+    }
+    let Some(package) = app.published().catalog.by_sha256(&sha256).cloned() else {
+        return not_found();
+    };
+    let name = feed::safe_name(&package.spk);
+    let response = Response::builder()
+        .header(header::CONTENT_TYPE, "application/octet-stream")
+        .header(header::CACHE_CONTROL, "private, max-age=3600")
+        .header(header::CONTENT_LENGTH, package.spk.size)
+        .header(
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{name}\""),
+        );
+    if method == Method::HEAD {
+        return response.body(Body::empty()).unwrap_or_else(|_| not_found());
+    }
+    let Ok(permit) = Arc::clone(&app.slots).try_acquire_owned() else {
+        return error(StatusCode::SERVICE_UNAVAILABLE, "http-busy");
+    };
+    let path = package.path.clone();
+    let opened = tokio::task::spawn_blocking(move || catalog::open_regular(&path)).await;
+    // The file on disk must still be the one that was checked.
+    let file = match opened {
+        Ok(Ok((file, stamp))) if stamp == package.stamp => file,
+        _ => {
+            tracing::warn!("{}", t!("http-changed", file = name));
+            app.rescan.notify_one();
+            return error(StatusCode::SERVICE_UNAVAILABLE, "http-changed-client");
+        }
+    };
+    tracing::info!("{}", t!("http-download", file = name));
+    let expected = package.stamp.clone();
+    let probe = file.try_clone();
+    let content = ReaderStream::with_capacity(tokio::fs::File::from_std(file), 64 * 1024);
+    let checked = content.map(move |chunk| {
+        let _held = &permit;
+        // Aborts the transfer if somebody writes to the file meanwhile.
+        match probe.as_ref().map(std::fs::File::metadata) {
+            Ok(Ok(meta)) if Stamp::of(&meta) == expected => chunk,
+            _ => Err(std::io::Error::other("file changed")),
+        }
+    });
+    response
+        .body(Body::from_stream(checked))
+        .unwrap_or_else(|_| not_found())
+}
+
+async fn icon(
+    State(app): State<Arc<App>>,
+    Path((sha256, file)): Path<(String, String)>,
+) -> Response {
+    let published = app.published();
+    let icon = published
+        .catalog
+        .by_sha256(&sha256)
+        .and_then(|package| match file.as_str() {
+            "64.png" => package.spk.icon.as_ref(),
+            "256.png" => package.spk.icon_256.as_ref(),
+            _ => None,
+        })
+        // Nobody needs huge pictures here, and decoders have had bugs.
+        .filter(|icon| icon.width <= 1024 && icon.height <= 1024)
+        .filter(|icon| icon.data.len() as u64 <= Limits::default().max_icon_bytes);
+    match icon {
+        Some(icon) => (
+            [
+                (header::CONTENT_TYPE, "image/png"),
+                (header::CACHE_CONTROL, "private, max-age=86400, immutable"),
+            ],
+            icon.data.clone(),
+        )
+            .into_response(),
+        None => not_found(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers(values: &[&str]) -> HeaderMap {
+        let mut map = HeaderMap::new();
+        for value in values {
+            map.append("x-forwarded-for", HeaderValue::from_str(value).unwrap());
+        }
+        map
+    }
+
+    #[test]
+    fn forwarded_addresses_count_only_from_trusted_proxies() {
+        let trusted: Vec<IpNet> = vec![
+            "198.51.100.0/24".parse().unwrap(),
+            "::1/128".parse().unwrap(),
+        ];
+        let ip = |peer: &str, values: &[&str]| {
+            let peer = SocketAddr::new(peer.parse().unwrap(), 1);
+            client_ip(&trusted, peer, &headers(values)).to_string()
+        };
+        // Nobody else may name an address.
+        assert_eq!(ip("192.0.2.1", &["203.0.113.9"]), "192.0.2.1");
+        assert_eq!(ip("198.51.100.1", &["203.0.113.9"]), "203.0.113.9");
+        // A client can only prepend addresses; the last untrusted one counts.
+        assert_eq!(
+            ip("198.51.100.1", &["192.0.2.99, 203.0.113.9"]),
+            "203.0.113.9"
+        );
+        assert_eq!(
+            ip("198.51.100.1", &["192.0.2.99", "203.0.113.9"]),
+            "203.0.113.9"
+        );
+        assert_eq!(
+            ip("198.51.100.1", &["203.0.113.9, 198.51.100.2"]),
+            "203.0.113.9"
+        );
+        // A claim to be a trusted proxy leads nowhere.
+        assert_eq!(
+            ip("198.51.100.1", &["198.51.100.3, 203.0.113.9"]),
+            "203.0.113.9"
+        );
+        assert_eq!(ip("198.51.100.1", &["192.0.2.99, garbage"]), "198.51.100.1");
+        assert_eq!(
+            ip("198.51.100.1", &["192.0.2.99, garbage, 198.51.100.2"]),
+            "198.51.100.2"
+        );
+        assert_eq!(ip("198.51.100.1", &[]), "198.51.100.1");
+        assert_eq!(ip("::ffff:198.51.100.1", &["203.0.113.9"]), "203.0.113.9");
+        assert_eq!(ip("::1", &["::ffff:203.0.113.9"]), "203.0.113.9");
+    }
+
+    #[test]
+    fn prepared_answers_stay_in_bounded_memory() {
+        let mut answers = Answers::default();
+        let key = |build: u32| {
+            let device = Device {
+                platform: "r1000".into(),
+                major: 7,
+                minor: 2,
+                build,
+                language: "enu".into(),
+                unique: None,
+                beta: false,
+            };
+            (device, String::new())
+        };
+        for build in 0..500 {
+            answers.insert(key(build), Bytes::from(vec![0; 100_000]));
+            let stored: usize = answers.known.values().map(Bytes::len).sum();
+            assert_eq!(stored, answers.bytes);
+            assert!(stored <= MAX_CACHED_BYTES);
+        }
+        assert!(answers.known.contains_key(&key(499)));
+        answers.insert(key(1000), Bytes::from(vec![0; MAX_CACHED_BYTES + 1]));
+        assert!(!answers.known.contains_key(&key(1000)));
+    }
+
+    #[test]
+    fn escapes_html() {
+        assert_eq!(
+            escape("<a href=\"x\">&'"),
+            "&lt;a href=&quot;x&quot;&gt;&amp;&#39;"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_panicking_request_does_not_take_the_server_down() {
+        let app = App::new(Config {
+            folder: "/nonexistent".into(),
+            ..Config::default()
+        });
+        let routes = Router::new()
+            .route("/boom", get(|| async { panic!("deliberate") as () }))
+            .route("/fine", get(|| async { "fine" }));
+        let protected = protect(routes, app);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(crate::conn::serve(
+            listener,
+            protected,
+            8,
+            std::future::pending(),
+        ));
+        for round in 0..20 {
+            let boom = crate::conn::tests::get(address, "/boom").await;
+            assert!(boom.starts_with("HTTP/1.1 500"), "{round}: {boom}");
+            let fine = crate::conn::tests::get(address, "/fine").await;
+            assert!(fine.starts_with("HTTP/1.1 200"), "{round}: {fine}");
+        }
+    }
+}
