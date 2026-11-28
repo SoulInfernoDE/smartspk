@@ -1,0 +1,19 @@
+# Änderungen
+
+[English](CHANGELOG.md)
+
+Jede Minor-Version vor 1.0 bringt ein Thema und darf Schnittstellen ändern;
+Patch-Versionen bringen nur Korrekturen.
+
+## Unveröffentlicht
+
+## 0.1.0
+
+Erste Version.
+
+- `lint`, `inspect`, `explain` und `preview` für SPK-Pakete.
+- `serve` bietet einen Ordner als Paketquelle an, `doctor` erklärt die Einstellungen.
+- `mcp`: nur lesender MCP-Server über die Standardein- und -ausgabe.
+- Bibliothek `spk-format` mit strengem Leser, Gerätefilter, Linter und Testkorpus.
+- Sandbox mit Landlock und Systemaufruf-Filter unter Linux.
+- FMEA und Bedrohungsmodell, von der CI geprüft.

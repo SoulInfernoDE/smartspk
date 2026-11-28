@@ -1,0 +1,70 @@
+# MCP-Server
+
+[English](../en/mcp.md)
+
+`smartspk mcp` stellt die Paketprüfungen Assistenten bereit, die das
+[Model Context Protocol](https://modelcontextprotocol.io) sprechen. Unterstützt
+werden die Fassung 2026-07-28 und die früheren bis zurück zu 2024-11-05, über
+das offizielle Rust-SDK.
+
+## Einrichten
+
+Der Client startet das Programm und spricht mit ihm über die Standardein- und
+-ausgabe. Einen Netzwerkport gibt es nicht. Die übliche Konfiguration sieht so
+aus:
+
+```json
+{
+  "mcpServers": {
+    "smartspk": {
+      "command": "smartspk",
+      "args": ["mcp", "--root", "/srv/spk"]
+    }
+  }
+}
+```
+
+`--root` darf mehrfach angegeben werden. Dateien heißen dann mit der Nummer des
+Ordners, zum Beispiel `1:meinpaket.spk`.
+
+## Was er bietet
+
+| Werkzeug | Zweck |
+|---|---|
+| `lint_package` | Befunde mit Schwere, Text und Rat |
+| `inspect_package` | Name, Version, Prüfsummen, `INFO`, Dateiliste |
+| `list_packages` | Pakete in den Ordnern, mit dem Grund für abgelehnte Dateien |
+| `preview_device` | Was ein Gerät angeboten bekäme und warum das Übrige nicht |
+| `compare_packages` | Unterschiede zwischen zwei Paketen |
+| `explain_finding` | Was ein Befund bedeutet und wie er zu beheben ist |
+
+Dazu kommen die Ressourcen `smartspk://rules` und `smartspk://platforms`, die
+Vorlage `smartspk://package/{sha256}`, die Prompts `review_package` und
+`release_checklist`, Vervollständigung von Dateinamen, strukturierte Ergebnisse
+mit Schemas und Seiten für lange Listen.
+
+## Was schützt
+
+- **Nur lesend.** Kein Werkzeug ändert, lädt hoch oder führt etwas aus, und jedes
+  Werkzeug ist entsprechend gekennzeichnet.
+- **Eingegrenzt.** Nur SPK-Dateien in den freigegebenen Ordnern, mit einfachen
+  relativen Namen. Verknüpfungen werden nicht verfolgt. Auf jeden abgelehnten
+  Namen folgt dieselbe Antwort.
+- **Sandbox.** Vor der ersten Nachricht gibt der Prozess das Schreiben, das
+  Starten von Programmen und das Öffnen von Verbindungen auf; wo der Kernel
+  Landlock bietet, auch das Lesen außerhalb der Ordner. Was davon aktiv ist,
+  steht im Protokoll.
+- **Pakete sind Daten.** Ein Paket kann Text enthalten, der wie eine Anweisung an
+  den Assistenten aussieht. Solche Texte stehen nur unter `data`, neben einem
+  Hinweis, mit sichtbar gemachten unsichtbaren Zeichen und nie in Prompts. Das
+  verringert das Risiko, beseitigt es aber nicht: Ein Assistent mit weiteren
+  Werkzeugen kann trotzdem beeinflusst werden. Bestätigungen für diese Werkzeuge
+  sollten eingeschaltet bleiben.
+- **Grenzen** für Nachrichten, Ergebnisse, parallele Aufrufe und Zeit.
+- **Protokoll.** Jeder Aufruf steht auf der Standardfehlerausgabe.
+
+## Was später kommt
+
+Die Verwaltung von Paketen über MCP folgt, sobald es Tokens gibt. Hochladen und
+Freigeben werden getrennte Rechte, das Freigeben braucht die Bestätigung eines
+Menschen, und der Zugang über das Netz ist ab Werk aus.

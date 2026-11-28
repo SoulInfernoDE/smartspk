@@ -1,0 +1,119 @@
+# smartspk
+
+[English](README.md)
+
+Ein selbst betriebenes Paketregister für das Synology-Paket-Zentrum: Es prüft
+SPK-Pakete, zeigt, was ein Gerät angeboten bekäme, bietet einen Ordner mit
+Paketen als Paketquelle an und stellt die Prüfungen über MCP auch
+KI-Assistenten bereit. Ein statisches Programm, kein Datenbankserver, keine
+Skripte im Browser.
+
+**Für wen?** Für Entwickler, Gruppen und Organisationen, die eigene Pakete für
+Synology DSM veröffentlichen und sie auf einem eigenen Server prüfen, freigeben
+und verteilen wollen, öffentlich oder privat. Wer seine Pakete schon in
+Forgejo, Gitea oder auf GitHub hat und sie nur im Paket-Zentrum anzeigen will,
+braucht smartspk nicht; dafür genügt ein reiner Lese-Feed.
+
+> **Stand: 0.1, der erste Schritt.** Pakete prüfen und einen Ordner anbieten
+> funktioniert. Uploads, Tokens und eine Datenbank folgen in kleinen Schritten,
+> siehe [Fahrplan](docs/de/roadmap.md). Bis 1.0 kann sich zwischen
+> Minor-Versionen alles ändern. [Was getestet ist und was nicht](docs/de/testing.md).
+
+## Was 0.1 kann
+
+- **Prüfen:** mehr als 40 Regeln aus Synologys Entwicklerhandbuch für DSM 7,
+  jede mit Erklärung. Alles, was zwei Programme verschieden lesen könnten, ist
+  ein Fehler: eine zweite `INFO`, ein doppelter Schlüssel, Daten hinter dem
+  Archivende.
+- **Vorschau:** was ein bestimmtes Modell mit einer bestimmten DSM-Version
+  angeboten bekäme und warum das Übrige nicht.
+- **Paketquelle:** bietet einen Ordner dem Paket-Zentrum an, gefiltert nach
+  Plattform, DSM-Version, Modell und Beta-Kanal.
+- **MCP-Server:** lässt einen Assistenten Pakete prüfen, ansehen, vergleichen
+  und Vorschauen erstellen. Nur lesend und auf die genannten Ordner beschränkt.
+  Siehe [MCP](docs/de/mcp.md).
+- **Bibliothek:** Leser, Filter und Linter gibt es auch als Crate
+  [`spk-format`](crates/spk-format/README.de.md).
+
+## Pakete prüfen
+
+```sh
+smartspk lint meinpaket.spk
+smartspk inspect meinpaket.spk
+smartspk explain icon-size
+smartspk preview ./pakete --arch r1000 --dsm 7.2-72806
+```
+
+`lint` endet bei Fehlern mit 1, mit `--strict` auch bei Warnungen. In GitHub
+oder Forgejo Actions zeigt `--format github` die Befunde als Anmerkungen:
+
+```yaml
+- run: smartspk lint --strict --format github dist/*.spk
+```
+
+## Einen Ordner anbieten
+
+```sh
+smartspk serve ./pakete
+```
+
+Ab Werk kann sich nur dieser Rechner verbinden. Um Geräte zuzulassen, verlangt
+smartspk zwei Entscheidungen: die Adresse, unter der sie es erreichen, und wer
+es nutzen darf.
+
+```toml
+folder = "/srv/spk"
+listen = "0.0.0.0:8080"
+public_url = "https://packages.example.com"
+allow_from = ["192.0.2.0/24"]   # oder: public = true
+```
+
+```sh
+smartspk doctor --config smartspk.toml
+smartspk serve --config smartspk.toml
+```
+
+Für HTTPS sorgt vorerst ein Reverse-Proxy. Beispiele liegen in
+[deploy](deploy), alle Einstellungen in
+[smartspk.example.toml](smartspk.example.toml). In DSM das Paket-Zentrum öffnen,
+dann Einstellungen, Paketquellen, Hinzufügen, und die Adresse eintragen. DSM
+zeigt bei jedem Paket, das nicht von Synology stammt, einen Hinweis; Signieren
+ändert daran nichts.
+
+Eine Datei wird nur angeboten, wenn sie keine Fehler hat, und nur, solange sie
+genau die geprüfte Datei ist.
+
+## Installieren
+
+Releases enthalten statische Programme und `.deb`-Pakete für amd64 und arm64,
+dazu gibt es ein Container-Image. Jede Datei trägt eine Attestierung, die den
+Workflow und den Commit nennt, aus dem sie gebaut wurde:
+
+```sh
+gh attestation verify smartspk_0.1.0_linux_amd64 --repo SoulInfernoDE/smartspk
+```
+
+Aus dem Quelltext: `cargo build --release -p smartspk`, ohne C-Compiler und ohne
+Systembibliotheken.
+
+## Sicherheit
+
+smartspk geht davon aus, dass Pakete feindlich sind. Nichts wird entpackt oder
+ausgeführt; das Programm enthält kein eigenes `unsafe`; unter Linux schließt es
+sich in eine Sandbox ohne Schreiben, Programme und neue Verbindungen ein und
+sagt bei jedem Start, wie viel davon der Kernel durchsetzt. Das
+[Bedrohungsmodell](docs/de/threat-model.md) behandelt Angriffe, die
+[FMEA](docs/de/fmea.md) Fehler, und die CI verweigert ein Release, wenn ein
+Test fehlt, den die FMEA verlangt.
+
+**Bestandene Prüfungen bedeuten nicht, dass ein Paket harmlos ist.** smartspk
+ist kein Virenscanner. Probleme bitte wie in [SECURITY](SECURITY.de.md)
+beschrieben melden.
+
+## Lizenz
+
+Das Programm steht unter [GPL-3.0-or-later](LICENSE), die Bibliothek
+`spk-format` unter MIT oder Apache-2.0.
+
+smartspk ist nicht mit Synology Inc. verbunden und wird von Synology Inc. weder
+unterstützt noch gefördert. Synology und DSM sind Marken der Synology Inc.

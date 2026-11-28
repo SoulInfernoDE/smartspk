@@ -1,0 +1,19 @@
+# Changelog
+
+[Deutsch](CHANGELOG.de.md)
+
+Every minor version before 1.0 brings one topic and may change interfaces;
+patch versions only bring corrections.
+
+## Unreleased
+
+## 0.1.0
+
+First version.
+
+- `lint`, `inspect`, `explain` and `preview` for SPK packages.
+- `serve` offers a folder as a package source, `doctor` explains the settings.
+- `mcp`: read-only MCP server over standard input and output.
+- Library `spk-format` with a strict reader, device filter, linter and corpus.
+- Sandbox with Landlock and a system call filter on Linux.
+- FMEA and threat model, checked by the CI.
