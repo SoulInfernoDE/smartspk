@@ -28,8 +28,18 @@ jobs:
         env:
           SMARTSPK_REQUIRE: landlock,seccomp,activation
 
-  build:
+  # Protected: a person has to approve before anything leaves the repository,
+  # the container image included.
+  approve:
     needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release
+    steps:
+      - run: echo "approved"
+
+  build:
+    needs: approve
     permissions:
       contents: read
       packages: write
@@ -41,8 +51,6 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # Protected: a person has to approve before anything is published.
-    environment: release
     permissions:
       contents: write
     steps:
