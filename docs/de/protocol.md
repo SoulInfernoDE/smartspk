@@ -41,10 +41,33 @@ Die Antwort hat kein Feld für die Architektur, deshalb muss der Server filtern.
 `qinst` und `qupgrade` sind falsch, wenn das Paket eine Lizenz oder einen
 Assistenten hat.
 
+## Gemessenes Verhalten
+
+Gemessen auf DSM 7.4.1 über die Schnittstellen, die das Paket-Zentrum selbst
+verwendet.
+
+- **MD5:** Passt eine heruntergeladene Datei nicht zur MD5-Summe in der Liste,
+  lehnt DSM sie ab (Fehler 4501). Der Wert stammt aus DSMs eigener Kopie der
+  Liste; was ein Client beim Start der Installation übergibt, wird ignoriert.
+- **`checksum` in `INFO`:** Eine falsche MD5-Summe von `package.tgz` wird
+  abgelehnt (4522).
+- **Beta:** Einträge mit `"beta": true` werden angezeigt, solange
+  Beta-Aktualisierungen eingeschaltet sind, und lassen sich installieren. Im
+  stabilen Kanal fragt DSM mit `stable`.
+- **Ältere Versionen:** DSM ersetzt ein Paket nicht durch ein älteres (4546).
+- **Gleiche Namen:** Bieten mehrere Quellen dasselbe Paket an, gewinnt die
+  höchste Version, egal von wem, und auch als Aktualisierung für ein Paket aus
+  einer anderen Quelle. Zu DSM gehörende Pakete wurden nicht angezeigt.
+- **Namen in der Liste:** DSM installiert, was die Datei enthält, auch wenn die
+  Liste ein anderes Paket nennt.
+- **Benutzer und Passwort in der Adresse** werden bei der Anfrage der Liste als
+  `Authorization: Basic` gesendet, bei Downloads nicht.
+- **Komprimierung:** Eine Antwort mit `Content-Encoding: gzip` wird verstanden.
+- **Downloads** bekommen `unique`, `build`, `major`, `minor`, `micro`, `nano`,
+  `pkg_version` und `mode` angehängt, mit `&`, wenn der Link schon Parameter hat.
+
 ## Nicht geprüft
 
-- ob DSM eine falsche MD5-Prüfsumme oder Größe ablehnt,
-- ob DSM 7 Einträge mit `"beta": true` anzeigt; spkrepo bietet DSM 7 nie
-  Beta-Pakete an, SSPKS entfernt dort das Feld,
-- ob DSM eine ältere Version als Aktualisierung anbietet,
-- ob Benutzer und Passwort in der Adresse verwendet werden.
+- die Frage, die das Paket-Zentrum vor dem Installieren eines Pakets stellt, das
+  nicht von Synology stammt; die Tests haben sie über die Schnittstelle beantwortet,
+- andere DSM-Versionen und echte Geräte.

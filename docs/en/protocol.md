@@ -39,10 +39,30 @@ A form sent with `POST` is accepted as well; only `GET` was observed.
 The answer has no field for the architecture, so the server has to filter.
 `qinst` and `qupgrade` are false if the package has a license or a wizard.
 
+## Measured behavior
+
+Measured on DSM 7.4.1 through the interfaces Package Center itself uses.
+
+- **MD5:** if a downloaded file does not match the MD5 in the list, DSM refuses
+  it (error 4501). The value comes from DSM's own copy of the list; what a
+  client passes when it starts the installation is ignored.
+- **`checksum` in `INFO`:** a wrong MD5 of `package.tgz` is refused (4522).
+- **Beta:** entries with `"beta": true` are shown while beta updates are enabled,
+  and can be installed. On the stable channel DSM asks with `stable`.
+- **Older versions:** DSM refuses to replace a package with an older one (4546).
+- **Equal names:** if several sources offer the same package, the highest
+  version wins, whoever offers it, and also as an update for a package that was
+  installed from another source. Packages that are part of DSM were not shown.
+- **Names in the list:** DSM installs what the file contains, even if the list
+  names another package.
+- **User and password in the address** are sent as `Authorization: Basic` with
+  the request for the list, but not with downloads.
+- **Compression:** an answer with `Content-Encoding: gzip` is understood.
+- **Downloads** get `unique`, `build`, `major`, `minor`, `micro`, `nano`,
+  `pkg_version` and `mode` appended, with `&` if the link has parameters already.
+
 ## Not verified
 
-- whether DSM refuses a wrong MD5 or size,
-- whether DSM 7 displays entries with `"beta": true`; spkrepo never offers beta
-  packages to DSM 7, SSPKS removes the field there,
-- whether DSM offers an older version as an update,
-- whether user and password in the address are used.
+- the question Package Center asks before it installs a package that is not from
+  Synology; the tests answered it through the interface,
+- other DSM versions and real devices.
