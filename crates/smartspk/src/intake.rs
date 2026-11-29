@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use smartspk_db::{Token, Waiting};
+use smartspk_db::{Channel, Token, Waiting};
 use spk_format::printable;
 
 use crate::config::{LimitsConfig, UploadsConfig};
@@ -35,12 +35,14 @@ pub enum Decision {
     Reject,
     Yank,
     Unyank,
+    /// Into another channel.
+    Move,
 }
 
 impl Decision {
     fn right(self) -> &'static str {
         match self {
-            Self::Release | Self::Reject => token::RELEASE,
+            Self::Release | Self::Reject | Self::Move => token::RELEASE,
             Self::Yank | Self::Unyank => token::YANK,
         }
     }
@@ -73,6 +75,7 @@ pub struct Described {
     pub size: u64,
     pub uploaded: i64,
     pub token: String,
+    pub channel: String,
 }
 
 impl From<Waiting> for Described {
@@ -85,6 +88,7 @@ impl From<Waiting> for Described {
             size: held.size,
             uploaded: held.uploaded,
             token: held.token,
+            channel: held.channel.name().to_owned(),
         }
     }
 }
@@ -95,6 +99,7 @@ enum Request {
         token: String,
         ip: IpAddr,
         size: u64,
+        channel: String,
     },
     /// Followed by so many bytes.
     Piece {
@@ -116,6 +121,9 @@ enum Request {
         ip: IpAddr,
         sha256: String,
         decision: Decision,
+        /// Empty: the channel it was uploaded for.
+        channel: String,
+        reason: String,
     },
 }
 
@@ -156,11 +164,18 @@ impl Intake {
         }
     }
 
-    pub fn begin(&self, secret: &Secret, ip: IpAddr, size: u64) -> Result<u64, Denial> {
+    pub fn begin(
+        &self,
+        secret: &Secret,
+        ip: IpAddr,
+        size: u64,
+        channel: &str,
+    ) -> Result<u64, Denial> {
         let request = Request::Begin {
             token: secret.reveal().to_owned(),
             ip,
             size,
+            channel: channel.to_owned(),
         };
         match self.ask(&request, &[])? {
             Answer::Begun(upload) => Ok(upload),
@@ -203,12 +218,16 @@ impl Intake {
         ip: IpAddr,
         sha256: &str,
         decision: Decision,
+        channel: &str,
+        reason: &str,
     ) -> Result<(), Denial> {
         let request = Request::Decide {
             token: secret.reveal().to_owned(),
             ip,
             sha256: sha256.to_owned(),
             decision,
+            channel: channel.to_owned(),
+            reason: reason.to_owned(),
         };
         self.ask(&request, &[]).map(|_| ())
     }
@@ -219,6 +238,7 @@ impl Intake {
 struct Running {
     upload: Upload,
     token: Token,
+    channel: Channel,
     last: Instant,
 }
 
@@ -262,9 +282,15 @@ impl Desk {
 
     fn answer(&mut self, request: Request, stream: &mut UnixStream) -> Result<Answer, Broken> {
         match request {
-            Request::Begin { token, ip, size } => {
+            Request::Begin {
+                token,
+                ip,
+                size,
+                channel,
+            } => {
                 let token = self.authorize(&token, ip, token::UPLOAD)?;
-                Ok(Answer::Begun(self.begin(token, size)?))
+                let channel = named(&channel, Channel::Stable)?;
+                Ok(Answer::Begun(self.begin(token, size, channel)?))
             }
             Request::Piece { upload, length } => {
                 // The bytes have to be read even if nobody wants them.
@@ -313,9 +339,11 @@ impl Desk {
                 ip,
                 sha256,
                 decision,
+                channel,
+                reason,
             } => {
                 let token = self.authorize(&token, ip, decision.right())?;
-                self.decide(&token, &sha256, decision)?;
+                self.decide(&token, &sha256, decision, &channel, &reason)?;
                 Ok(Answer::Done)
             }
         }
@@ -344,7 +372,7 @@ impl Desk {
         }
     }
 
-    fn begin(&mut self, token: Token, size: u64) -> Result<u64, Denial> {
+    fn begin(&mut self, token: Token, size: u64, channel: Channel) -> Result<u64, Denial> {
         self.running
             .retain(|_, running| running.last.elapsed() < IDLE);
         if size > self.limits.max_spk_bytes {
@@ -379,6 +407,7 @@ impl Desk {
         let running = Running {
             upload,
             token,
+            channel,
             last: Instant::now(),
         };
         self.running.insert(number, running);
@@ -420,7 +449,12 @@ impl Desk {
     }
 
     fn finish(&mut self, running: Running) -> Result<Answer, Denial> {
-        let Running { upload, token, .. } = running;
+        let Running {
+            upload,
+            token,
+            channel,
+            ..
+        } = running;
         // It may have been revoked while the package was on its way.
         let current = self.storage.db.token(&token.hash);
         let current = current.map_err(|e| self.failed(&e))?;
@@ -430,7 +464,7 @@ impl Desk {
         let allowed = |package: &str, known: bool| token::covers(&token, package, known);
         let held = self
             .storage
-            .finish_upload(upload, &self.limits, &token.name, allowed)
+            .finish_upload(upload, &self.limits, &token.name, channel, allowed)
             .map_err(Denial::Failed)?;
         let (held, new) = match held {
             Held::New(held) => (held, true),
@@ -456,7 +490,14 @@ impl Desk {
 
     /// Packages are named by their content, so nobody can decide about another
     /// one than they looked at. What a token does not cover does not exist.
-    fn decide(&mut self, token: &Token, sha256: &str, what: Decision) -> Result<(), Denial> {
+    fn decide(
+        &mut self,
+        token: &Token,
+        sha256: &str,
+        what: Decision,
+        channel: &str,
+        reason: &str,
+    ) -> Result<(), Denial> {
         let actor = Some(actor_of(&token.name));
         match what {
             Decision::Release | Decision::Reject => {
@@ -465,28 +506,46 @@ impl Desk {
                     .filter(|held| token::covers(token, &held.package, true))
                     .ok_or(Denial::Missing)?;
                 if what == Decision::Release {
-                    self.storage.approve(&held, actor).map_err(Denial::Exists)
+                    let channel = named(channel, held.channel)?;
+                    let done = self.storage.approve(&held, channel, actor);
+                    done.map_err(Denial::Exists)
                 } else {
                     let done = self.storage.discard(&held, "reject", actor);
                     done.map_err(Denial::Failed)
                 }
             }
-            Decision::Yank | Decision::Unyank => {
+            Decision::Yank | Decision::Unyank | Decision::Move => {
                 let all = self.storage.db.releases().map_err(|e| self.failed(&e))?;
                 let release = all
                     .into_iter()
                     .find(|r| r.sha256 == sha256 && token::covers(token, &r.package, true))
                     .ok_or(Denial::Missing)?;
+                if what == Decision::Move {
+                    let channel = named(channel, release.channel)?;
+                    if channel == release.channel {
+                        return Ok(());
+                    }
+                    let done = self.storage.set_channel(&release, channel, actor);
+                    return done.map_err(Denial::Failed);
+                }
                 let withdrawn = what == Decision::Yank;
                 if release.withdrawn == withdrawn {
                     return Ok(());
                 }
                 self.storage
-                    .set_withdrawn(&release, withdrawn, actor)
+                    .set_withdrawn(&release, withdrawn, reason, actor)
                     .map_err(Denial::Failed)
             }
         }
     }
+}
+
+/// The channel of this name, or the usual one if none is named.
+fn named(name: &str, usual: Channel) -> Result<Channel, Denial> {
+    if name.is_empty() {
+        return Ok(usual);
+    }
+    Channel::from_name(name).ok_or_else(|| Denial::Invalid(t!("channel-unknown")))
 }
 
 /// Why a request cannot be answered.
@@ -583,6 +642,8 @@ mod tests {
                     ip,
                     sha256,
                     decision,
+                    channel: String::new(),
+                    reason: String::new(),
                 };
                 assert_eq!(ask(request), "unauthorized");
             }
@@ -591,7 +652,12 @@ mod tests {
                 ip,
             };
             assert_eq!(ask(request), "unauthorized");
-            let request = Request::Begin { token, ip, size: 1 };
+            let request = Request::Begin {
+                token,
+                ip,
+                size: 1,
+                channel: String::new(),
+            };
             assert_eq!(ask(request), "unauthorized");
         }
         // Every right is needed for exactly its purpose.
@@ -610,18 +676,29 @@ mod tests {
                 ip,
                 sha256: "0".repeat(64),
                 decision,
+                channel: String::new(),
+                reason: String::new(),
             };
             assert_eq!(ask(request), expected, "{decision:?}");
         }
         for token in [&release, &yank] {
             let token = token.clone();
-            assert_eq!(ask(Request::Begin { token, ip, size: 1 }), "forbidden");
+            assert_eq!(
+                ask(Request::Begin {
+                    token,
+                    ip,
+                    size: 1,
+                    channel: String::new()
+                }),
+                "forbidden"
+            );
         }
         // More than was announced, or for an upload that does not exist.
         let request = Request::Begin {
             token: upload.clone(),
             ip,
             size: 3,
+            channel: String::new(),
         };
         assert_eq!(ask(request), "done");
         server.write_all(b"abcd").unwrap();
@@ -636,6 +713,7 @@ mod tests {
             token: upload.clone(),
             ip,
             size: 3,
+            channel: String::new(),
         };
         assert_eq!(ask(request), "done");
         server.write_all(b"ab").unwrap();
@@ -651,7 +729,7 @@ mod tests {
         let mut desk = desk(dir.path());
         let text = token(&mut desk, UPLOAD);
         let found = desk.known(&text, IP.parse().unwrap()).unwrap();
-        let upload = desk.begin(found, 1).unwrap();
+        let upload = desk.begin(found, 1, Channel::Stable).unwrap();
         let draft = Storage::draft("token-revoke", String::new(), String::new());
         desk.storage.db.revoke_token(UPLOAD, &draft).unwrap();
         let running = desk.running.remove(&upload).unwrap();
@@ -667,13 +745,13 @@ mod tests {
         let text = token(&mut desk, UPLOAD);
         let known = |desk: &mut Desk| desk.known(&text, IP.parse().unwrap()).unwrap();
         let first = known(&mut desk);
-        let number = desk.begin(first.clone(), 1).unwrap();
+        let number = desk.begin(first.clone(), 1, Channel::Stable).unwrap();
         assert!(matches!(
-            desk.begin(first.clone(), 1),
+            desk.begin(first.clone(), 1, Channel::Stable),
             Err(Denial::Limited(_))
         ));
         let long_ago = Instant::now().checked_sub(IDLE + Duration::from_secs(1));
         desk.running.get_mut(&number).unwrap().last = long_ago.unwrap();
-        assert!(desk.begin(first, 1).is_ok());
+        assert!(desk.begin(first, 1, Channel::Stable).is_ok());
     }
 }

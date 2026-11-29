@@ -19,6 +19,7 @@ use base64::Engine as _;
 use futures_util::{FutureExt as _, StreamExt as _};
 use ipnet::IpNet;
 use sha2::{Digest as _, Sha256};
+use smartspk_db::{Channel, Key};
 use spk_format::{Device, DeviceError, DeviceQuery, Limits};
 use tokio::sync::Semaphore;
 use tokio_util::io::ReaderStream;
@@ -28,6 +29,8 @@ use crate::config::{Config, canonical};
 use crate::conn::Peer;
 use crate::limiter::Limiter;
 use crate::storage;
+use crate::token::Secret;
+use crate::view::{Link, Signer, View};
 use crate::watch::Watcher;
 use crate::{feed, i18n, t};
 
@@ -40,7 +43,17 @@ const UPLOAD_TIMEOUT: Duration = Duration::from_hours(48);
 /// Wrong tokens per minute and address.
 const FAILURES: u32 = 10;
 
-type CacheKey = (Device, String);
+/// Everything an answer depends on. Who asks is part of it, so that nobody gets
+/// what was prepared for somebody else.
+type CacheKey = (Device, String, Option<Audience>);
+
+/// Who a list is for, if it is not simply everybody who looks at the stable one.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct Audience {
+    view: View,
+    /// Hash of the key, and when the links end.
+    key: Option<(String, i64)>,
+}
 
 /// Prepared answers in bounded memory.
 #[derive(Debug, Default)]
@@ -82,6 +95,7 @@ pub struct App {
     source: Mutex<Box<dyn Source>>,
     /// The process that knows about changes is gone.
     lost: AtomicBool,
+    signer: Signer,
     pub(crate) failures: Limiter,
     #[cfg(unix)]
     intake: Mutex<Option<Arc<crate::intake::Intake>>>,
@@ -89,13 +103,14 @@ pub struct App {
 
 impl App {
     /// `config` names the folder and the data folder as absolute paths.
-    pub fn new(config: Config, source: Box<dyn Source>) -> Arc<Self> {
+    pub fn new(config: Config, source: Box<dyn Source>) -> Result<Arc<Self>, String> {
         let folder = Some(&config.folder).filter(|folder| !folder.as_os_str().is_empty());
         let places = Places {
             folder: folder.cloned(),
             blobs: config.data.as_deref().map(storage::blobs),
         };
-        Arc::new(Self {
+        Ok(Arc::new(Self {
+            signer: Signer::new()?,
             requests: Limiter::new(config.limits.requests_per_minute),
             downloads: Limiter::new(config.limits.downloads_per_minute),
             slots: Arc::new(Semaphore::new(config.limits.concurrent_downloads)),
@@ -108,7 +123,7 @@ impl App {
             #[cfg(unix)]
             intake: Mutex::new(None),
             config,
-        })
+        }))
     }
 
     /// Opens the way for uploads.
@@ -355,6 +370,12 @@ fn client_ip(trusted: &[IpNet], socket: bool, peer: Peer, headers: &HeaderMap) -
 pub fn router(app: &Arc<App>) -> Router {
     let feed = Router::new()
         .route("/", get(feed).post(feed))
+        .route("/{channel}", get(channel_feed).post(channel_feed))
+        .route("/{channel}/", get(channel_feed).post(channel_feed))
+        .route("/f/{key}", get(private_feed).post(private_feed))
+        .route("/f/{key}/", get(private_feed).post(private_feed))
+        .route("/f/{key}/{channel}", get(private_feed).post(private_feed))
+        .route("/f/{key}/{channel}/", get(private_feed).post(private_feed))
         .route("/healthz", get(health))
         .route("/dl/{sha256}/{name}", get(download))
         .route("/icon/{sha256}/{file}", get(icon))
@@ -510,23 +531,140 @@ async fn health(State(app): State<Arc<App>>) -> Response {
     }
 }
 
-/// What Package Center asks for. DSM 7.4.1 uses GET; a form is accepted as well.
-async fn feed(
-    State(app): State<Arc<App>>,
+/// What Package Center sends. DSM 7.4.1 uses GET; a form is accepted as well.
+#[derive(Debug)]
+struct Asked {
     method: Method,
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
+}
+
+impl<S: Send + Sync> axum::extract::FromRequest<S> for Asked {
+    type Rejection = Response;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Response> {
+        let (parts, body) = request.into_parts();
+        let (method, headers, uri) = (
+            parts.method.clone(),
+            parts.headers.clone(),
+            parts.uri.clone(),
+        );
+        let body = Bytes::from_request(Request::from_parts(parts, body), state)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        Ok(Self {
+            method,
+            headers,
+            uri,
+            body,
+        })
+    }
+}
+
+async fn feed(State(app): State<Arc<App>>, asked: Asked) -> Response {
+    public_feed(&app, &asked, Channel::Stable)
+}
+
+async fn channel_feed(
+    State(app): State<Arc<App>>,
+    Path(channel): Path<String>,
+    asked: Asked,
 ) -> Response {
-    let mut query = Query::<DeviceQuery>::try_from_uri(&uri).map_or_default(|q| q.0);
-    if method == Method::POST
-        && let Ok(form) = serde_urlencoded::from_bytes::<DeviceQuery>(&body)
+    match Channel::from_name(&channel) {
+        Some(channel) => public_feed(&app, &asked, channel),
+        None => not_found(),
+    }
+}
+
+fn public_feed(app: &App, asked: &Asked, channel: Channel) -> Response {
+    if !app.config.main_feed {
+        return not_found();
+    }
+    let base = app.base(&asked.headers);
+    let address = match channel {
+        Channel::Stable => format!("{base}/"),
+        other => format!("{base}/{}/", other.name()),
+    };
+    list(app, asked, &View::public(channel), None, &address)
+}
+
+async fn private_feed(
+    State(app): State<Arc<App>>,
+    Extension(peer): Extension<Peer>,
+    Path(path): Path<HashMap<String, String>>,
+    asked: Asked,
+) -> Response {
+    let ip = app.client(peer, &asked.headers);
+    if app.failures.exhausted(ip) {
+        return too_many();
+    }
+    let text = path.get("key").map_or("", String::as_str);
+    let published = app.published();
+    let secret = Secret::parse_key(text);
+    let key = secret.and_then(|secret| published.catalog.feeds.open(&secret, ip).cloned());
+    let Some(key) = key else {
+        app.failures.allow(ip);
+        return not_found();
+    };
+    let name = path.get("channel").map_or("stable", String::as_str);
+    let Some(channel) = Channel::from_name(name) else {
+        return not_found();
+    };
+    let view = View {
+        feed: Some(key.feed.clone()),
+        channel,
+    };
+    let base = app.base(&asked.headers);
+    let address = match channel {
+        Channel::Stable => format!("{base}/f/{text}/"),
+        other => format!("{base}/f/{text}/{}/", other.name()),
+    };
+    list(&app, &asked, &view, Some(&key), &address)
+}
+
+/// Whether a request may have a package: everybody may have what is public, and
+/// the rest takes a link that was made for it.
+fn may_have(
+    app: &App,
+    published: &Published,
+    package: &catalog::Package,
+    uri: &Uri,
+    ip: IpAddr,
+) -> bool {
+    let feeds = &published.catalog.feeds;
+    let shown = |view: &View| published.catalog.shows(package, view);
+    if app.config.main_feed && shown(&View::public(Channel::Canary)) {
+        return true;
+    }
+    let link = Query::<Link>::try_from_uri(uri).map_or_default(|query| query.0);
+    let key = app.signer.check(feeds, &link, &package.spk.sha256, ip);
+    key.is_some_and(|key| {
+        shown(&View {
+            feed: Some(key.feed.clone()),
+            channel: Channel::Canary,
+        })
+    })
+}
+
+fn list(app: &App, asked: &Asked, view: &View, key: Option<&Key>, address: &str) -> Response {
+    let Asked {
+        method,
+        headers,
+        uri,
+        body,
+    } = asked;
+    let mut query = Query::<DeviceQuery>::try_from_uri(uri).map_or_default(|q| q.0);
+    if *method == Method::POST
+        && let Ok(form) = serde_urlencoded::from_bytes::<DeviceQuery>(body)
     {
         query = form;
     }
     let device = match Device::from_query(&query) {
         Ok(device) => device,
-        Err(DeviceError::Missing) if wants_html(&headers) => return page(&app, &headers),
+        Err(DeviceError::Missing) if wants_html(headers) => {
+            return page(app, headers, view, address);
+        }
         Err(DeviceError::Missing) => {
             return error(StatusCode::BAD_REQUEST, "http-missing-params");
         }
@@ -535,8 +673,14 @@ async fn feed(
         }
     };
     let published = app.published();
-    let base = app.base(&headers);
-    let key = (device, base);
+    let base = app.base(headers);
+    let end = Signer::end(storage::now());
+    let audience = Audience {
+        view: view.clone(),
+        key: key.map(|key| (key.hash.clone(), end)),
+    };
+    let sign = |sha256: &str| key.map_or_default(|key| app.signer.sign(key, sha256, end));
+    let key = (device, base, Some(audience));
     let cached = published
         .answers
         .lock()
@@ -545,12 +689,12 @@ async fn feed(
         .get(&key)
         .cloned();
     let answer = cached.unwrap_or_else(|| {
-        let (device, base) = &key;
+        let (device, base, _) = &key;
         let packages: Vec<_> = published
             .catalog
-            .select(device, app.config.beta)
+            .select(device, app.config.beta, view)
             .into_iter()
-            .map(|package| feed::render(package, device, base))
+            .map(|package| feed::render(package, device, base, &sign(&package.spk.sha256)))
             .collect();
         let answer = Bytes::from(serde_json::json!({ "packages": packages }).to_string());
         let mut answers = published
@@ -593,7 +737,7 @@ fn escape(text: &str) -> String {
 }
 
 /// A short page for people who open the address in a browser.
-fn page(app: &App, headers: &HeaderMap) -> Response {
+fn page(app: &App, headers: &HeaderMap, view: &View, address: &str) -> Response {
     let accept = headers
         .get(header::ACCEPT_LANGUAGE)
         .and_then(|v| v.to_str().ok())
@@ -601,7 +745,8 @@ fn page(app: &App, headers: &HeaderMap) -> Response {
     let lang = i18n::negotiate(accept);
     let published = app.published();
     let mut rows = String::new();
-    for package in &published.catalog.packages {
+    let catalog = &published.catalog;
+    for package in catalog.packages.iter().filter(|p| catalog.shows(p, view)) {
         let spk = &package.spk;
         let name = spk.info.get("displayname").unwrap_or_else(|| spk.package());
         let shown = |text: &str| escape(&spk_format::printable(text));
@@ -616,7 +761,7 @@ fn page(app: &App, headers: &HeaderMap) -> Response {
     }
     let tr = |id: &str| escape(&i18n::tr_in(lang, id, &[]));
     let html = format!(
-        "<!doctype html><html lang=\"{lang}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><meta name=\"robots\" content=\"noindex\"><title>{title}</title><style>{STYLE}</style></head><body><h1>{title}</h1><p>{intro}</p><p><code>{address}/</code></p><p>{steps}</p><h2>{packages}</h2><table><tr><th>{name}</th><th>{version}</th><th>{arch}</th><th></th></tr>{rows}</table><p><small>{note}</small></p></body></html>",
+        "<!doctype html><html lang=\"{lang}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><meta name=\"robots\" content=\"noindex\"><title>{title}</title><style>{STYLE}</style></head><body><h1>{title}</h1><p>{intro}</p><p><code>{address}</code></p><p>{steps}</p><h2>{packages}</h2><table><tr><th>{name}</th><th>{version}</th><th>{arch}</th><th></th></tr>{rows}</table><p><small>{note}</small></p></body></html>",
         title = tr("page-title"),
         intro = tr("page-intro"),
         steps = tr("page-steps"),
@@ -625,7 +770,7 @@ fn page(app: &App, headers: &HeaderMap) -> Response {
         version = tr("page-version"),
         arch = tr("page-arch"),
         note = tr("page-note"),
-        address = escape(&app.base(headers)),
+        address = escape(address),
     );
     (
         [
@@ -642,14 +787,20 @@ async fn download(
     Extension(peer): Extension<Peer>,
     method: Method,
     headers: HeaderMap,
+    uri: Uri,
     Path((sha256, _name)): Path<(String, String)>,
 ) -> Response {
-    if !app.downloads.allow(app.client(peer, &headers)) {
+    let ip = app.client(peer, &headers);
+    if !app.downloads.allow(ip) {
         return too_many();
     }
-    let Some(package) = app.published().catalog.by_sha256(&sha256).cloned() else {
+    let published = app.published();
+    let package = published.catalog.by_sha256(&sha256).cloned();
+    let package = package.filter(|package| may_have(&app, &published, package, &uri, ip));
+    let Some(package) = package else {
         return not_found();
     };
+    drop(published);
     let name = feed::safe_name(&package.spk);
     let response = Response::builder()
         .header(header::CONTENT_TYPE, "application/octet-stream")
@@ -695,12 +846,17 @@ async fn download(
 
 async fn icon(
     State(app): State<Arc<App>>,
+    Extension(peer): Extension<Peer>,
+    headers: HeaderMap,
+    uri: Uri,
     Path((sha256, file)): Path<(String, String)>,
 ) -> Response {
     let published = app.published();
+    let ip = app.client(peer, &headers);
     let icon = published
         .catalog
         .by_sha256(&sha256)
+        .filter(|package| may_have(&app, &published, package, &uri, ip))
         .and_then(|package| match file.as_str() {
             "64.png" => package.spk.icon.as_ref(),
             "256.png" => package.spk.icon_256.as_ref(),
@@ -806,7 +962,7 @@ mod tests {
                 unique: None,
                 beta: false,
             };
-            (device, String::new())
+            (device, String::new(), None)
         };
         for build in 0..500 {
             answers.insert(key(build), Bytes::from(vec![0; 100_000]));
@@ -842,7 +998,8 @@ mod tests {
                 ..Config::default()
             },
             direct(),
-        );
+        )
+        .unwrap();
         let mut watcher = Watcher::new(&root, false);
         watcher.follow(std::slice::from_ref(&root));
         app.refresh().unwrap();

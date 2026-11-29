@@ -80,6 +80,72 @@ fn release_args(command: Command) -> Command {
         .arg(Arg::new("arch").long("arch").help(t!("cli-release-arch")))
 }
 
+fn channel_arg() -> Arg {
+    Arg::new("channel")
+        .long("channel")
+        .value_parser(PossibleValuesParser::new(
+            smartspk_db::Channel::ALL.map(smartspk_db::Channel::name),
+        ))
+        .help(t!("cli-channel"))
+}
+
+/// Private feeds and their keys.
+fn feed_command() -> Command {
+    let name = || Arg::new("feed").required(true).help(t!("cli-feed-name"));
+    let many = |name: &'static str, help: &str| {
+        Arg::new(name)
+            .long(name)
+            .action(ArgAction::Append)
+            .help(t!(help))
+    };
+    let packages = || {
+        Arg::new("packages")
+            .num_args(1..)
+            .required(true)
+            .help(t!("cli-release-package"))
+    };
+    let key = || Arg::new("key").required(true).help(t!("cli-feed-key-name"));
+    Command::new("feed")
+        .about(t!("cli-feed"))
+        .subcommand_required(true)
+        .arg_required_else_help(true)
+        .subcommand(storage_command("create", "cli-feed-create").arg(name()))
+        .subcommand(storage_command("list", "cli-feed-list").arg(plain_format_arg()))
+        .subcommand(
+            storage_command("add", "cli-feed-add")
+                .arg(name())
+                .arg(packages()),
+        )
+        .subcommand(
+            storage_command("remove", "cli-feed-remove")
+                .arg(name())
+                .arg(packages())
+                .arg(
+                    Arg::new("publish")
+                        .long("make-public")
+                        .action(ArgAction::SetTrue)
+                        .help(t!("cli-feed-publish")),
+                ),
+        )
+        .subcommand(
+            storage_command("key", "cli-feed-key")
+                .arg(name())
+                .arg(key())
+                .arg(many("from", "cli-token-from"))
+                .arg(
+                    Arg::new("days")
+                        .long("days")
+                        .value_parser(value_parser!(u32))
+                        .help(t!("cli-feed-days")),
+                ),
+        )
+        .subcommand(
+            storage_command("revoke", "cli-feed-revoke")
+                .arg(name())
+                .arg(key()),
+        )
+}
+
 /// Who may do what over the network.
 fn token_command() -> Command {
     let many = |name: &'static str, long: &'static str, help: &str| {
@@ -232,22 +298,36 @@ fn cli() -> Command {
                 .arg(config_arg()),
         )
         .subcommand(
-            storage_command("add", "cli-add").arg(
-                path_arg("files", "cli-lint-files")
-                    .num_args(1..)
-                    .required(true),
-            ),
+            storage_command("add", "cli-add")
+                .arg(
+                    path_arg("files", "cli-lint-files")
+                        .num_args(1..)
+                        .required(true),
+                )
+                .arg(channel_arg().default_value("stable")),
         )
         .subcommand(storage_command("list", "cli-list").arg(plain_format_arg()))
-        .subcommand(release_args(storage_command("yank", "cli-yank")))
+        .subcommand(
+            release_args(storage_command("yank", "cli-yank")).arg(
+                Arg::new("reason")
+                    .long("reason")
+                    .help(t!("cli-yank-reason")),
+            ),
+        )
+        .subcommand(
+            release_args(storage_command("move", "cli-move")).arg(channel_arg().required(true)),
+        )
+        .subcommand(feed_command())
         .subcommand(release_args(storage_command("unyank", "cli-unyank")))
         .subcommand(storage_command("waiting", "cli-waiting").arg(plain_format_arg()))
         .subcommand(
-            release_args(storage_command("approve", "cli-approve")).arg(
-                Arg::new("sha256")
-                    .long("sha256")
-                    .help(t!("cli-approve-sha256")),
-            ),
+            release_args(storage_command("approve", "cli-approve"))
+                .arg(
+                    Arg::new("sha256")
+                        .long("sha256")
+                        .help(t!("cli-approve-sha256")),
+                )
+                .arg(channel_arg()),
         )
         .subcommand(release_args(storage_command("reject", "cli-reject")))
         .subcommand(token_command())
@@ -330,6 +410,16 @@ fn main() -> ExitCode {
         Some(("list", args)) => store::list(args),
         Some(("yank", args)) => store::withdraw(args, true),
         Some(("unyank", args)) => store::withdraw(args, false),
+        Some(("move", args)) => store::move_release(args),
+        Some(("feed", args)) => match args.subcommand() {
+            Some(("create", args)) => store::create_feed(args),
+            Some(("list", args)) => store::list_feeds(args),
+            Some(("add", args)) => store::change_feed(args, true),
+            Some(("remove", args)) => store::change_feed(args, false),
+            Some(("key", args)) => store::create_key(args),
+            Some(("revoke", args)) => store::revoke_key(args),
+            _ => Ok(ExitCode::from(2)),
+        },
         Some(("waiting", args)) => store::waiting(args),
         Some(("approve", args)) => store::decide(args, true),
         Some(("reject", args)) => store::decide(args, false),
@@ -659,7 +749,7 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
             tracing::info!("{}", t!("upload-listening", address = address));
             upload_listeners.push(socket.start().map_err(|error| error.to_string())?);
         }
-        let app = App::new(config, source);
+        let app = App::new(config, source)?;
         #[cfg(unix)]
         if let Some(intake) = intake {
             app.accept_uploads(intake);

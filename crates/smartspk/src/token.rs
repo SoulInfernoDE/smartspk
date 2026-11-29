@@ -1,17 +1,18 @@
-//! Tokens: secrets for uploading, releasing and withdrawing. Only the hash of a
-//! token is stored, and a token is never shown again after it was made.
+//! Secrets: tokens for uploading, releasing and withdrawing, and keys for private
+//! feeds. Only a hash is stored, and neither is ever shown again after it was made.
 
 use std::net::IpAddr;
 
 use ipnet::IpNet;
 use sha2::{Digest as _, Sha256};
-use smartspk_db::Token;
+use smartspk_db::{Key, Token};
 
 use crate::storage::{hex, now};
 use crate::t;
 
 /// Recognizable for people and for programs that search for leaked secrets.
-const PREFIX: &str = "smartspk_";
+const TOKEN: &str = "smartspk_";
+const KEY: &str = "smartspkfeed_";
 /// 256 bits, five per character.
 const BODY: usize = 52;
 /// Recognizes typing errors without asking the database.
@@ -130,9 +131,17 @@ impl std::fmt::Debug for Secret {
 impl Secret {
     /// A new token from the system's random numbers.
     pub fn generate() -> Result<Self, String> {
-        let mut random = [0u8; 32];
-        fill(&mut random).map_err(|error| t!("token-random", error = error))?;
-        let mut text = PREFIX.to_owned();
+        Self::generate_as(TOKEN)
+    }
+
+    /// A new key for a private feed.
+    pub fn generate_key() -> Result<Self, String> {
+        Self::generate_as(KEY)
+    }
+
+    fn generate_as(prefix: &str) -> Result<Self, String> {
+        let random = random()?;
+        let mut text = prefix.to_owned();
         text.push_str(&base32(&random, BODY));
         let check = checksum(&text);
         text.push_str(&check);
@@ -141,9 +150,18 @@ impl Secret {
 
     /// Accepts only what can be a token.
     pub fn parse(text: &str) -> Option<Self> {
-        let length = PREFIX.len().checked_add(BODY)?;
+        Self::parse_as(TOKEN, text)
+    }
+
+    /// Accepts only what can be a key for a private feed.
+    pub fn parse_key(text: &str) -> Option<Self> {
+        Self::parse_as(KEY, text)
+    }
+
+    fn parse_as(prefix: &str, text: &str) -> Option<Self> {
+        let length = prefix.len().checked_add(BODY)?;
         let (start, check) = text.split_at_checked(length)?;
-        let body = start.strip_prefix(PREFIX)?;
+        let body = start.strip_prefix(prefix)?;
         let sound = body.bytes().all(|b| ALPHABET.contains(&b));
         (sound && check == checksum(start)).then(|| Self(text.to_owned()))
     }
@@ -160,6 +178,13 @@ impl Secret {
     pub fn reveal(&self) -> &str {
         &self.0
     }
+}
+
+/// 256 bits nobody can predict.
+pub(crate) fn random() -> Result<[u8; 32], String> {
+    let mut random = [0u8; 32];
+    fill(&mut random).map_err(|error| t!("token-random", error = error))?;
+    Ok(random)
 }
 
 #[cfg(unix)]
@@ -210,7 +235,7 @@ pub struct Wish {
 }
 
 /// Names that cannot be mistaken for anything else.
-fn plain(name: &str) -> bool {
+pub fn plain(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 100
         && name
@@ -263,17 +288,7 @@ impl Wish {
                 return Err(t!("token-reserved", package = package));
             }
         }
-        let mut networks = Vec::new();
-        for text in &self.networks {
-            let net = text
-                .parse::<IpNet>()
-                .or_else(|_| text.parse::<IpAddr>().map(IpNet::from));
-            let Ok(net) = net else {
-                let network = spk_format::printable(text);
-                return Err(t!("token-bad-network", network = network));
-            };
-            networks.push(net.to_string());
-        }
+        let networks = networks(&self.networks)?;
         let created = now();
         Ok(Token {
             name: self.name.clone(),
@@ -288,15 +303,61 @@ impl Wish {
     }
 }
 
+fn networks(texts: &[String]) -> Result<Vec<String>, String> {
+    let mut networks = Vec::new();
+    for text in texts {
+        let net = text
+            .parse::<IpNet>()
+            .or_else(|_| text.parse::<IpAddr>().map(IpNet::from));
+        let Ok(net) = net else {
+            let network = spk_format::printable(text);
+            return Err(t!("token-bad-network", network = network));
+        };
+        networks.push(net.to_string());
+    }
+    Ok(networks)
+}
+
+fn inside(nets: &[String], ip: IpAddr) -> bool {
+    // What cannot be read admits nobody.
+    let from = |text: &String| text.parse::<IpNet>().is_ok_and(|net| net.contains(&ip));
+    nets.is_empty() || nets.iter().any(from)
+}
+
+/// A key for a private feed, if it makes sense to have one like this.
+pub fn key(
+    secret: &Secret,
+    feed: &str,
+    name: &str,
+    from: &[String],
+    days: Option<u32>,
+) -> Result<Key, String> {
+    if !plain(name) {
+        return Err(t!("token-bad-name"));
+    }
+    if days == Some(0) {
+        return Err(t!("feed-bad-days"));
+    }
+    let created = now();
+    Ok(Key {
+        feed: feed.to_owned(),
+        name: name.to_owned(),
+        hash: secret.hash(),
+        networks: networks(from)?,
+        created,
+        expires: days.map(|days| created.saturating_add(i64::from(days).saturating_mul(DAY))),
+        revoked: false,
+    })
+}
+
+/// Whether a key opens its feed from this address at this time.
+pub fn opens(key: &Key, ip: IpAddr, now: i64) -> bool {
+    !key.revoked && key.expires.is_none_or(|end| now < end) && inside(&key.networks, ip)
+}
+
 /// Whether a token is good for anything from this address at this time.
 pub fn valid(token: &Token, ip: IpAddr, now: i64) -> bool {
-    let from = |text: &String| {
-        // What cannot be read admits nobody.
-        text.parse::<IpNet>().is_ok_and(|net| net.contains(&ip))
-    };
-    !token.revoked
-        && now < token.expires
-        && (token.networks.is_empty() || token.networks.iter().any(from))
+    !token.revoked && now < token.expires && inside(&token.networks, ip)
 }
 
 pub fn may(token: &Token, right: &str) -> bool {
@@ -331,7 +392,7 @@ mod tests {
         assert_ne!(a.reveal(), b.reveal());
         assert_ne!(a.hash(), b.hash());
         assert!(a.reveal().starts_with("smartspk_"));
-        assert_eq!(a.reveal().len(), PREFIX.len() + BODY + CHECK);
+        assert_eq!(a.reveal().len(), TOKEN.len() + BODY + CHECK);
         assert_eq!(format!("{a:?}"), "Secret");
         assert!(!a.hash().contains(a.reveal()));
         assert_eq!(Secret::parse(a.reveal()).unwrap().hash(), a.hash());
@@ -429,5 +490,55 @@ mod tests {
             ..token
         };
         assert!(covers(&every, "other", true) && !covers(&every, "other", false));
+    }
+
+    #[test]
+    fn keys_and_tokens_are_not_interchangeable() {
+        let (token, key) = (Secret::generate().unwrap(), Secret::generate_key().unwrap());
+        assert!(Secret::parse(key.reveal()).is_none());
+        assert!(Secret::parse_key(token.reveal()).is_none());
+        assert_eq!(Secret::parse_key(key.reveal()).unwrap().hash(), key.hash());
+        for (name, days, from) in [
+            ("", None, ""),
+            ("a b", None, ""),
+            ("a", Some(0), ""),
+            ("a", None, "x"),
+        ] {
+            let from: Vec<String> = [from]
+                .iter()
+                .filter(|f| !f.is_empty())
+                .map(|f| (*f).to_owned())
+                .collect();
+            assert!(
+                super::key(&key, "team", name, &from, days).is_err(),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_key_opens_only_where_and_as_long_as_it_should() {
+        let secret = Secret::generate_key().unwrap();
+        let from = ["192.0.2.0/24".to_owned()];
+        let key = super::key(&secret, "team", "nas", &from, Some(2)).unwrap();
+        let (here, there) = (
+            "192.0.2.9".parse().unwrap(),
+            "198.51.100.1".parse().unwrap(),
+        );
+        assert!(opens(&key, here, key.created));
+        assert!(!opens(&key, there, key.created));
+        assert!(opens(&key, here, key.created + 2 * DAY - 1));
+        assert!(!opens(&key, here, key.created + 2 * DAY));
+        let forever = Key {
+            expires: None,
+            networks: Vec::new(),
+            ..key.clone()
+        };
+        assert!(opens(&forever, there, i64::MAX));
+        let revoked = Key {
+            revoked: true,
+            ..forever
+        };
+        assert!(!opens(&revoked, there, 0));
     }
 }

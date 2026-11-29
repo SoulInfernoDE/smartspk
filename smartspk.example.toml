@@ -34,6 +34,10 @@ listen = "127.0.0.1:8080"
 # "always" or "never".
 beta = "channel"
 
+# Offer what belongs to no private feed to everybody who can connect. With false,
+# only private feeds are offered, see docs/en/feeds.md.
+main_feed = true
+
 # The system reports changes in the folder, so there is nothing to do and nothing
 # to read as long as nothing changes. Only network drives do not report changes
 # made by other machines; set the seconds between two looks for those, or tell

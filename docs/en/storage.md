@@ -22,6 +22,8 @@ and must not be inside the folder with packages. smartspk refuses anything else.
 | `smartspk list` | Shows what is stored |
 | `smartspk yank PACKAGE VERSION` | Withdraws a version; `unyank` takes that back |
 | `smartspk waiting` | Shows uploads; `approve` and `reject` decide, see [Uploads](uploads.md) |
+| `smartspk move` | Moves a version into another channel, see [Channels](feeds.md) |
+| `smartspk feed` | Manages private feeds and their keys |
 | `smartspk token` | Manages tokens for uploads |
 | `smartspk audit` | Shows who did what and when |
 | `smartspk verify` | Examines the database and reads every stored package |
@@ -86,7 +88,7 @@ smartspk verify --data ./trial
 smartspk list --data ./trial
 ```
 
-Tokens and what nobody released yet are not part of a backup.
+Tokens, keys of private feeds and what nobody released yet are not part of a backup.
 
 Every package is checked again while it is restored. A single backup file instead
 of the folder restores an older state.

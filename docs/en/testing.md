@@ -27,6 +27,11 @@ pieces, interrupted at several places and by killing the server, with a full dri
 with files that change while they wait, and with messages a server that was taken over
 could send. The same happens with the `.deb` on four distributions and with the image.
 
+Private feeds are tried the way somebody would who wants to see more: without a key, with
+foreign, revoked and expired ones, from other networks, with links that were cut, changed
+or made for another package, through icons, the page for browsers, the folder, remembered
+answers, backups and logs.
+
 ## Tried by hand
 
 - **Package Center of Virtual DSM 7.4.1:** list, icons and filtering by platform,

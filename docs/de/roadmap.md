@@ -11,8 +11,8 @@ dürfen sich Schnittstellen zwischen Minor-Versionen ändern, mit Hinweis in den
 |---|---|
 | 0.1 | Linter, Vorschau, Paketquelle aus einem Ordner, MCP, FMEA |
 | 0.2 | SQLite, Index über Neustarts hinweg, unveränderliche Ablage, eigener Prüfprozess, Audit, Backup |
-| **0.3** | Uploads, Tokens, Freigabe, `make publish` aus spksrc |
-| 0.4 | Kanäle, Rücknahme, private Feeds |
+| 0.3 | Uploads, Tokens, Freigabe, `make publish` aus spksrc |
+| **0.4** | Kanäle, Rücknahme, private Feeds |
 | 0.5 | Übernahme von Releases aus GitHub, Forgejo und Gitea |
 | 0.6 | Web-Katalog, Statistik ohne personenbezogene Daten, Metriken |
 | 0.7 | CI ohne gespeicherte Geheimnisse (OIDC), Herkunft, MCP über das Netz |

@@ -26,4 +26,5 @@ pub mod sandbox;
 pub mod server;
 pub mod storage;
 pub mod token;
+pub mod view;
 pub mod watch;

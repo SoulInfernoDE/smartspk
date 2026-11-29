@@ -79,8 +79,62 @@ pub struct Release {
     pub sha256: String,
     pub size: u64,
     pub withdrawn: bool,
+    /// Why it was withdrawn.
+    pub reason: String,
+    pub channel: Channel,
     /// Seconds since 1970.
     pub added: i64,
+}
+
+/// How mature a release is. Whoever asks for a channel also gets everything
+/// that is more mature.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Channel {
+    #[default]
+    Stable,
+    Beta,
+    Canary,
+}
+
+impl Channel {
+    pub const ALL: [Self; 3] = [Self::Stable, Self::Beta, Self::Canary];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Beta => "beta",
+            Self::Canary => "canary",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|channel| channel.name() == name)
+    }
+}
+
+/// A package list of its own for those who have a key. Its packages are in no
+/// other list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Feed {
+    pub name: String,
+    /// Names of packages, sorted.
+    pub packages: Vec<String>,
+}
+
+/// Lets somebody see a private feed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Key {
+    pub feed: String,
+    pub name: String,
+    /// SHA-256 of the secret. The secret itself is nowhere.
+    pub hash: String,
+    /// Networks it may be used from. Empty means everywhere.
+    pub networks: Vec<String>,
+    /// Seconds since 1970.
+    pub created: i64,
+    /// Never, if unset.
+    pub expires: Option<i64>,
+    pub revoked: bool,
 }
 
 /// What somebody may do who shows a certain secret.
@@ -113,6 +167,7 @@ pub struct Waiting {
     pub uploaded: i64,
     /// Name of the token it was uploaded with.
     pub token: String,
+    pub channel: Channel,
 }
 
 /// Everything smartspk keeps. Every method is one transaction: it happens
@@ -132,8 +187,11 @@ pub trait Database: fmt::Debug + Send {
         &mut self,
         sha256: &str,
         withdrawn: bool,
+        reason: &str,
         draft: &Draft,
     ) -> Result<(), DbError>;
+    fn set_channel(&mut self, sha256: &str, channel: Channel, draft: &Draft)
+    -> Result<(), DbError>;
     /// All releases, oldest first.
     fn releases(&mut self) -> Result<Vec<Release>, DbError>;
     /// The details of a release as they were stored with it.
@@ -153,9 +211,34 @@ pub trait Database: fmt::Debug + Send {
     /// Everything in quarantine, oldest first.
     fn waiting(&mut self) -> Result<Vec<Waiting>, DbError>;
     /// Turns what is waiting into a release, with the details it was held with.
-    fn promote(&mut self, sha256: &str, added: i64, draft: &Draft) -> Result<(), DbError>;
+    fn promote(
+        &mut self,
+        sha256: &str,
+        channel: Channel,
+        added: i64,
+        draft: &Draft,
+    ) -> Result<(), DbError>;
     /// Takes a package out of quarantine without releasing it.
     fn discard(&mut self, sha256: &str, draft: &Draft) -> Result<(), DbError>;
+
+    /// Creates a private feed. Fails with [`DbError::NameTaken`] if it exists.
+    fn add_feed(&mut self, name: &str, draft: &Draft) -> Result<(), DbError>;
+    /// All private feeds, ordered by name.
+    fn feeds(&mut self) -> Result<Vec<Feed>, DbError>;
+    /// Puts packages into a private feed and takes others out of it.
+    fn change_feed(
+        &mut self,
+        name: &str,
+        add: &[String],
+        remove: &[String],
+        draft: &Draft,
+    ) -> Result<(), DbError>;
+    /// Fails with [`DbError::NameTaken`] if the feed ever had a key of this name.
+    fn add_key(&mut self, key: &Key, draft: &Draft) -> Result<(), DbError>;
+    /// All keys, oldest first.
+    fn keys(&mut self) -> Result<Vec<Key>, DbError>;
+    /// Makes a key worthless for good.
+    fn revoke_key(&mut self, feed: &str, name: &str, draft: &Draft) -> Result<(), DbError>;
 
     /// Appends to the audit log.
     fn log(&mut self, draft: &Draft) -> Result<(), DbError>;

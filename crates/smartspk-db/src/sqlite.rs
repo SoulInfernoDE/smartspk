@@ -9,7 +9,9 @@ use std::time::Duration;
 use rusqlite::config::DbConfig;
 use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension as _, TransactionBehavior};
 
-use crate::{Database, DbError, Draft, Event, Release, Seen, Stamp, Token, Waiting};
+use crate::{
+    Channel, Database, DbError, Draft, Event, Feed, Key, Release, Seen, Stamp, Token, Waiting,
+};
 
 /// Name of the file in the data folder.
 pub const FILE: &str = "smartspk.db";
@@ -123,6 +125,42 @@ const STEPS: &[&str] = &[
         BEGIN SELECT RAISE(ABORT, 'what is waiting is never changed'); END;
     CREATE TRIGGER waiting_arch_is_fixed BEFORE UPDATE ON waiting_arch
         BEGIN SELECT RAISE(ABORT, 'what is waiting is never changed'); END;
+",
+    "
+    ALTER TABLE release ADD COLUMN channel TEXT NOT NULL DEFAULT 'stable'
+        CHECK (channel IN ('stable', 'beta', 'canary'));
+    ALTER TABLE release ADD COLUMN reason TEXT NOT NULL DEFAULT '';
+    ALTER TABLE waiting ADD COLUMN channel TEXT NOT NULL DEFAULT 'stable'
+        CHECK (channel IN ('stable', 'beta', 'canary'));
+    CREATE TABLE feed (
+        name TEXT PRIMARY KEY CHECK (name <> '')
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE feed_package (
+        feed TEXT NOT NULL REFERENCES feed (name),
+        package TEXT NOT NULL CHECK (package <> ''),
+        PRIMARY KEY (feed, package)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE feed_key (
+        id INTEGER PRIMARY KEY,
+        feed TEXT NOT NULL REFERENCES feed (name),
+        name TEXT NOT NULL CHECK (name <> ''),
+        hash TEXT NOT NULL UNIQUE CHECK (length(hash) = 64),
+        networks TEXT NOT NULL,
+        created INTEGER NOT NULL,
+        expires INTEGER CHECK (expires > created),
+        revoked INTEGER NOT NULL CHECK (revoked IN (0, 1)),
+        UNIQUE (feed, name)
+    ) STRICT;
+    CREATE TRIGGER feed_stays BEFORE DELETE ON feed
+        BEGIN SELECT RAISE(ABORT, 'feeds are never deleted'); END;
+    CREATE TRIGGER feed_key_stays BEFORE DELETE ON feed_key
+        BEGIN SELECT RAISE(ABORT, 'keys are never deleted'); END;
+    CREATE TRIGGER feed_key_is_fixed
+        BEFORE UPDATE OF id, feed, name, hash, networks, created, expires ON feed_key
+        BEGIN SELECT RAISE(ABORT, 'keys are never changed'); END;
+    CREATE TRIGGER feed_key_is_not_revived BEFORE UPDATE OF revoked ON feed_key
+        WHEN OLD.revoked = 1 AND NEW.revoked <> 1
+        BEGIN SELECT RAISE(ABORT, 'revoked keys stay revoked'); END;
 ",
 ];
 
@@ -367,8 +405,9 @@ fn insert_release(db: &Connection, release: &Release, record: &[u8]) -> Result<(
         (&release.package, &release.version, &release.archs),
     )?;
     db.execute(
-        "INSERT INTO release (package, version, sha256, size, withdrawn, added, record)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO release
+         (package, version, sha256, size, withdrawn, added, record, channel, reason)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         (
             &release.package,
             &release.version,
@@ -377,6 +416,8 @@ fn insert_release(db: &Connection, release: &Release, record: &[u8]) -> Result<(
             release.withdrawn,
             release.added,
             record,
+            release.channel.name(),
+            &release.reason,
         ),
     )?;
     let id = db.last_insert_rowid();
@@ -410,9 +451,26 @@ fn token_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<Token> {
     })
 }
 
+/// What the database does not know is treated as the least mature.
+fn channel(name: &str) -> Channel {
+    Channel::from_name(name).unwrap_or(Channel::Canary)
+}
+
+fn key_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<Key> {
+    Ok(Key {
+        feed: row.get(0)?,
+        name: row.get(1)?,
+        hash: row.get(2)?,
+        networks: words(&row.get::<_, String>(3)?),
+        created: row.get(4)?,
+        expires: row.get(5)?,
+        revoked: row.get(6)?,
+    })
+}
+
 const WAITING: &str = "SELECT package, version, sha256, size, uploaded, token,
     (SELECT group_concat(arch, ' ' ORDER BY arch) FROM waiting_arch
-     WHERE waiting = waiting.id) FROM waiting";
+     WHERE waiting = waiting.id), channel FROM waiting";
 
 fn waiting_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<Waiting> {
     let archs: Option<String> = row.get(6)?;
@@ -424,6 +482,7 @@ fn waiting_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<Waiting> {
         uploaded: row.get(4)?,
         token: row.get(5)?,
         archs: words(&archs.unwrap_or_default()),
+        channel: channel(&row.get::<_, String>(7)?),
     })
 }
 
@@ -498,12 +557,31 @@ impl Database for Sqlite {
         &mut self,
         sha256: &str,
         withdrawn: bool,
+        reason: &str,
         draft: &Draft,
     ) -> Result<(), DbError> {
         self.write(|db| {
             let changed = db.execute(
-                "UPDATE release SET withdrawn = ?2 WHERE sha256 = ?1",
-                (sha256, withdrawn),
+                "UPDATE release SET withdrawn = ?2, reason = ?3 WHERE sha256 = ?1",
+                (sha256, withdrawn, reason),
+            )?;
+            if changed != 1 {
+                return Err(DbError::Missing);
+            }
+            append(db, draft)
+        })
+    }
+
+    fn set_channel(
+        &mut self,
+        sha256: &str,
+        channel: Channel,
+        draft: &Draft,
+    ) -> Result<(), DbError> {
+        self.write(|db| {
+            let changed = db.execute(
+                "UPDATE release SET channel = ?2 WHERE sha256 = ?1",
+                (sha256, channel.name()),
             )?;
             if changed != 1 {
                 return Err(DbError::Missing);
@@ -516,7 +594,8 @@ impl Database for Sqlite {
         let mut query = self.db.prepare(
             "SELECT package, version, sha256, size, withdrawn, added,
                     (SELECT group_concat(arch, ' ' ORDER BY arch) FROM release_arch
-                     WHERE release = release.id)
+                     WHERE release = release.id),
+                    channel, reason
              FROM release ORDER BY id",
         )?;
         let rows = query.query_map([], |row| {
@@ -529,6 +608,8 @@ impl Database for Sqlite {
                 size: row.get::<_, i64>(3)?.cast_unsigned(),
                 withdrawn: row.get(4)?,
                 added: row.get(5)?,
+                channel: channel(&row.get::<_, String>(7)?),
+                reason: row.get(8)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -605,8 +686,9 @@ impl Database for Sqlite {
             taken(db, "release_arch", what)?;
             taken(db, "waiting_arch", what)?;
             db.execute(
-                "INSERT INTO waiting (package, version, sha256, size, uploaded, token, record)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO waiting
+                 (package, version, sha256, size, uploaded, token, record, channel)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 (
                     &waiting.package,
                     &waiting.version,
@@ -615,6 +697,7 @@ impl Database for Sqlite {
                     waiting.uploaded,
                     &waiting.token,
                     record,
+                    waiting.channel.name(),
                 ),
             )?;
             let id = db.last_insert_rowid();
@@ -635,7 +718,13 @@ impl Database for Sqlite {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    fn promote(&mut self, sha256: &str, added: i64, draft: &Draft) -> Result<(), DbError> {
+    fn promote(
+        &mut self,
+        sha256: &str,
+        channel: Channel,
+        added: i64,
+        draft: &Draft,
+    ) -> Result<(), DbError> {
         self.write(|db| {
             let found = db
                 .prepare(&format!("{WAITING} WHERE sha256 = ?1"))?
@@ -654,6 +743,8 @@ impl Database for Sqlite {
                 sha256: found.sha256,
                 size: found.size,
                 withdrawn: false,
+                reason: String::new(),
+                channel,
                 added,
             };
             insert_release(db, &release, &record)?;
@@ -666,6 +757,118 @@ impl Database for Sqlite {
         self.write(|db| {
             let gone = db.execute("DELETE FROM waiting WHERE sha256 = ?1", [sha256])?;
             if gone != 1 {
+                return Err(DbError::Missing);
+            }
+            append(db, draft)
+        })
+    }
+
+    fn add_feed(&mut self, name: &str, draft: &Draft) -> Result<(), DbError> {
+        self.write(|db| {
+            let known: bool = db.query_row(
+                "SELECT EXISTS (SELECT 1 FROM feed WHERE name = ?1)",
+                [name],
+                |row| row.get(0),
+            )?;
+            if known {
+                return Err(DbError::NameTaken);
+            }
+            db.execute("INSERT INTO feed VALUES (?1)", [name])?;
+            append(db, draft)
+        })
+    }
+
+    fn feeds(&mut self) -> Result<Vec<Feed>, DbError> {
+        let mut query = self.db.prepare("SELECT name FROM feed ORDER BY name")?;
+        let names = query.query_map([], |row| row.get(0))?;
+        let names: Vec<String> = names.collect::<Result<_, _>>()?;
+        let mut query = self
+            .db
+            .prepare("SELECT package FROM feed_package WHERE feed = ?1 ORDER BY package")?;
+        let mut feeds = Vec::new();
+        for name in names {
+            let packages = query.query_map([&name], |row| row.get(0))?;
+            let packages = packages.collect::<Result<_, _>>()?;
+            feeds.push(Feed { name, packages });
+        }
+        Ok(feeds)
+    }
+
+    fn change_feed(
+        &mut self,
+        name: &str,
+        add: &[String],
+        remove: &[String],
+        draft: &Draft,
+    ) -> Result<(), DbError> {
+        self.write(|db| {
+            let known: bool = db.query_row(
+                "SELECT EXISTS (SELECT 1 FROM feed WHERE name = ?1)",
+                [name],
+                |row| row.get(0),
+            )?;
+            if !known {
+                return Err(DbError::Missing);
+            }
+            for package in add {
+                db.execute(
+                    "INSERT OR IGNORE INTO feed_package VALUES (?1, ?2)",
+                    (name, package),
+                )?;
+            }
+            for package in remove {
+                db.execute(
+                    "DELETE FROM feed_package WHERE feed = ?1 AND package = ?2",
+                    (name, package),
+                )?;
+            }
+            append(db, draft)
+        })
+    }
+
+    fn add_key(&mut self, key: &Key, draft: &Draft) -> Result<(), DbError> {
+        self.write(|db| {
+            let used: bool = db.query_row(
+                "SELECT EXISTS (SELECT 1 FROM feed_key WHERE feed = ?1 AND name = ?2)",
+                (&key.feed, &key.name),
+                |row| row.get(0),
+            )?;
+            if used {
+                return Err(DbError::NameTaken);
+            }
+            db.execute(
+                "INSERT INTO feed_key (feed, name, hash, networks, created, expires, revoked)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                (
+                    &key.feed,
+                    &key.name,
+                    &key.hash,
+                    key.networks.join(" "),
+                    key.created,
+                    key.expires,
+                    key.revoked,
+                ),
+            )?;
+            append(db, draft)
+        })
+    }
+
+    fn keys(&mut self) -> Result<Vec<Key>, DbError> {
+        let mut query = self.db.prepare(
+            "SELECT feed, name, hash, networks, created, expires, revoked
+             FROM feed_key ORDER BY id",
+        )?;
+        let rows = query.query_map([], key_of)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn revoke_key(&mut self, feed: &str, name: &str, draft: &Draft) -> Result<(), DbError> {
+        self.write(|db| {
+            let changed = db.execute(
+                "UPDATE feed_key SET revoked = 1 WHERE feed = ?1 AND name = ?2",
+                (feed, name),
+            )?;
+            if changed != 1 {
                 return Err(DbError::Missing);
             }
             append(db, draft)

@@ -18,6 +18,8 @@ fn release(version: &str, archs: &[&str], number: u8) -> Release {
         sha256: format!("{number:02x}").repeat(32),
         size: 10,
         withdrawn: false,
+        reason: String::new(),
+        channel: Channel::Stable,
         added: 1_800_000_000,
     }
 }
@@ -61,22 +63,26 @@ fn suite(db: &mut dyn Database) {
     assert_eq!(db.events(0, 10).unwrap().len(), 1);
     db.add(&release("1.0-1", &["i686"], 2), b"", &draft("add"))
         .unwrap();
-    db.set_withdrawn(&first.sha256, true, &draft("yank"))
+    db.set_withdrawn(&first.sha256, true, "broken", &draft("yank"))
         .unwrap();
     assert!(db.releases().unwrap()[0].withdrawn);
+    assert_eq!(db.releases().unwrap()[0].reason, "broken");
     // Withdrawing does not make the version available again.
     let refused = db.add(&release("1.0-1", &["x86_64"], 3), b"", &draft("add"));
     assert!(matches!(refused, Err(DbError::Taken { .. })));
-    let missing = db.set_withdrawn("unknown", true, &draft("yank"));
+    let missing = db.set_withdrawn("unknown", true, "", &draft("yank"));
     assert!(matches!(missing, Err(DbError::Missing)));
 
     suite_of_tokens(db);
     suite_of_waiting(db);
+    suite_of_feeds(db);
     db.log(&draft("backup")).unwrap();
     let events = db.events(0, 100).unwrap();
     let actions: Vec<_> = events.iter().map(|e| e.draft.action.as_str()).collect();
     let expected = "add add yank token-create token-create token-revoke \
-                    upload upload release reject upload backup";
+                    upload upload release reject upload \
+                    move feed-create feed-create feed-change feed-change key-create key-create \
+                    key-create key-revoke backup";
     assert_eq!(actions.join(" "), expected);
     assert_eq!(db.events(2, 1).unwrap()[0].seq, 3);
     db.examine().unwrap();
@@ -128,6 +134,7 @@ fn waiting(version: &str, archs: &[&str], number: u8) -> Waiting {
         size: release.size,
         uploaded: 1_800_000_000,
         token: "open".into(),
+        channel: Channel::Beta,
     }
 }
 
@@ -146,17 +153,23 @@ fn suite_of_waiting(db: &mut dyn Database) {
     // Waiting is not offered.
     assert_eq!(db.releases().unwrap().len(), 2);
     assert_eq!(db.record(&held.sha256).unwrap(), None);
-    db.promote(&held.sha256, 1_900_000_000, &draft("release"))
-        .unwrap();
+    db.promote(
+        &held.sha256,
+        Channel::Canary,
+        1_900_000_000,
+        &draft("release"),
+    )
+    .unwrap();
     let last = db.releases().unwrap().pop().unwrap();
     assert_eq!(last.sha256, held.sha256);
     assert_eq!((last.archs, last.withdrawn), (held.archs, false));
     assert_eq!(last.added, 1_900_000_000);
+    assert_eq!(last.channel, Channel::Canary);
     assert_eq!(db.record(&held.sha256).unwrap().unwrap(), b"held");
     db.discard(&unwanted.sha256, &draft("reject")).unwrap();
     assert_eq!(db.waiting().unwrap(), []);
     for missing in [&unwanted.sha256, &last.sha256] {
-        let promoted = db.promote(missing, 0, &draft("release"));
+        let promoted = db.promote(missing, Channel::Stable, 0, &draft("release"));
         assert!(matches!(promoted, Err(DbError::Missing)));
         let discarded = db.discard(missing, &draft("reject"));
         assert!(matches!(discarded, Err(DbError::Missing)));
@@ -164,6 +177,97 @@ fn suite_of_waiting(db: &mut dyn Database) {
     // What was thrown away was never offered, so its version is free.
     db.hold(&waiting("2.0-1", &["i686"], 24), b"", &draft("upload"))
         .unwrap();
+}
+
+fn key(feed: &str, name: &str, number: u8) -> Key {
+    Key {
+        feed: feed.into(),
+        name: name.into(),
+        hash: format!("{number:02x}").repeat(32),
+        networks: vec!["192.0.2.0/24".into()],
+        created: 1_800_000_000,
+        expires: None,
+        revoked: false,
+    }
+}
+
+fn suite_of_feeds(db: &mut dyn Database) {
+    let first = db.releases().unwrap()[0].sha256.clone();
+    db.set_channel(&first, Channel::Beta, &draft("move"))
+        .unwrap();
+    assert_eq!(db.releases().unwrap()[0].channel, Channel::Beta);
+    let missing = db.set_channel("unknown", Channel::Beta, &draft("move"));
+    assert!(matches!(missing, Err(DbError::Missing)));
+
+    db.add_feed("team", &draft("feed-create")).unwrap();
+    db.add_feed("family", &draft("feed-create")).unwrap();
+    let again = db.add_feed("team", &draft("feed-create"));
+    assert!(matches!(again, Err(DbError::NameTaken)));
+    let names = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+    let change = draft("feed-change");
+    db.change_feed("team", &names(&["demo", "b", "demo"]), &[], &change)
+        .unwrap();
+    db.change_feed("team", &names(&["a"]), &names(&["b", "unknown"]), &change)
+        .unwrap();
+    let missing = db.change_feed("unknown", &names(&["a"]), &[], &change);
+    assert!(matches!(missing, Err(DbError::Missing)));
+    let feeds = db.feeds().unwrap();
+    assert_eq!(feeds.len(), 2);
+    assert_eq!(
+        (feeds[0].name.as_str(), feeds[0].packages.len()),
+        ("family", 0)
+    );
+    assert_eq!(feeds[1].packages, names(&["a", "demo"]));
+
+    let nas = key("team", "nas", 40);
+    let until = Key {
+        expires: Some(1_800_000_001),
+        networks: Vec::new(),
+        ..key("team", "until", 41)
+    };
+    db.add_key(&nas, &draft("key-create")).unwrap();
+    db.add_key(&until, &draft("key-create")).unwrap();
+    // The same name in another feed is another key.
+    let other = key("family", "nas", 42);
+    db.add_key(&other, &draft("key-create")).unwrap();
+    assert_eq!(db.keys().unwrap(), [nas.clone(), until, other]);
+    let again = db.add_key(&key("team", "nas", 43), &draft("key-create"));
+    assert!(matches!(again, Err(DbError::NameTaken)));
+    assert!(
+        db.add_key(&key("unknown", "nas", 44), &draft("key-create"))
+            .is_err()
+    );
+    db.revoke_key("team", "nas", &draft("key-revoke")).unwrap();
+    let revoked: Vec<_> = db.keys().unwrap().iter().map(|k| k.revoked).collect();
+    assert_eq!(revoked, [true, false, false]);
+    let missing = db.revoke_key("family", "until", &draft("key-revoke"));
+    assert!(matches!(missing, Err(DbError::Missing)));
+}
+
+#[test]
+fn feeds_and_keys_cannot_be_changed_even_directly() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Sqlite::open(dir.path()).unwrap();
+    db.add_feed("team", &draft("feed-create")).unwrap();
+    db.add_key(&key("team", "nas", 1), &draft("key-create"))
+        .unwrap();
+    db.revoke_key("team", "nas", &draft("key-revoke")).unwrap();
+    db.add(&release("1.0-1", &["noarch"], 1), b"", &draft("add"))
+        .unwrap();
+    for attempt in [
+        "DELETE FROM feed",
+        "DELETE FROM feed_key",
+        "UPDATE feed_key SET revoked = 0",
+        "UPDATE feed_key SET networks = ''",
+        "UPDATE feed_key SET hash = replace(hash, '0', '2')",
+        "UPDATE feed_key SET expires = 1",
+        "INSERT INTO feed_package VALUES ('unknown', 'demo')",
+        "INSERT INTO feed_key VALUES (9, 'unknown', 'x', printf('%064d', 9), '', 1, 2, 0)",
+        "UPDATE release SET channel = 'nightly'",
+    ] {
+        assert!(db.db.execute_batch(attempt).is_err(), "{attempt}");
+    }
+    db.examine().unwrap();
 }
 
 /// A release that came between must not be replaced, and then nothing happens.
@@ -177,7 +281,7 @@ fn promoting_respects_what_was_released_meanwhile() {
     db.hold(&held, b"", &draft("upload")).unwrap();
     db.add(&release("1.0-1", &["noarch"], 2), b"", &draft("add"))
         .unwrap();
-    let refused = db.promote(&held.sha256, 0, &draft("release"));
+    let refused = db.promote(&held.sha256, Channel::Stable, 0, &draft("release"));
     assert!(matches!(refused, Err(DbError::Taken { .. })));
     assert_eq!(db.waiting().unwrap(), [held]);
     assert_eq!(db.releases().unwrap().len(), 1);
@@ -206,6 +310,7 @@ fn tokens_and_the_quarantine_cannot_be_changed_even_directly() {
         "UPDATE waiting SET sha256 = replace(sha256, '0', '2')",
         "UPDATE waiting SET record = x'00'",
         "UPDATE waiting SET token = 'other'",
+        "UPDATE waiting SET channel = 'stable'",
         "UPDATE waiting_arch SET arch = 'x86_64'",
         "INSERT INTO waiting_arch VALUES (99, 'demo', '3', 'noarch')",
     ] {
@@ -231,7 +336,7 @@ fn releases_and_the_log_cannot_be_changed_even_directly() {
     db.add(&release("1.0-1", &["noarch"], 1), b"", &draft("add"))
         .unwrap();
     // The same version under another number, and one without architectures.
-    let same = "INSERT INTO release VALUES (2, 'demo', '1.0-1', ?1, 0, 0, 0, x'')";
+    let same = "INSERT INTO release VALUES (2, 'demo', '1.0-1', ?1, 0, 0, 0, x'', 'stable', '')";
     db.db.execute(same, ["b".repeat(64)]).unwrap();
     for attempt in [
         "UPDATE release SET sha256 = replace(sha256, '0', '1')",
@@ -402,7 +507,8 @@ const THIRD: &str = "ALTER TABLE later ADD COLUMN y INTEGER NOT NULL DEFAULT 2";
 
 #[test]
 fn every_earlier_schema_is_brought_up_to_date() {
-    let all = [STEPS[0], SECOND, THIRD];
+    let current = STEPS.concat();
+    let all = [current.as_str(), SECOND, THIRD];
     for start in 1..=all.len() {
         let dir = tempfile::tempdir().unwrap();
         let mut db = Sqlite::open_with(dir.path(), &all[..start]).unwrap();
@@ -436,12 +542,13 @@ fn every_earlier_schema_is_brought_up_to_date() {
 #[test]
 fn a_failed_migration_changes_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let first = || Sqlite::open_with(dir.path(), &STEPS[..1]);
+    let current = STEPS.concat();
+    let first = || Sqlite::open_with(dir.path(), &[&current]);
     let mut db = first().unwrap();
     db.add(&release("1.0-1", &["noarch"], 1), b"", &draft("add"))
         .unwrap();
     drop(db);
-    let broken = [STEPS[0], SECOND, "this is not SQL"];
+    let broken = [current.as_str(), SECOND, "this is not SQL"];
     assert!(Sqlite::open_with(dir.path(), &broken).is_err());
     let mut db = first().unwrap();
     assert_eq!(db.releases().unwrap().len(), 1);
@@ -459,7 +566,7 @@ fn a_failed_migration_changes_nothing() {
     // Without a copy there is no migration. A folder in the way prevents it.
     std::fs::remove_file(dir.path().join(format!("{FILE}.before-3"))).unwrap();
     std::fs::create_dir(dir.path().join(format!("{FILE}.before-2.part"))).unwrap();
-    let refused = Sqlite::open_with(dir.path(), &[STEPS[0], SECOND]);
+    let refused = Sqlite::open_with(dir.path(), &[&current, SECOND]);
     assert!(matches!(refused, Err(DbError::Copy(_))));
     assert!(first().is_ok());
 }
@@ -563,5 +670,27 @@ fn every_published_schema_leads_to_the_current_one() {
         db.examine().unwrap();
         drop(db);
         assert_eq!(schema(old.path()), schema(new.path()), "{start}");
+    }
+}
+
+/// A step that was published once is never changed: databases out there were
+/// made with it. A new step gets its line here when it is published.
+#[test]
+fn published_steps_are_never_changed() {
+    use sha2::{Digest as _, Sha256};
+    let published = [
+        // 0.2.0
+        "8bf0e0d16b9381e19b941390279a64761444673ef0d670d4353711214ecc20ca",
+        // 0.3.0
+        "f32b34a6c56b583f1b04033fabca48870b9d7ed2bd702156070a9ec25c276a88",
+        // 0.4.0
+        "965e1d1d0b5e3464d51229a10f06ad528f7c2e35089fc95f5fa44c8fb0d493f2",
+    ];
+    assert_eq!(STEPS.len(), published.len());
+    for (step, expected) in STEPS.iter().zip(published) {
+        let digest = Sha256::digest(step.as_bytes());
+        let sum: Vec<_> = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        let sum = sum.concat();
+        assert_eq!(sum, expected);
     }
 }

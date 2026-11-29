@@ -3,7 +3,7 @@
 [Deutsch](../de/threat-model.md)
 
 What smartspk protects, against whom, and where the protection ends. Failures
-without an attacker are in the [FMEA](fmea.md). Written for version 0.3; it is
+without an attacker are in the [FMEA](fmea.md). Written for version 0.4; it is
 reviewed before every minor version.
 
 ## What is worth protecting
@@ -38,6 +38,8 @@ whoever may write to the folder or, as its owner, to the data folder.
 | Spoofing | Stolen or guessed token | 256 random bits, hash only, rights per package, expiry, networks, limits for attempts; whoever uploads cannot release |
 | Tampering | Something else is released than what was examined | Decisions name the content, which is hashed again before the release |
 | Elevation of privilege | Upload under the name of a foreign package | Names only from whoever runs the server, names of Synology refused |
+| Information disclosure | Private packages in a list, a link, an icon or the page for browsers | Feed and channel are checked for each of them; links are signed and bound to package, key, network and time |
+| Information disclosure | Key of a private feed in a log | Nothing logs addresses; links do not contain it; keys can be revoked one by one |
 | Information disclosure | Files outside of the folder | No links, no paths from requests, file sandbox |
 | Spoofing | Foreign user on a Unix socket | Access rights from the start, the kernel names the user, nobody stands for strangers |
 | Information disclosure | Assistant reads foreign files | Released folders only, uniform answers |
@@ -62,6 +64,8 @@ whoever may write to the folder or, as its owner, to the data folder.
   a package that came from yours. Add only sources you trust.
 - **Who may write to the folder** decides what is offered from it. Uploads need a token
   and a release.
+- **Whoever has the address of a private feed** sees it, until its key is revoked. A proxy
+  that logs addresses logs keys, see [Private feeds](feeds.md).
 - **A server that was taken over** sees tokens that pass through it and can use them.
   It gets nothing from the quarantine, and nothing without a token.
 - **Assistants** can be influenced by texts in packages, see [MCP](mcp.md).

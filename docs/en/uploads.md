@@ -59,7 +59,7 @@ curl --fail-with-body --header @token-header.txt \
 `token-header.txt` contains `Authorization: Bearer smartspk_…`. In GitHub Actions:
 
 ```yaml
-- uses: SoulInfernoDE/smartspk/actions/upload@v0.3.0
+- uses: SoulInfernoDE/smartspk/actions/upload@v0.4.0
   with:
     url: https://packages.example.com
     token: ${{ secrets.SMARTSPK_TOKEN }}
@@ -104,7 +104,8 @@ another one than the one they looked at:
 | `GET /api/waiting` | any |
 | `POST /api/packages/SHA256/release` | `release` |
 | `POST /api/packages/SHA256/reject` | `release` |
-| `POST /api/packages/SHA256/yank` | `yank` |
+| `POST /api/packages/SHA256/move?channel=beta` | `release` |
+| `POST /api/packages/SHA256/yank?reason=…` | `yank` |
 | `POST /api/packages/SHA256/unyank` | `yank` |
 
 Before it is released, the content is compared once more with what was examined.

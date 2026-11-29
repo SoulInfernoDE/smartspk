@@ -15,7 +15,9 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest as _, Sha256};
-use smartspk_db::{Database, DbError, Draft, Event, FILE, Release, Sqlite, Stamp, Waiting};
+use smartspk_db::{
+    Channel, Database, DbError, Draft, Event, FILE, Release, Sqlite, Stamp, Waiting,
+};
 use spk_format::printable;
 
 use crate::catalog::{Outcome, Package, Reason, Rejected, blob_path, open_regular, stamp_of};
@@ -273,8 +275,37 @@ impl Complete {
             sha256: spk.sha256.clone(),
             size: spk.size,
             withdrawn: false,
+            reason: String::new(),
+            channel: Channel::Stable,
             added: now(),
         }
+    }
+}
+
+/// How a package gets into the storage.
+#[derive(Clone, Debug)]
+pub struct Terms {
+    pub added: i64,
+    pub withdrawn: bool,
+    pub reason: String,
+    pub channel: Channel,
+}
+
+impl Terms {
+    /// The usual case.
+    pub fn new() -> Self {
+        Self {
+            added: now(),
+            withdrawn: false,
+            reason: String::new(),
+            channel: Channel::Stable,
+        }
+    }
+}
+
+impl Default for Terms {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -325,6 +356,12 @@ pub enum Held {
     Refused(String),
 }
 
+/// Reasons are for people: one line, and not a whole book.
+fn clean_reason(text: &str) -> String {
+    let short: String = text.trim().chars().take(500).collect();
+    printable(&short)
+}
+
 /// How a token appears in the audit log.
 pub fn actor_of(token: &str) -> String {
     format!("token {token}")
@@ -352,6 +389,8 @@ fn release_of(held: &Waiting) -> Release {
         sha256: held.sha256.clone(),
         size: held.size,
         withdrawn: false,
+        reason: String::new(),
+        channel: held.channel,
         added: now(),
     }
 }
@@ -403,7 +442,18 @@ impl Storage {
     /// is offered completely or not at all.
     pub fn add(&mut self, path: &Path, limits: &LimitsConfig) -> Result<Added, String> {
         let (mut source, _) = open_regular(path).map_err(|error| explain(path, &error))?;
-        self.add_from(&mut source, limits, "add", now(), false)
+        self.add_from(&mut source, limits, "add", &Terms::new())
+    }
+
+    /// Like [`Storage::add`], with other terms than usual.
+    pub fn add_as(
+        &mut self,
+        path: &Path,
+        limits: &LimitsConfig,
+        terms: &Terms,
+    ) -> Result<Added, String> {
+        let (mut source, _) = open_regular(path).map_err(|error| explain(path, &error))?;
+        self.add_from(&mut source, limits, "add", terms)
     }
 
     /// Like [`Storage::add`], for content from anywhere.
@@ -412,8 +462,7 @@ impl Storage {
         source: &mut dyn Read,
         limits: &LimitsConfig,
         action: &str,
-        added: i64,
-        withdrawn: bool,
+        terms: &Terms,
     ) -> Result<Added, String> {
         let (mut file, temporary) = self.new_incoming()?;
         let copied = copy(source, &mut file, limits.max_spk_bytes);
@@ -429,8 +478,10 @@ impl Storage {
             Err(refused) => return Ok(Added::Refused(refused)),
         };
         let release = Release {
-            withdrawn,
-            added,
+            withdrawn: terms.withdrawn,
+            reason: terms.reason.clone(),
+            channel: terms.channel,
+            added: terms.added,
             ..complete.release()
         };
         let package = Arc::clone(&complete.package);
@@ -520,6 +571,7 @@ impl Storage {
         upload: Upload,
         limits: &LimitsConfig,
         token: &str,
+        channel: Channel,
         allowed: impl FnOnce(&str, bool) -> bool,
     ) -> Result<Held, String> {
         if upload.size != upload.expected {
@@ -560,6 +612,7 @@ impl Storage {
             size: release.size,
             uploaded: now(),
             token: token.to_owned(),
+            channel,
         };
         let path = self.waiting_path(&held.sha256);
         self.move_to(&mut complete.temporary, &path)
@@ -582,7 +635,12 @@ impl Storage {
 
     /// Releases a package that is waiting. What was examined is exactly what is
     /// released: its content is compared once more.
-    pub fn approve(&mut self, held: &Waiting, actor: Option<String>) -> Result<(), String> {
+    pub fn approve(
+        &mut self,
+        held: &Waiting,
+        channel: Channel,
+        actor: Option<String>,
+    ) -> Result<(), String> {
         let release = release_of(held);
         let known = self.db.releases().map_err(|e| self.explain(&e))?;
         if let Some(arch) = taken(&known, &release) {
@@ -605,10 +663,10 @@ impl Storage {
             return Err(t!("verify-changed", file = file));
         }
         let actor = actor.unwrap_or_else(local_actor);
-        let detail = format!("sha256 {}", held.sha256);
+        let detail = format!("sha256 {} channel {}", held.sha256, channel.name());
         let draft = Self::draft_by(actor, "release", subject(&release), detail);
         self.db
-            .promote(&held.sha256, now(), &draft)
+            .promote(&held.sha256, channel, now(), &draft)
             .map_err(|e| self.explain(&e))?;
         self.announce()
     }
@@ -724,14 +782,36 @@ impl Storage {
         &mut self,
         release: &Release,
         withdrawn: bool,
+        reason: &str,
         actor: Option<String>,
     ) -> Result<(), String> {
         let action = if withdrawn { "yank" } else { "unyank" };
         let actor = actor.unwrap_or_else(local_actor);
-        let detail = format!("sha256 {}", release.sha256);
+        let reason = clean_reason(reason);
+        let mut detail = format!("sha256 {}", release.sha256);
+        if !reason.is_empty() {
+            detail = format!("{detail} reason {reason}");
+        }
         let draft = Self::draft_by(actor, action, subject(release), detail);
+        let reason = if withdrawn { reason.as_str() } else { "" };
         self.db
-            .set_withdrawn(&release.sha256, withdrawn, &draft)
+            .set_withdrawn(&release.sha256, withdrawn, reason, &draft)
+            .map_err(|e| self.explain(&e))?;
+        self.announce()
+    }
+
+    /// Moves a release into another channel.
+    pub fn set_channel(
+        &mut self,
+        release: &Release,
+        channel: Channel,
+        actor: Option<String>,
+    ) -> Result<(), String> {
+        let actor = actor.unwrap_or_else(local_actor);
+        let detail = format!("sha256 {} channel {}", release.sha256, channel.name());
+        let draft = Self::draft_by(actor, "move", subject(release), detail);
+        self.db
+            .set_channel(&release.sha256, channel, &draft)
             .map_err(|e| self.explain(&e))?;
         self.announce()
     }
@@ -962,8 +1042,53 @@ mod tests {
             self.inner.add(release, record, draft)
         }
 
-        fn set_withdrawn(&mut self, sha: &str, on: bool, draft: &Draft) -> Result<(), DbError> {
-            self.inner.set_withdrawn(sha, on, draft)
+        fn set_withdrawn(
+            &mut self,
+            sha: &str,
+            on: bool,
+            reason: &str,
+            draft: &Draft,
+        ) -> Result<(), DbError> {
+            self.inner.set_withdrawn(sha, on, reason, draft)
+        }
+
+        fn set_channel(
+            &mut self,
+            sha: &str,
+            channel: Channel,
+            draft: &Draft,
+        ) -> Result<(), DbError> {
+            self.inner.set_channel(sha, channel, draft)
+        }
+
+        fn add_feed(&mut self, name: &str, draft: &Draft) -> Result<(), DbError> {
+            self.inner.add_feed(name, draft)
+        }
+
+        fn feeds(&mut self) -> Result<Vec<smartspk_db::Feed>, DbError> {
+            self.inner.feeds()
+        }
+
+        fn change_feed(
+            &mut self,
+            name: &str,
+            add: &[String],
+            remove: &[String],
+            draft: &Draft,
+        ) -> Result<(), DbError> {
+            self.inner.change_feed(name, add, remove, draft)
+        }
+
+        fn add_key(&mut self, key: &smartspk_db::Key, draft: &Draft) -> Result<(), DbError> {
+            self.inner.add_key(key, draft)
+        }
+
+        fn keys(&mut self) -> Result<Vec<smartspk_db::Key>, DbError> {
+            self.inner.keys()
+        }
+
+        fn revoke_key(&mut self, feed: &str, name: &str, draft: &Draft) -> Result<(), DbError> {
+            self.inner.revoke_key(feed, name, draft)
         }
 
         fn releases(&mut self) -> Result<Vec<Release>, DbError> {
@@ -1004,12 +1129,18 @@ mod tests {
             self.inner.waiting()
         }
 
-        fn promote(&mut self, sha256: &str, added: i64, draft: &Draft) -> Result<(), DbError> {
+        fn promote(
+            &mut self,
+            sha256: &str,
+            channel: Channel,
+            added: i64,
+            draft: &Draft,
+        ) -> Result<(), DbError> {
             hash(&blob_path(&self.blobs, sha256)).unwrap();
             if self.fails {
                 return Err(DbError::Busy);
             }
-            self.inner.promote(sha256, added, draft)
+            self.inner.promote(sha256, channel, added, draft)
         }
 
         fn discard(&mut self, sha256: &str, draft: &Draft) -> Result<(), DbError> {
@@ -1068,7 +1199,7 @@ mod tests {
         };
         let content = std::fs::read(&path).unwrap();
         let mut source = Slow(&content, storage.blobs());
-        let failed = storage.add_from(&mut source, &limits, "add", 0, false);
+        let failed = storage.add_from(&mut source, &limits, "add", &Terms::new());
         assert!(failed.is_err(), "{failed:?}");
         assert_eq!(storage.db.releases().unwrap(), []);
         // What the failure left is harmless and does not stand in the way.
@@ -1114,7 +1245,7 @@ mod tests {
             let mut upload = storage.begin_upload(announced).unwrap();
             upload.write(&content).unwrap();
             assert_eq!(upload.missing(), announced - content.len() as u64);
-            let held = storage.finish_upload(upload, &limits, "ci", |_, _| true);
+            let held = storage.finish_upload(upload, &limits, "ci", Channel::Stable, |_, _| true);
             held.unwrap()
         };
         let size = content.len() as u64;

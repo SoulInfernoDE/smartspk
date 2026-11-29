@@ -6,9 +6,10 @@ use std::process::ExitCode;
 
 use clap::ArgMatches;
 use smartspk::config::{Config, explain};
-use smartspk::storage::{self, Added, Storage};
-use smartspk::token::{Secret, Wish};
+use smartspk::storage::{self, Added, Storage, Terms};
+use smartspk::token::{self, Secret, Wish};
 use smartspk::{backup, sandbox, t};
+use smartspk_db::Channel;
 use spk_format::{printable, printable_path};
 
 use crate::{absolute, load_config, print, take_data};
@@ -51,7 +52,11 @@ pub(crate) fn add(args: &ArgMatches) -> Result<ExitCode, String> {
     let mut failed = false;
     for path in &files {
         let file = printable_path(path);
-        let added = storage.add(path, &config.limits)?;
+        let terms = Terms {
+            channel: channel(args).unwrap_or_default(),
+            ..Terms::new()
+        };
+        let added = storage.add_as(path, &config.limits, &terms)?;
         let (sign, text) = match &added {
             Added::New(package) => {
                 let spk = &package.spk;
@@ -73,6 +78,12 @@ pub(crate) fn add(args: &ArgMatches) -> Result<ExitCode, String> {
     Ok(ExitCode::from(u8::from(failed)))
 }
 
+/// The channel on the command line.
+fn channel(args: &ArgMatches) -> Option<Channel> {
+    let name = args.get_one::<String>("channel")?;
+    Channel::from_name(name)
+}
+
 fn wants_json(args: &ArgMatches) -> bool {
     args.get_one::<String>("format").map(String::as_str) == Some("json")
 }
@@ -91,14 +102,21 @@ pub(crate) fn list(args: &ArgMatches) -> Result<ExitCode, String> {
                     "sha256": release.sha256,
                     "size": release.size,
                     "withdrawn": release.withdrawn,
+                    "reason": release.reason,
+                    "channel": release.channel.name(),
                     "added": release.added,
                 });
                 writeln!(out, "{line}")?;
             } else {
                 let (sign, note) = if release.withdrawn {
-                    ('–', format!("  {}", t!("list-withdrawn")))
+                    let reason = printable(&release.reason);
+                    ('–', format!("  {} {reason}", t!("list-withdrawn")))
                 } else {
-                    ('✓', String::new())
+                    let channel = match release.channel {
+                        Channel::Stable => String::new(),
+                        other => format!("  {}", other.name()),
+                    };
+                    ('✓', channel)
                 };
                 writeln!(
                     out,
@@ -130,7 +148,8 @@ pub(crate) fn withdraw(args: &ArgMatches, withdrawn: bool) -> Result<ExitCode, S
         let message = if release.withdrawn == withdrawn {
             "yank-unchanged"
         } else {
-            storage.set_withdrawn(release, withdrawn, None)?;
+            let reason = if withdrawn { get("reason") } else { None };
+            storage.set_withdrawn(release, withdrawn, reason.unwrap_or_default(), None)?;
             if withdrawn {
                 "yank-done"
             } else {
@@ -259,6 +278,7 @@ pub(crate) fn waiting(args: &ArgMatches) -> Result<ExitCode, String> {
                     "size": held.size,
                     "uploaded": held.uploaded,
                     "token": held.token,
+                    "channel": held.channel.name(),
                     "file": file.to_string_lossy(),
                 });
                 writeln!(out, "{line}")?;
@@ -302,7 +322,7 @@ pub(crate) fn decide(args: &ArgMatches, approve: bool) -> Result<ExitCode, Strin
     }
     for held in &found {
         let message = if approve {
-            storage.approve(held, None)?;
+            storage.approve(held, channel(args).unwrap_or(held.channel), None)?;
             "approve-done"
         } else {
             storage.discard(held, "reject", None)?;
@@ -403,6 +423,171 @@ pub(crate) fn revoke_token(args: &ArgMatches) -> Result<ExitCode, String> {
         done => done.map_err(|e| storage.explain(&e))?,
     }
     let text = t!("token-revoke-done", name = printable(&name));
+    print(|out| writeln!(out, "✓ {text}"))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+pub(crate) fn move_release(args: &ArgMatches) -> Result<ExitCode, String> {
+    let get = |name: &str| args.get_one::<String>(name).map(String::as_str);
+    let package = get("package").unwrap_or_default();
+    let version = get("version").unwrap_or_default();
+    let channel = channel(args).unwrap_or_default();
+    let (mut storage, _) = open_storage(args, false, &[], &[])?;
+    let found = storage.find(package, version, get("arch"))?;
+    if found.is_empty() {
+        return Err(t!("db-missing"));
+    }
+    for release in &found {
+        if release.channel != channel {
+            storage.set_channel(release, channel, None)?;
+        }
+        let text = t!(
+            "move-done",
+            package = printable(&release.package),
+            version = printable(&release.version),
+            arch = printable(&release.archs.join(" ")),
+            channel = channel.name()
+        );
+        print(|out| writeln!(out, "✓ {text}"))?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn text(args: &ArgMatches, name: &str) -> String {
+    args.get_one::<String>(name).cloned().unwrap_or_default()
+}
+
+pub(crate) fn create_feed(args: &ArgMatches) -> Result<ExitCode, String> {
+    let name = text(args, "feed");
+    if !token::plain(&name) {
+        return Err(t!("feed-bad-name"));
+    }
+    let (mut storage, _) = open_storage(args, true, &[], &[])?;
+    let draft = Storage::draft("feed-create", name.clone(), String::new());
+    match storage.db.add_feed(&name, &draft) {
+        Err(smartspk_db::DbError::NameTaken) => return Err(t!("feed-exists")),
+        done => done.map_err(|e| storage.explain(&e))?,
+    }
+    storage.announce()?;
+    print(|out| writeln!(out, "✓ {}", t!("feed-created", feed = printable(&name))))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+pub(crate) fn list_feeds(args: &ArgMatches) -> Result<ExitCode, String> {
+    let (mut storage, _) = open_storage(args, false, &[], &[])?;
+    let feeds = storage.db.feeds().map_err(|e| storage.explain(&e))?;
+    let keys = storage.db.keys().map_err(|e| storage.explain(&e))?;
+    let json = wants_json(args);
+    print(|out| {
+        for feed in &feeds {
+            let keys = keys.iter().filter(|key| key.feed == feed.name);
+            if json {
+                let keys: Vec<_> = keys
+                    .map(|key| {
+                        serde_json::json!({
+                            "name": key.name,
+                            "networks": key.networks,
+                            "created": key.created,
+                            "expires": key.expires,
+                            "revoked": key.revoked,
+                        })
+                    })
+                    .collect();
+                let line = serde_json::json!({
+                    "feed": feed.name,
+                    "packages": feed.packages,
+                    "keys": keys,
+                });
+                writeln!(out, "{line}")?;
+                continue;
+            }
+            let packages = printable(&feed.packages.join(" "));
+            writeln!(out, "{}: {packages}", printable(&feed.name))?;
+            for key in keys {
+                let (sign, note) = match key.expires {
+                    _ if key.revoked => ('–', t!("token-revoked")),
+                    Some(end) if storage::now() >= end => ('–', t!("token-expired")),
+                    Some(end) => {
+                        let until = backup::readable_time(end);
+                        ('✓', t!("token-until", until = until))
+                    }
+                    None => ('✓', t!("feed-key-forever")),
+                };
+                let networks = printable(&key.networks.join(" "));
+                writeln!(out, "  {sign} {} {networks} {note}", printable(&key.name))?;
+            }
+        }
+        Ok(())
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
+pub(crate) fn change_feed(args: &ArgMatches, add: bool) -> Result<ExitCode, String> {
+    let name = text(args, "feed");
+    let packages = texts(args, "packages");
+    if let Some(bad) = packages.iter().find(|package| !token::plain(package)) {
+        return Err(t!("token-bad-package", package = printable(bad)));
+    }
+    let (mut storage, _) = open_storage(args, false, &[], &[])?;
+    let feeds = storage.db.feeds().map_err(|e| storage.explain(&e))?;
+    if !add && !args.get_flag("publish") {
+        // Whoever is in no private feed any more is visible to everybody.
+        let others = feeds.iter().filter(|feed| feed.name != name);
+        let kept: Vec<_> = others.flat_map(|feed| &feed.packages).collect();
+        if let Some(open) = packages.iter().find(|package| !kept.contains(package)) {
+            return Err(t!("feed-would-publish", package = printable(open)));
+        }
+    }
+    let (action, none): (_, &[String]) = ("feed-change", &[]);
+    let sign = if add { '+' } else { '-' };
+    let detail = format!("{sign} {}", packages.join(" "));
+    let draft = Storage::draft(action, name.clone(), detail);
+    let (added, removed) = if add {
+        (packages.as_slice(), none)
+    } else {
+        (none, packages.as_slice())
+    };
+    match storage.db.change_feed(&name, added, removed, &draft) {
+        Err(smartspk_db::DbError::Missing) => return Err(t!("feed-missing")),
+        done => done.map_err(|e| storage.explain(&e))?,
+    }
+    storage.announce()?;
+    print(|out| writeln!(out, "✓ {}", t!("feed-changed", feed = printable(&name))))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+pub(crate) fn create_key(args: &ArgMatches) -> Result<ExitCode, String> {
+    let (feed, name) = (text(args, "feed"), text(args, "key"));
+    let days = args.get_one::<u32>("days").copied();
+    let secret = Secret::generate_key()?;
+    let key = token::key(&secret, &feed, &name, &texts(args, "from"), days)?;
+    let (mut storage, config) = open_storage(args, false, &[], &[])?;
+    let feeds = storage.db.feeds().map_err(|e| storage.explain(&e))?;
+    if !feeds.iter().any(|known| known.name == feed) {
+        return Err(t!("feed-missing"));
+    }
+    let draft = Storage::draft("key-create", format!("{feed} {name}"), String::new());
+    match storage.db.add_key(&key, &draft) {
+        Err(smartspk_db::DbError::NameTaken) => return Err(t!("feed-key-taken")),
+        done => done.map_err(|e| storage.explain(&e))?,
+    }
+    storage.announce()?;
+    let _ = writeln!(std::io::stderr(), "{}", t!("feed-key-created"));
+    let base = config.base_url().unwrap_or_default().to_owned();
+    print(|out| writeln!(out, "{base}/f/{}/", secret.reveal()))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+pub(crate) fn revoke_key(args: &ArgMatches) -> Result<ExitCode, String> {
+    let (feed, name) = (text(args, "feed"), text(args, "key"));
+    let (mut storage, _) = open_storage(args, false, &[], &[])?;
+    let draft = Storage::draft("key-revoke", format!("{feed} {name}"), String::new());
+    match storage.db.revoke_key(&feed, &name, &draft) {
+        Err(smartspk_db::DbError::Missing) => return Err(t!("feed-key-missing")),
+        done => done.map_err(|e| storage.explain(&e))?,
+    }
+    storage.announce()?;
+    let text = t!("feed-key-revoked", name = printable(&name));
     print(|out| writeln!(out, "✓ {text}"))?;
     Ok(ExitCode::SUCCESS)
 }

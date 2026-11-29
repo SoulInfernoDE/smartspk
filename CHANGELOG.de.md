@@ -7,6 +7,17 @@ Patch-Versionen bringen nur Korrekturen.
 
 ## Unveröffentlicht
 
+## 0.4.0
+
+- Kanäle `stable`, `beta` und `canary` unter eigenen Adressen: `--channel`, `move` und
+  über HTTP.
+- Private Feeds mit einzeln widerrufbaren Schlüsseln, beschränkbar auf Netze und Zeit:
+  `feed`. Links zu privaten Paketen sind signiert.
+- `main_feed = false` bietet nur private Feeds an.
+- `yank --reason`.
+- Backups enthalten Kanäle, Gründe und private Feeds. Backups von 0.2 und 0.3 lassen sich
+  einspielen; frühere Versionen lehnen die neuen ab.
+
 ## 0.3.0
 
 - Uploads über HTTP, ab Werk aus: `POST /api/packages`, auch aus spksrc mit

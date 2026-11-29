@@ -6,14 +6,15 @@ use spk_format::{Device, Spk};
 use crate::catalog::Package;
 
 /// One package as Package Center reads it. `base` is the public address.
-pub fn render(package: &Package, device: &Device, base: &str) -> Value {
+/// `proof` is appended to every link.
+pub fn render(package: &Package, device: &Device, base: &str, proof: &str) -> Value {
     let spk = &package.spk;
     let info = &spk.info;
     let startable = info.flag("ctl_stop").or_else(|| info.flag("startable"));
     let license = spk.has("LICENSE");
     let quick_install = !license && !spk.has_wizard("install");
     let quick_upgrade = !license && !spk.has_wizard("upgrade");
-    let icon = |size: &str| format!("{base}/icon/{}/{size}.png", spk.sha256);
+    let icon = |size: &str| format!("{base}/icon/{}/{size}.png{proof}", spk.sha256);
     let icons: Vec<String> = [(&spk.icon, "64"), (&spk.icon_256, "256")]
         .into_iter()
         .filter(|(present, _)| present.is_some())
@@ -42,7 +43,7 @@ pub fn render(package: &Package, device: &Device, base: &str) -> Value {
     set("price", json!(0));
     set("download_count", json!(0));
     set("recent_download_count", json!(0));
-    set("link", json!(download_link(package, base)));
+    set("link", json!(download_link(package, base, proof)));
     set("size", json!(spk.size));
     set("md5", json!(spk.md5));
     set("thumbnail", json!(icons));
@@ -97,9 +98,9 @@ pub fn render(package: &Package, device: &Device, base: &str) -> Value {
     Value::Object(out)
 }
 
-fn download_link(package: &Package, base: &str) -> String {
+fn download_link(package: &Package, base: &str, proof: &str) -> String {
     format!(
-        "{base}/dl/{}/{}",
+        "{base}/dl/{}/{}{proof}",
         package.spk.sha256,
         safe_name(&package.spk)
     )
@@ -151,7 +152,7 @@ mod tests {
             unique: None,
             beta: true,
         };
-        let value = render(&package, &device, "https://p.example.com");
+        let value = render(&package, &device, "https://p.example.com", "");
         assert_eq!(value["dname"], "Vorführung");
         assert_eq!(value["desc"], "Demonstration package");
         assert_eq!(value["beta"], true);

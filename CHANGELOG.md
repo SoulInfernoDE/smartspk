@@ -7,6 +7,17 @@ patch versions only bring corrections.
 
 ## Unreleased
 
+## 0.4.0
+
+- Channels `stable`, `beta` and `canary` under addresses of their own: `--channel`,
+  `move`, and over HTTP.
+- Private feeds with keys that can be revoked one by one and limited to networks and
+  time: `feed`. Links to private packages are signed.
+- `main_feed = false` offers private feeds only.
+- `yank --reason`.
+- Backups contain channels, reasons and private feeds. Backups of 0.2 and 0.3 can be
+  restored; earlier versions refuse the new ones.
+
 ## 0.3.0
 
 - Uploads over HTTP, off by default: `POST /api/packages`, also from spksrc with

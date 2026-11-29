@@ -6,10 +6,11 @@ use std::fs::{File, Metadata};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use smartspk_db::{Release, Stamp};
+use smartspk_db::{Channel, Feed, Key, Release, Stamp};
 use spk_format::{Device, Finding, Limits, Severity, Spk, lint, newer, printable, suits};
 
 use crate::config::{Beta, LimitsConfig, explain};
+use crate::view::{Feeds, View};
 
 const MAX_DEPTH: usize = 4;
 
@@ -93,6 +94,9 @@ pub struct Catalog {
     pub incomplete: bool,
     /// The folder and everything below it that was searched.
     pub folders: Vec<PathBuf>,
+    pub feeds: Feeds,
+    /// Channels of stored packages. They can change while the file stays.
+    channels: HashMap<String, Channel>,
     read: HashMap<PathBuf, (Stamp, Outcome)>,
 }
 
@@ -131,6 +135,8 @@ pub trait Source: std::fmt::Debug + Send {
     fn read(&mut self, path: &Path) -> Result<Outcome, String>;
     /// What is in the storage.
     fn releases(&mut self) -> Result<Vec<Release>, String>;
+    /// Private feeds and their keys.
+    fn feeds(&mut self) -> Result<(Vec<Feed>, Vec<Key>), String>;
     /// The details of a release. `stamp` belongs to its file.
     fn release(&mut self, sha256: &str, path: &Path, stamp: Stamp) -> Result<Outcome, String>;
     /// The folder was read completely. `gone` are files that were there before.
@@ -148,6 +154,10 @@ impl Source for Direct {
 
     fn releases(&mut self) -> Result<Vec<Release>, String> {
         Ok(Vec::new())
+    }
+
+    fn feeds(&mut self) -> Result<(Vec<Feed>, Vec<Key>), String> {
+        Ok((Vec::new(), Vec::new()))
     }
 
     fn release(&mut self, _: &str, _: &Path, _: Stamp) -> Result<Outcome, String> {
@@ -282,6 +292,9 @@ impl Catalog {
         let mut catalog = Self::default();
         let mut withdrawn = HashSet::new();
         if let Some(blobs) = &places.blobs {
+            // First the feeds: what is private must never be listed without it.
+            let (feeds, keys) = source.feeds()?;
+            catalog.feeds = Feeds::new(feeds, keys);
             catalog.add_stored(blobs, previous, source, &mut withdrawn)?;
         }
         if let Some(folder) = &places.folder {
@@ -363,6 +376,8 @@ impl Catalog {
                 }
                 continue;
             }
+            self.channels
+                .insert(release.sha256.clone(), release.channel);
             let path = blob_path(blobs, &release.sha256);
             match std::fs::symlink_metadata(&path) {
                 Ok(meta) if meta.is_file() && meta.len() == release.size => {
@@ -458,10 +473,10 @@ impl Catalog {
     }
 
     /// The best package of every name for a device.
-    pub fn select(&self, device: &Device, beta: Beta) -> Vec<&Arc<Package>> {
+    pub fn select(&self, device: &Device, beta: Beta, view: &View) -> Vec<&Arc<Package>> {
         let mut best: BTreeMap<&str, &Arc<Package>> = BTreeMap::new();
         for package in &self.packages {
-            if !offered(package, device, beta) {
+            if !self.shows(package, view) || !offered(package, device, beta) {
                 continue;
             }
             let name = package.spk.package();
@@ -473,6 +488,18 @@ impl Catalog {
             }
         }
         best.into_values().collect()
+    }
+
+    /// Whether a package is part of what a request may see.
+    pub fn shows(&self, package: &Package, view: &View) -> bool {
+        self.channel(package) <= view.channel && self.feeds.shows(view, package.spk.package())
+    }
+
+    /// Files in the folder have no channel of their own. If the same content is
+    /// in the storage, what was decided there counts.
+    pub fn channel(&self, package: &Package) -> Channel {
+        let known = self.channels.get(&package.spk.sha256).copied();
+        known.unwrap_or_default()
     }
 
     pub fn by_sha256(&self, sha256: &str) -> Option<&Arc<Package>> {
@@ -750,7 +777,12 @@ pub(crate) mod tests {
             unique: None,
             beta,
         };
-        let version = |d: &Device, b: Beta| catalog.select(d, b)[0].spk.version().to_owned();
+        let version = |d: &Device, b: Beta| {
+            catalog.select(d, b, &View::public(Channel::Stable))[0]
+                .spk
+                .version()
+                .to_owned()
+        };
         assert_eq!(version(&device("r1000", false), Beta::Channel), "1.0-10");
         assert_eq!(version(&device("rtd1296", false), Beta::Channel), "2.0-1");
         assert_eq!(version(&device("r1000", true), Beta::Channel), "3.0-1");

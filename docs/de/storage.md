@@ -23,6 +23,8 @@ verweigert smartspk.
 | `smartspk list` | Zeigt, was abgelegt ist |
 | `smartspk yank PAKET VERSION` | Zieht eine Version zurück; `unyank` hebt das auf |
 | `smartspk waiting` | Zeigt Uploads; `approve` und `reject` entscheiden, siehe [Uploads](uploads.md) |
+| `smartspk move` | Verschiebt eine Version in einen anderen Kanal, siehe [Kanäle](feeds.md) |
+| `smartspk feed` | Verwaltet private Feeds und ihre Schlüssel |
 | `smartspk token` | Verwaltet Tokens für Uploads |
 | `smartspk audit` | Zeigt, wer wann was getan hat |
 | `smartspk verify` | Untersucht die Datenbank und liest jedes abgelegte Paket |
@@ -91,7 +93,8 @@ smartspk verify --data ./probe
 smartspk list --data ./probe
 ```
 
-Tokens und was noch niemand freigegeben hat, gehören nicht zum Backup.
+Tokens, Schlüssel privater Feeds und was noch niemand freigegeben hat, gehören nicht zum
+Backup.
 
 Jedes Paket wird beim Einspielen erneut geprüft. Eine einzelne Backup-Datei statt
 des Ordners stellt einen älteren Stand her.

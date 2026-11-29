@@ -181,7 +181,7 @@ since = "0.4.0"
 severity = 8
 before = { occurrence = 4, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = []
+tests = ["crates/smartspk/tests/feeds.rs::a_withdrawn_version_disappears_everywhere", "crates/smartspk/tests/feeds.rs::a_channel_contains_everything_that_is_more_mature"]
 en = { failure = "A withdrawn version stays visible", effect = "A faulty package is still installed", cause = "Stale cached answers", measure = "Cached answers belong to one catalog, which is replaced as a whole" }
 de = { failure = "Zurückgezogene Version bleibt sichtbar", effect = "Fehlerhaftes Paket wird weiter installiert", cause = "Veraltete Antworten", measure = "Zwischengespeicherte Antworten gehören zu einem Katalog, der im Ganzen getauscht wird" }
 
@@ -191,9 +191,9 @@ since = "0.4.0"
 severity = 9
 before = { occurrence = 3, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = []
-en = { failure = "A private package appears in a public feed", effect = "Data leak", cause = "Cache without the feed as key", measure = "Feed is part of every key and signature; private is the default" }
-de = { failure = "Privates Paket in öffentlichem Feed", effect = "Datenabfluss", cause = "Cache ohne Feed als Schlüssel", measure = "Feed ist Teil jedes Schlüssels und jeder Signatur; privat ist Vorgabe" }
+tests = ["crates/smartspk/tests/feeds.rs::a_private_package_is_only_in_its_feed", "crates/smartspk/tests/feeds.rs::prepared_answers_belong_to_one_audience", "crates/smartspk/tests/feeds.rs::a_private_server_tells_strangers_nothing", "crates/smartspk/src/view.rs::a_private_package_is_in_no_other_list"]
+en = { failure = "A private package appears in a public feed", effect = "Data leak", cause = "Cache without the feed as key", measure = "Feed is part of every remembered answer and every signature; what is in a private feed is in no other list" }
+de = { failure = "Privates Paket in öffentlichem Feed", effect = "Datenabfluss", cause = "Cache ohne Feed als Schlüssel", measure = "Feed ist Teil jeder gemerkten Antwort und jeder Signatur; was in einem privaten Feed ist, steht in keiner anderen Liste" }
 
 [[area.row]]
 id = "F5"
@@ -201,8 +201,8 @@ since = "0.4.0"
 severity = 7
 before = { occurrence = 5, detection = 6 }
 after = { occurrence = 2, detection = 2 }
-tests = []
-en = { failure = "A secret appears in logs", effect = "Access to a private feed", cause = "Full address logged", measure = "Shortened paths in logs; several keys, revoked one by one" }
+tests = ["crates/smartspk/tests/feeds.rs::keys_are_in_no_log_and_nowhere_on_the_disk", "crates/smartspk/tests/feeds.rs::a_revoked_key_takes_its_links_with_it", "crates/smartspk/src/token.rs::keys_and_tokens_are_not_interchangeable"]
+en = { failure = "A secret appears in logs", effect = "Access to a private feed", cause = "Full address logged", measure = "Addresses are not logged; links carry signatures instead of the key; several keys, revoked one by one" }
 de = { failure = "Geheimnis steht in Protokollen", effect = "Zugang zum privaten Feed", cause = "Adresse vollständig protokolliert", measure = "Gekürzte Pfade in Protokollen; mehrere Schlüssel, einzeln widerrufbar" }
 
 [[area.row]]
@@ -254,6 +254,46 @@ after = { occurrence = 1, detection = 2 }
 tests = ["crates/smartspk/src/catalog.rs::deleted_files_in_a_recycle_bin_are_not_offered"]
 en = { failure = "Deleted packages are offered", effect = "A withdrawn package comes back", cause = "Recycle bins and snapshots lie in the folder", measure = "Folders starting with a dot, # or @ are skipped" }
 de = { failure = "Gelöschte Pakete werden angeboten", effect = "Ein zurückgezogenes Paket kehrt zurück", cause = "Papierkörbe und Schnappschüsse liegen im Ordner", measure = "Ordner, die mit Punkt, # oder @ beginnen, werden übersprungen" }
+
+[[area.row]]
+id = "F11"
+since = "0.4.0"
+severity = 9
+before = { occurrence = 4, detection = 7 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/feeds.rs::private_stays_private_after_a_restore", "crates/smartspk/src/backup.rs::a_backup_reads_back_exactly_what_was_written", "crates/smartspk/src/backup.rs::backups_of_earlier_versions_can_be_read"]
+en = { failure = "A private package is public after a restore", effect = "Data leak", cause = "The backup does not contain the feeds", measure = "Feeds are part of the backup and are restored before the packages; keys are not part of it" }
+de = { failure = "Ein privates Paket ist nach dem Einspielen öffentlich", effect = "Datenleck", cause = "Das Backup enthält die Feeds nicht", measure = "Feeds gehören zum Backup und werden vor den Paketen eingespielt; Schlüssel gehören nicht dazu" }
+
+[[area.row]]
+id = "F12"
+since = "0.4.0"
+severity = 8
+before = { occurrence = 5, detection = 6 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk/tests/feeds.rs::nothing_becomes_public_by_accident", "crates/smartspk/tests/feeds.rs::a_private_server_tells_strangers_nothing"]
+en = { failure = "A package becomes public by mistake", effect = "Data leak", cause = "Taken out of its feed, or forgotten", measure = "Leaving the last private feed takes a decision of its own; the main feed can be switched off" }
+de = { failure = "Ein Paket wird aus Versehen öffentlich", effect = "Datenleck", cause = "Aus dem Feed genommen oder vergessen", measure = "Das Verlassen des letzten privaten Feeds braucht eine eigene Entscheidung; der allgemeine Feed lässt sich ausschalten" }
+
+[[area.row]]
+id = "F13"
+since = "0.4.0"
+severity = 8
+before = { occurrence = 4, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/src/view.rs::a_link_works_only_for_its_package_its_key_and_its_time", "crates/smartspk/src/view.rs::the_signature_is_hmac_sha256", "crates/smartspk/tests/feeds.rs::keys_are_limited_to_networks_and_time", "crates/smartspk/tests/feeds.rs::guessing_keys_is_stopped_early"]
+en = { failure = "A link or a key opens more than it should", effect = "Data leak", cause = "Signature not bound to package, key, time and network", measure = "HMAC over package, key and end, compared in constant time; the key is looked up for every request; limits for guessing" }
+de = { failure = "Ein Link oder Schlüssel öffnet mehr, als er soll", effect = "Datenleck", cause = "Signatur nicht an Paket, Schlüssel, Zeit und Netz gebunden", measure = "HMAC über Paket, Schlüssel und Ende, in konstanter Zeit verglichen; der Schlüssel wird bei jeder Anfrage nachgeschlagen; Grenzen für das Raten" }
+
+[[area.row]]
+id = "F14"
+since = "0.4.0"
+severity = 7
+before = { occurrence = 5, detection = 6 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk/tests/uploads.rs::channels_are_proposed_by_the_upload_and_decided_by_the_release", "crates/smartspk/tests/feeds.rs::a_channel_contains_everything_that_is_more_mature"]
+en = { failure = "An immature version reaches all devices", effect = "Failures on many devices", cause = "Channel chosen by whoever uploads, or confused", measure = "Only whoever releases decides about the channel; an unknown channel is refused and never counts as stable" }
+de = { failure = "Eine unreife Version erreicht alle Geräte", effect = "Ausfälle auf vielen Geräten", cause = "Kanal vom Hochladenden gewählt oder verwechselt", measure = "Nur wer freigibt, entscheidet über den Kanal; ein unbekannter wird abgelehnt und gilt nie als stable" }
 
 [[area]]
 en = "Database"
@@ -348,6 +388,16 @@ after = { occurrence = 2, detection = 2 }
 tests = ["crates/smartspk/tests/storage.rs::an_idle_server_with_a_database_leaves_the_disk_alone", "crates/smartspk-db/src/sqlite/tests.rs::reading_leaves_the_disk_alone"]
 en = { failure = "The database keeps drives awake", effect = "Wear, noise, power", cause = "Writing without need", measure = "Lists never touch the database, nothing is written without a change, no write-ahead log" }
 de = { failure = "Die Datenbank hält Laufwerke wach", effect = "Verschleiß, Lärm, Strom", cause = "Schreiben ohne Anlass", measure = "Listen berühren die Datenbank nie, ohne Änderung wird nichts geschrieben, kein Write-Ahead-Log" }
+
+[[area.row]]
+id = "D10"
+since = "0.4.0"
+severity = 8
+before = { occurrence = 3, detection = 7 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk-db/src/sqlite/tests.rs::published_steps_are_never_changed", "crates/smartspk-db/src/sqlite/tests.rs::every_published_schema_leads_to_the_current_one"]
+en = { failure = "A published step of the schema is changed afterwards", effect = "Databases differ, depending on when they were made", cause = "Editing an old step instead of adding one", measure = "A checksum of every published step is part of the tests" }
+de = { failure = "Ein veröffentlichter Schemaschritt wird nachträglich geändert", effect = "Datenbanken unterscheiden sich je nach Entstehung", cause = "Alter Schritt bearbeitet statt neuer ergänzt", measure = "Eine Prüfsumme jedes veröffentlichten Schritts ist Teil der Tests" }
 
 [[area]]
 en = "Access and administration"

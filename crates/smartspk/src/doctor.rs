@@ -33,6 +33,9 @@ pub fn examine(config: &Config) -> Vec<(Mark, String)> {
     if let Some(data) = &config.data {
         storage(data, &mut out);
     }
+    if !config.main_feed {
+        out.push((Mark::Good, t!("doctor-main-feed-off")));
+    }
     if config.uploads.enabled {
         uploads(config, &mut out);
     }
@@ -65,6 +68,21 @@ fn storage(data: &Path, out: &mut Vec<(Mark, String)>) {
         if !waiting.is_empty() {
             let count = waiting.len();
             out.push((Mark::Note, t!("doctor-waiting", count = count)));
+        }
+        let feeds = storage.db.feeds().map_err(|e| storage.explain(&e))?;
+        let keys = storage.db.keys().map_err(|e| storage.explain(&e))?;
+        if !feeds.is_empty() {
+            out.push((Mark::Good, t!("doctor-feeds", count = feeds.len())));
+        }
+        for feed in &feeds {
+            let good = keys.iter().any(|key| {
+                let end = key.expires.unwrap_or(i64::MAX);
+                key.feed == feed.name && !key.revoked && end > storage::now()
+            });
+            if !good {
+                let feed = spk_format::printable(&feed.name);
+                out.push((Mark::Note, t!("doctor-feed-without-key", feed = feed)));
+            }
         }
         let now = storage::now();
         let tokens = storage.db.tokens().map_err(|e| storage.explain(&e))?;

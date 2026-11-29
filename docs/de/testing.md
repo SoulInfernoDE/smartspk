@@ -28,6 +28,11 @@ unterbrochen, mit voller Platte, mit Dateien, die sich beim Warten ändern, und 
 Nachrichten, die ein übernommener Server schicken könnte. Dasselbe geschieht mit dem
 `.deb` auf vier Distributionen und mit dem Image.
 
+Private Feeds werden so ausprobiert, wie es jemand täte, der mehr sehen will: ohne
+Schlüssel, mit fremden, widerrufenen und abgelaufenen, aus anderen Netzen, mit gekürzten,
+veränderten oder für ein anderes Paket gemachten Links, über Symbole, die Seite für
+Browser, den Ordner, gemerkte Antworten, Backups und Logs.
+
 ## Von Hand ausprobiert
 
 - **Das Paket-Zentrum von Virtual DSM 7.4.1:** Liste, Symbole und Filter nach

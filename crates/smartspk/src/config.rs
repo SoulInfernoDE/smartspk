@@ -34,6 +34,8 @@ pub struct Config {
     /// Proxies whose `X-Forwarded-For` is trusted.
     pub trusted_proxies: Vec<IpNet>,
     pub beta: Beta,
+    /// Offer what belongs to no private feed to everybody who can connect.
+    pub main_feed: bool,
     /// Seconds between two looks at the folder, for drives that do not report
     /// changes. Unset, the folder is left alone until the system reports one.
     pub rescan_seconds: Option<u64>,
@@ -58,6 +60,7 @@ impl Default for Config {
             allow_from: Vec::new(),
             trusted_proxies: Vec::new(),
             beta: Beta::Channel,
+            main_feed: true,
             rescan_seconds: None,
             limits: LimitsConfig::default(),
             uploads: UploadsConfig::default(),

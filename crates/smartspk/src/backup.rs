@@ -14,17 +14,19 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
-use smartspk_db::{Draft, Event, Release};
+use smartspk_db::{Channel, Draft, Event, Feed, Release};
 use spk_format::printable;
 
 use crate::catalog::{blob_path, open_regular};
 use crate::config::{LimitsConfig, explain};
 use crate::storage::{
-    self, Added, Storage, copy, create_new, hash, hex, make_read_only, sync_folder,
+    self, Added, Storage, Terms, copy, create_new, hash, hex, make_read_only, sync_folder,
 };
 use crate::t;
 
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
+/// Before channels and private feeds.
+const OLD_FORMAT: u32 = 1;
 const PREFIX: &str = "backup-";
 const SUFFIX: &str = ".jsonl";
 
@@ -46,8 +48,14 @@ enum Line {
         sha256: String,
         size: u64,
         withdrawn: bool,
+        #[serde(default)]
+        reason: String,
+        #[serde(default)]
+        channel: Option<String>,
         added: i64,
     },
+    /// Without it, private packages would be public after a restore.
+    Feed { name: String, packages: Vec<String> },
     Event {
         seq: i64,
         time: i64,
@@ -58,6 +66,8 @@ enum Line {
         hash: String,
     },
     End {
+        #[serde(default)]
+        feeds: usize,
         releases: usize,
         events: usize,
         sha256: String,
@@ -67,6 +77,7 @@ enum Line {
 /// What a backup contains.
 #[derive(Debug, Default)]
 pub struct Content {
+    pub feeds: Vec<Feed>,
     pub releases: Vec<Release>,
     pub events: Vec<Event>,
 }
@@ -116,6 +127,7 @@ pub fn backup(storage: &mut Storage, target: &Path, full: bool) -> Result<Writte
     let created = storage::now();
     storage.db.examine().map_err(|e| storage.explain(&e))?;
     let content = Content {
+        feeds: storage.db.feeds().map_err(|e| storage.explain(&e))?,
         releases: storage.db.releases().map_err(|e| storage.explain(&e))?,
         events: storage.events()?,
     };
@@ -141,7 +153,10 @@ pub fn backup(storage: &mut Storage, target: &Path, full: bool) -> Result<Writte
     written.map_err(|e| failed(&e))?;
     // What cannot be read back is no backup.
     let back = read(&temporary)?;
-    if back.releases != content.releases || back.events != content.events {
+    if back.feeds != content.feeds
+        || back.releases != content.releases
+        || back.events != content.events
+    {
         return Err(t!("backup-unreadable", path = shown(&file)));
     }
     std::fs::rename(&temporary, &file)
@@ -219,6 +234,10 @@ fn render(content: &Content, created: i64) -> std::io::Result<Vec<u8>> {
         program: env!("CARGO_PKG_VERSION").to_owned(),
         created,
     }];
+    lines.extend(content.feeds.iter().map(|feed| Line::Feed {
+        name: feed.name.clone(),
+        packages: feed.packages.clone(),
+    }));
     lines.extend(content.releases.iter().map(|r| Line::Release {
         package: r.package.clone(),
         version: r.version.clone(),
@@ -226,6 +245,8 @@ fn render(content: &Content, created: i64) -> std::io::Result<Vec<u8>> {
         sha256: r.sha256.clone(),
         size: r.size,
         withdrawn: r.withdrawn,
+        reason: r.reason.clone(),
+        channel: Some(r.channel.name().to_owned()),
         added: r.added,
     }));
     lines.extend(content.events.iter().map(|e| Line::Event {
@@ -243,6 +264,7 @@ fn render(content: &Content, created: i64) -> std::io::Result<Vec<u8>> {
         out.push(b'\n');
     }
     let end = Line::End {
+        feeds: content.feeds.len(),
         releases: content.releases.len(),
         events: content.events.len(),
         sha256: hex(&Sha256::digest(&out)),
@@ -273,7 +295,12 @@ pub fn read(file: &Path) -> Result<Content, String> {
         }
         let line: Line = serde_json::from_slice(&bytes).map_err(|_| wrong())?;
         match (first, line) {
-            (true, Line::Backup { format, .. }) if format == FORMAT => {}
+            (true, Line::Backup { format, .. }) if [FORMAT, OLD_FORMAT].contains(&format) => {}
+            (false, Line::Feed { name, packages })
+                if content.releases.is_empty() && content.events.is_empty() =>
+            {
+                content.feeds.push(Feed { name, packages });
+            }
             (true, Line::Backup { format, .. }) => {
                 return Err(t!("backup-format", path = shown(file), format = format));
             }
@@ -286,17 +313,27 @@ pub fn read(file: &Path) -> Result<Content, String> {
                     sha256,
                     size,
                     withdrawn,
+                    reason,
+                    channel,
                     added,
                 },
-            ) if content.events.is_empty() => content.releases.push(Release {
-                package,
-                version,
-                archs,
-                sha256,
-                size,
-                withdrawn,
-                added,
-            }),
+            ) if content.events.is_empty() => {
+                let channel = match channel {
+                    Some(name) => Channel::from_name(&name).ok_or_else(wrong)?,
+                    None => Channel::Stable,
+                };
+                content.releases.push(Release {
+                    package,
+                    version,
+                    archs,
+                    sha256,
+                    size,
+                    withdrawn,
+                    reason,
+                    channel,
+                    added,
+                });
+            }
             (
                 false,
                 Line::Event {
@@ -326,12 +363,14 @@ pub fn read(file: &Path) -> Result<Content, String> {
             (
                 false,
                 Line::End {
+                    feeds,
                     releases,
                     events,
                     sha256,
                 },
             ) => {
-                let complete = releases == content.releases.len()
+                let complete = feeds == content.feeds.len()
+                    && releases == content.releases.len()
                     && events == content.events.len()
                     && sha256 == hex(&hash.finalize())
                     && input.read(&mut [0u8]).ok() == Some(0);
@@ -381,6 +420,17 @@ pub fn restore(
         .db
         .import_events(&content.events)
         .map_err(|e| storage.explain(&e))?;
+    // Before the packages: what is private is so from the first moment.
+    for feed in &content.feeds {
+        let draft = Storage::draft("feed-create", feed.name.clone(), String::new());
+        let created = storage.db.add_feed(&feed.name, &draft);
+        created.map_err(|e| storage.explain(&e))?;
+        let draft = Storage::draft("feed-change", feed.name.clone(), feed.packages.join(" "));
+        let filled = storage
+            .db
+            .change_feed(&feed.name, &feed.packages, &[], &draft);
+        filled.map_err(|e| storage.explain(&e))?;
+    }
     let mut restored = 0usize;
     let mut failed = Vec::new();
     for release in &content.releases {
@@ -421,8 +471,12 @@ fn restore_one(
         &mut source,
         limits,
         "restore",
-        release.added,
-        release.withdrawn,
+        &Terms {
+            added: release.added,
+            withdrawn: release.withdrawn,
+            reason: release.reason.clone(),
+            channel: release.channel,
+        },
     )?;
     match added {
         Added::New(package) if package.spk.sha256 == release.sha256 => Ok(()),
@@ -453,6 +507,10 @@ mod tests {
             ));
         }
         Content {
+            feeds: vec![Feed {
+                name: "team".into(),
+                packages: vec!["demo".into(), "other".into()],
+            }],
             releases: vec![Release {
                 package: "demo".into(),
                 version: "1.0-1".into(),
@@ -460,6 +518,8 @@ mod tests {
                 sha256: "ab".repeat(32),
                 size: u64::MAX,
                 withdrawn: true,
+                reason: "broken \"ä\"".into(),
+                channel: Channel::Beta,
                 added: 1_800_000_000,
             }],
             events,
@@ -485,6 +545,41 @@ mod tests {
         let back = read(&file).unwrap();
         assert_eq!(back.releases, content().releases);
         assert_eq!(back.events, content().events);
+        assert_eq!(back.feeds, content().feeds);
+    }
+
+    /// Backups of 0.2 and 0.3 know neither channels nor private feeds.
+    #[test]
+    fn backups_of_earlier_versions_can_be_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("backup.jsonl");
+        let sha256 = "ab".repeat(32);
+        let mut text = format!(
+            "{{\"backup\":{{\"format\":1,\"program\":\"0.2.0\",\"created\":0}}}}\n\
+             {{\"release\":{{\"package\":\"demo\",\"version\":\"1.0-1\",\"archs\":[\"noarch\"],\
+             \"sha256\":\"{sha256}\",\"size\":1,\"withdrawn\":true,\"added\":7}}}}\n"
+        );
+        let sum = hex(&Sha256::digest(text.as_bytes()));
+        text.push_str("{\"end\":{\"releases\":1,\"events\":0,\"sha256\":\"");
+        text.push_str(&sum);
+        text.push_str("\"}}\n");
+        std::fs::write(&file, text).unwrap();
+        let back = read(&file).unwrap();
+        assert_eq!(back.releases.len(), 1);
+        assert_eq!(back.releases[0].channel, Channel::Stable);
+        assert!(back.releases[0].withdrawn && back.feeds.is_empty());
+        // A channel nobody knows must not become the one for everybody.
+        let good = String::from_utf8(render(&content(), 0).unwrap()).unwrap();
+        let (lines, _) = good.trim_end().rsplit_once('\n').unwrap();
+        let bad = format!("{}\n", lines.replace("\"beta\"", "\"nightly\""));
+        assert_ne!(bad, format!("{lines}\n"));
+        let sum = hex(&Sha256::digest(bad.as_bytes()));
+        let end = "{\"end\":{\"feeds\":1,\"releases\":1,\"events\":2,\"sha256\":\"";
+        std::fs::write(&file, format!("{bad}{end}{sum}\"}}}}\n")).unwrap();
+        assert!(read(&file).is_err());
+        let sum = hex(&Sha256::digest(format!("{lines}\n").as_bytes()));
+        std::fs::write(&file, format!("{lines}\n{end}{sum}\"}}}}\n")).unwrap();
+        assert!(read(&file).is_ok());
     }
 
     /// Every single changed, missing or additional byte is noticed.
@@ -508,7 +603,7 @@ mod tests {
         assert!(refused(&more));
         assert!(refused(&[good.as_slice(), good.as_slice()].concat()));
         let text = String::from_utf8(good).unwrap();
-        let newer = text.replacen("\"format\":1", "\"format\":2", 1);
+        let newer = text.replacen("\"format\":2", "\"format\":3", 1);
         assert!(refused(newer.as_bytes()));
         // A gap in the log, even if somebody calculates the checksum again.
         let mut gap = content();

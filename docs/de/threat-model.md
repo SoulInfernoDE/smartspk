@@ -3,7 +3,7 @@
 [English](../en/threat-model.md)
 
 Was smartspk schützt, vor wem, und wo der Schutz endet. Fehler ohne Angreifer
-stehen in der [FMEA](fmea.md). Geschrieben für Version 0.3; es wird vor jeder
+stehen in der [FMEA](fmea.md). Geschrieben für Version 0.4; es wird vor jeder
 Minor-Version überprüft.
 
 ## Was schützenswert ist
@@ -39,6 +39,8 @@ den Ordner oder, als dessen Besitzer, in den Datenordner schreiben darf.
 | Vortäuschung | Gestohlener oder erratener Token | 256 zufällige Bits, nur Hash, Rechte je Paket, Ablauf, Netze, Grenzen für Versuche; wer hochlädt, kann nicht freigeben |
 | Manipulation | Freigegeben wird etwas anderes als das Geprüfte | Entscheidungen nennen den Inhalt, dessen Prüfsumme vor der Freigabe neu berechnet wird |
 | Rechteausweitung | Upload unter dem Namen eines fremden Pakets | Namen nur vom Betreiber, Namen von Synology werden abgelehnt |
+| Offenlegung | Private Pakete in einer Liste, einem Link, einem Symbol oder der Seite für Browser | Feed und Kanal werden für jedes davon geprüft; Links sind signiert und an Paket, Schlüssel, Netz und Zeit gebunden |
+| Offenlegung | Schlüssel eines privaten Feeds in einem Log | Nichts protokolliert Adressen; Links enthalten ihn nicht; Schlüssel sind einzeln widerrufbar |
 | Offenlegung | Dateien außerhalb des Ordners | Keine Verknüpfungen, keine Pfade aus Anfragen, Datei-Sandbox |
 | Vortäuschung | Fremder Benutzer an einem Unix-Socket | Rechte von Anfang an, der Kernel nennt den Benutzer, niemand steht für Fremde |
 | Offenlegung | Assistent liest fremde Dateien | Nur freigegebene Ordner, einheitliche Antworten |
@@ -63,6 +65,9 @@ den Ordner oder, als dessen Besitzer, in den Datenordner schreiben darf.
   für ein Paket aus der eigenen anbieten. Nur vertraute Quellen eintragen.
 - **Wer in den Ordner schreiben darf,** bestimmt, was daraus angeboten wird. Uploads
   brauchen einen Token und eine Freigabe.
+- **Wer die Adresse eines privaten Feeds hat,** sieht ihn, bis ihr Schlüssel widerrufen
+  ist. Ein Proxy, der Adressen protokolliert, protokolliert Schlüssel, siehe
+  [Private Feeds](feeds.md).
 - **Ein übernommener Server** sieht Tokens, die ihn durchlaufen, und kann sie benutzen.
   Aus der Quarantäne bekommt er nichts, und ohne Token nichts.
 - **Assistenten** können durch Texte in Paketen beeinflusst werden, siehe

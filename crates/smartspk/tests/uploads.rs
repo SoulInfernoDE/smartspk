@@ -578,6 +578,7 @@ fn what_nobody_wants_is_thrown_away_after_some_time() {
             size: 1,
             uploaded: smartspk::storage::now() - age * days,
             token: "ci".into(),
+            channel: smartspk_db::Channel::Stable,
         };
         let file = place
             .path("data/waiting")
@@ -675,6 +676,58 @@ fn versions_can_be_withdrawn_with_a_token() {
     let yanks = place.actions();
     let yanks = yanks.iter().filter(|(actor, _)| actor == "token yank");
     assert_eq!(yanks.count(), 2);
+}
+
+#[test]
+fn channels_are_proposed_by_the_upload_and_decided_by_the_release() {
+    let place = Place::new();
+    let ci = place.uploader();
+    let boss = place.token("boss", &["--right", "release", "--package", "demo"]);
+    let yank = place.token("yank", &["--right", "yank", "--package", "demo"]);
+    let server = place.serve("");
+    let post = |token: &str, path: &str, body: &[u8]| {
+        let login = format!("Bearer {token}");
+        send(server.address, "POST", path, &login, body)
+    };
+    let up = |version: &str, channel: &str| {
+        let path = format!("/api/packages{channel}");
+        let (status, answer) = post(&ci, &path, &place.spk("demo", version, ""));
+        assert_eq!(status, 201, "{answer}");
+        answer
+    };
+    let body = place.spk("demo", "9.0-1", "");
+    assert_eq!(post(&ci, "/api/packages?channel=x", &body).0, 422);
+    assert_eq!(up("1.0-1", "")["channel"], "stable");
+    let beta = up("2.0-1", "?channel=beta");
+    assert_eq!(beta["channel"], "beta");
+    let canary = up("3.0-1", "?channel=canary");
+    for (held, more) in [(&beta, ""), (&canary, "?channel=beta")] {
+        let path = format!("/api/packages/{}/release{more}", sha(held));
+        assert_eq!(post(&boss, &path, b"").0, 200);
+    }
+    place.good(&["approve", "demo", "1.0-1"]);
+    let channels: Vec<_> = place
+        .lines(&["list"])
+        .iter()
+        .map(|r| format!("{} {}", r["version"], r["channel"]).replace('"', ""))
+        .collect();
+    assert_eq!(channels, ["2.0-1 beta", "3.0-1 beta", "1.0-1 stable"]);
+    wait_for("listed", || offered(&server) == ["demo 1.0-1"]);
+    let path = |what: &str| format!("/api/packages/{}/{what}", sha(&canary));
+    // Moving decides what devices get, so it takes the right to release.
+    for token in [&ci, &yank] {
+        assert_eq!(post(token, &path("move?channel=stable"), b"").0, 403);
+    }
+    assert_eq!(post(&boss, &path("move?channel=x"), b"").0, 422);
+    assert_eq!(offered(&server), ["demo 1.0-1"]);
+    assert_eq!(post(&boss, &path("move?channel=stable"), b"").0, 200);
+    wait_for("moved", || offered(&server) == ["demo 3.0-1"]);
+    assert_eq!(post(&yank, &path("yank?reason=loses%20data"), b"").0, 200);
+    wait_for("withdrawn", || offered(&server) == ["demo 1.0-1"]);
+    let list = place.lines(&["list"]);
+    assert_eq!(list[1]["reason"], "loses data");
+    assert_eq!(post(&yank, &path("unyank?reason=x"), b"").0, 200);
+    assert_eq!(place.lines(&["list"])[1]["reason"], "");
 }
 
 /// What spksrc does: HTTPie with `--auth KEY:` and the file as the body.

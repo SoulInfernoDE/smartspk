@@ -20,7 +20,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use smartspk_db::{Release, Seen, Stamp};
+use smartspk_db::{Channel, Feed, Key, Release, Seen, Stamp};
 
 use crate::catalog::{Outcome, Reason, Source, is_spk, open_regular};
 use crate::config::{LimitsConfig, UploadsConfig, explain};
@@ -55,6 +55,7 @@ enum Request {
         gone: Vec<String>,
     },
     Releases,
+    Feeds,
     Release {
         sha256: String,
     },
@@ -62,9 +63,16 @@ enum Request {
 
 #[derive(Debug, Serialize, Deserialize)]
 enum Answer {
-    Ready { files: bool, calls: bool },
+    Ready {
+        files: bool,
+        calls: bool,
+    },
     Record(String),
     Releases(Vec<ReleaseRecord>),
+    Feeds {
+        feeds: Vec<FeedRecord>,
+        keys: Vec<KeyRecord>,
+    },
     Done,
     Failed(String),
 }
@@ -78,6 +86,24 @@ struct ReleaseRecord {
     size: u64,
     withdrawn: bool,
     added: i64,
+    channel: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct FeedRecord {
+    name: String,
+    packages: Vec<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct KeyRecord {
+    feed: String,
+    name: String,
+    hash: String,
+    networks: Vec<String>,
+    created: i64,
+    expires: Option<i64>,
+    revoked: bool,
 }
 
 fn to_text(path: &Path) -> String {
@@ -233,9 +259,32 @@ impl Source for Keeper {
                 sha256: r.sha256,
                 size: r.size,
                 withdrawn: r.withdrawn,
+                reason: String::new(),
+                // What is unknown counts as the least mature.
+                channel: Channel::from_name(&r.channel).unwrap_or(Channel::Canary),
                 added: r.added,
             })
             .collect())
+    }
+
+    fn feeds(&mut self) -> Result<(Vec<Feed>, Vec<Key>), String> {
+        let Answer::Feeds { feeds, keys } = self.ask(&Request::Feeds)? else {
+            return Err(t!("keeper-lost"));
+        };
+        let feeds = feeds.into_iter().map(|feed| Feed {
+            name: feed.name,
+            packages: feed.packages,
+        });
+        let keys = keys.into_iter().map(|key| Key {
+            feed: key.feed,
+            name: key.name,
+            hash: key.hash,
+            networks: key.networks,
+            created: key.created,
+            expires: key.expires,
+            revoked: key.revoked,
+        });
+        Ok((feeds.collect(), keys.collect()))
     }
 
     fn release(&mut self, sha256: &str, path: &Path, stamp: Stamp) -> Result<Outcome, String> {
@@ -380,8 +429,30 @@ impl Work {
                     size: r.size,
                     withdrawn: r.withdrawn,
                     added: r.added,
+                    channel: r.channel.name().to_owned(),
                 });
                 Ok(Answer::Releases(all.collect()))
+            }
+            Request::Feeds => {
+                let (mut feeds, mut keys) = (Vec::new(), Vec::new());
+                if let Some(storage) = &mut self.storage {
+                    let all = storage.db.feeds().map_err(|e| storage.explain(&e))?;
+                    feeds.extend(all.into_iter().map(|feed| FeedRecord {
+                        name: feed.name,
+                        packages: feed.packages,
+                    }));
+                    let all = storage.db.keys().map_err(|e| storage.explain(&e))?;
+                    keys.extend(all.into_iter().map(|key| KeyRecord {
+                        feed: key.feed,
+                        name: key.name,
+                        hash: key.hash,
+                        networks: key.networks,
+                        created: key.created,
+                        expires: key.expires,
+                        revoked: key.revoked,
+                    }));
+                }
+                Ok(Answer::Feeds { feeds, keys })
             }
             Request::Release { sha256 } => {
                 let Some(storage) = &mut self.storage else {

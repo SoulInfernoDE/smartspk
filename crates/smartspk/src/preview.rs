@@ -2,9 +2,12 @@
 
 use spk_format::{Device, DeviceError, DeviceQuery, Firmware, check};
 
+use smartspk_db::Channel;
+
 use crate::catalog::{Catalog, Package, offered};
 use crate::config::Beta;
 use crate::i18n;
+use crate::view::View;
 
 /// A package and the reason why it is not offered, if it is not.
 #[derive(Debug)]
@@ -42,7 +45,7 @@ pub fn verdicts<'a>(
     beta: Beta,
     language: &str,
 ) -> Vec<Verdict<'a>> {
-    let selected = catalog.select(device, beta);
+    let selected = catalog.select(device, beta, &View::public(Channel::Stable));
     catalog
         .packages
         .iter()

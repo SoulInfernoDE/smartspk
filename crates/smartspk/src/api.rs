@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::extract::{Extension, Path, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::extract::{Extension, Path, Query, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use base64::Engine as _;
@@ -144,17 +144,33 @@ fn describe(package: &Described, state: &str) -> Value {
         "size": package.size,
         "uploaded": package.uploaded,
         "token": package.token,
+        "channel": package.channel,
         "state": state,
     })
+}
+
+/// What may stand behind the address of a request.
+#[derive(Debug, Default, serde::Deserialize)]
+struct Options {
+    channel: Option<String>,
+    reason: Option<String>,
+}
+
+impl Options {
+    fn of(uri: &Uri) -> Self {
+        Query::<Self>::try_from_uri(uri).map_or_default(|query| query.0)
+    }
 }
 
 async fn upload(
     State(app): State<Arc<App>>,
     Extension(peer): Extension<Peer>,
+    uri: Uri,
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    receive(&app, peer, &headers, body)
+    let channel = Options::of(&uri).channel.unwrap_or_default();
+    receive(&app, peer, &headers, body, channel)
         .await
         .unwrap_or_else(|response| response)
 }
@@ -164,6 +180,7 @@ async fn receive(
     peer: Peer,
     headers: &HeaderMap,
     body: Body,
+    channel: String,
 ) -> Result<Response, Response> {
     let (intake, secret, ip) = enter(app, peer, headers)?;
     let size = headers
@@ -174,7 +191,7 @@ async fn receive(
         .ok_or_else(|| error(StatusCode::LENGTH_REQUIRED, "http-length"))?;
     let upload = {
         let intake = Arc::clone(&intake);
-        ask(app, ip, move || intake.begin(&secret, ip, size)).await?
+        ask(app, ip, move || intake.begin(&secret, ip, size, &channel)).await?
     };
     let mut guard = Guard {
         intake: Arc::clone(&intake),
@@ -246,14 +263,17 @@ async fn waiting(
 async fn decide(
     State(app): State<Arc<App>>,
     Extension(peer): Extension<Peer>,
+    uri: Uri,
     headers: HeaderMap,
     Path((sha256, decision)): Path<(String, String)>,
 ) -> Response {
+    let options = Options::of(&uri);
     let decision = match decision.as_str() {
         "release" => Decision::Release,
         "reject" => Decision::Reject,
         "yank" => Decision::Yank,
         "unyank" => Decision::Unyank,
+        "move" => Decision::Move,
         _ => return not_found(),
     };
     let (intake, secret, ip) = match enter(&app, peer, &headers) {
@@ -261,7 +281,9 @@ async fn decide(
         Err(response) => return response,
     };
     let done = ask(&app, ip, move || {
-        intake.decide(&secret, ip, &sha256, decision)
+        let channel = options.channel.unwrap_or_default();
+        let reason = options.reason.unwrap_or_default();
+        intake.decide(&secret, ip, &sha256, decision, &channel, &reason)
     });
     match done.await {
         Ok(()) => answer(StatusCode::OK, &json!({ "message": t!("http-done") })),
