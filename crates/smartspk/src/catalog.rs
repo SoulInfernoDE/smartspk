@@ -74,6 +74,8 @@ pub struct Catalog {
     pub rejected: Vec<Rejected>,
     /// True if the folder holds more files than allowed.
     pub incomplete: bool,
+    /// The folder and everything below it that was searched.
+    pub folders: Vec<PathBuf>,
     read: HashMap<PathBuf, (Stamp, Outcome)>,
 }
 
@@ -83,6 +85,29 @@ enum Outcome {
     Refused(Reason),
 }
 
+/// Opens a file for reading without leaving a trace: no new access time, which
+/// would be written to the disk. Only the owner may ask for that, others open
+/// the file as usual.
+fn open_quietly(path: &Path) -> std::io::Result<File> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let quietly = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOATIME | libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path);
+        if !matches!(&quietly, Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied) {
+            return quietly;
+        }
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+    }
+    #[cfg(not(target_os = "linux"))]
+    File::open(path)
+}
+
 /// Opens a regular file. Links, devices and pipes are refused, and the opened
 /// file must be the one that was looked at.
 pub fn open_regular(path: &Path) -> std::io::Result<(File, Stamp)> {
@@ -90,7 +115,7 @@ pub fn open_regular(path: &Path) -> std::io::Result<(File, Stamp)> {
     if !expected.is_file() {
         return Err(std::io::Error::other("not a regular file"));
     }
-    let file = File::open(path)?;
+    let file = open_quietly(path)?;
     let actual = file.metadata()?;
     if !actual.is_file() || Stamp::of(&actual).inode != Stamp::of(&expected).inode {
         return Err(std::io::Error::other("file was replaced"));
@@ -128,9 +153,12 @@ impl Catalog {
     /// Reads the folder. Files that did not change are taken from `previous`.
     pub fn scan(folder: &Path, limits: &LimitsConfig, previous: &Self) -> Result<Self, String> {
         let mut files = Vec::new();
+        let mut folders = Vec::new();
+        let complete = collect(folder, 0, limits.max_files, &mut files, &mut folders)
+            .map_err(|error| explain(folder, &error))?;
         let mut catalog = Self {
-            incomplete: !collect(folder, 0, limits.max_files, &mut files)
-                .map_err(|error| explain(folder, &error))?,
+            incomplete: !complete,
+            folders,
             ..Self::default()
         };
         files.sort();
@@ -263,15 +291,17 @@ fn collect(
     depth: usize,
     max: usize,
     files: &mut Vec<PathBuf>,
+    folders: &mut Vec<PathBuf>,
 ) -> std::io::Result<bool> {
     let mut complete = true;
+    folders.push(folder.to_owned());
     for entry in std::fs::read_dir(folder)? {
         let entry = entry?;
         let kind = entry.file_type()?;
         let path = entry.path();
-        if kind.is_dir() && depth < MAX_DEPTH {
+        if kind.is_dir() && depth < MAX_DEPTH && !is_hidden(&entry.file_name()) {
             // A folder that cannot be read hides only its own files.
-            match collect(&path, depth.saturating_add(1), max, files) {
+            match collect(&path, depth.saturating_add(1), max, files, folders) {
                 Ok(all) => complete &= all,
                 Err(error) => tracing::warn!("{}", explain(&path, &error)),
             }
@@ -283,6 +313,16 @@ fn collect(
         }
     }
     Ok(complete)
+}
+
+/// Folders DSM and other systems keep for themselves: recycle bins, indexes and
+/// thumbnails (`#recycle`, `@eaDir`, `.snapshot`). What was deleted must not be
+/// offered.
+pub fn is_hidden(name: &std::ffi::OsStr) -> bool {
+    matches!(
+        name.as_encoded_bytes().first(),
+        None | Some(b'.' | b'#' | b'@')
+    )
 }
 
 /// True for names ending in `.spk`.
@@ -428,6 +468,23 @@ pub(crate) mod tests {
         assert_eq!(offered, 0);
         std::fs::write(&path, &whole).unwrap();
         assert_eq!(scan(dir.path()).packages.len(), 1);
+    }
+
+    #[test]
+    fn deleted_files_in_a_recycle_bin_are_not_offered() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["#recycle", "@eaDir", ".snapshot", "visible"] {
+            std::fs::create_dir(dir.path().join(name)).unwrap();
+            write(
+                &dir.path().join(name),
+                "a.spk",
+                &info(&format!("p{}", name.len()), "1.0-1", ""),
+            );
+        }
+        let catalog = scan(dir.path());
+        assert_eq!(catalog.packages.len(), 1);
+        assert_eq!(catalog.packages[0].spk.package(), "p7");
+        assert_eq!(catalog.folders.len(), 2);
     }
 
     #[test]

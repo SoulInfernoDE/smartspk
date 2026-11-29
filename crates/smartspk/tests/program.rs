@@ -81,11 +81,7 @@ impl Server {
             .local_addr()
             .unwrap();
         let file = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(
-            file.path(),
-            format!("listen = \"{address}\"\nrescan_seconds = 1\n{config}"),
-        )
-        .unwrap();
+        std::fs::write(file.path(), format!("listen = \"{address}\"\n{config}")).unwrap();
         let mut child = program(&[
             "serve",
             folder.to_str().unwrap(),
@@ -773,5 +769,105 @@ mod sockets {
         ]);
         assert_eq!(output.status.code(), Some(2));
         assert!(!dir.path().join("s.sock").exists());
+    }
+}
+
+/// Nothing on the disk is read or written while there is nothing to do: not the
+/// folder, not the files in it, not the configuration. Asking for the list does
+/// not change that. The kernel reports every access to this test.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_idle_server_leaves_the_disk_alone() {
+    use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+    use std::mem::MaybeUninit;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("packages");
+    let sub = folder.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    spk(&folder, "a.spk", "demo", "1.0-1", "");
+    spk(&sub, "b.spk", "other", "1.0-1", "");
+    let server = Server::start(&folder, "");
+    assert_eq!(server.packages(DEVICE).len(), 2);
+    std::thread::sleep(Duration::from_secs(3));
+    let observer = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).unwrap();
+    for path in [&folder, &sub] {
+        inotify::add_watch(&observer, path, WatchFlags::ALL_EVENTS).unwrap();
+    }
+    let accesses = || {
+        let mut buffer = [MaybeUninit::uninit(); 4096];
+        let mut reader = inotify::Reader::new(&observer, &mut buffer);
+        let mut count = 0;
+        while reader.next().is_ok() {
+            count += 1;
+        }
+        count
+    };
+    let written = || -> String {
+        let io = std::fs::read_to_string(format!("/proc/{}/io", server.child.id())).unwrap();
+        let of = |name: &str| io.lines().find(|l| l.starts_with(name)).unwrap().to_owned();
+        of("read_bytes") + &of("write_bytes")
+    };
+    let before = written();
+    for _ in 0..30 {
+        assert_eq!(server.packages(DEVICE).len(), 2);
+        get(server.address, "/", "Accept: text/html\r\n");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert_eq!(accesses(), 0);
+    assert_eq!(written(), before);
+    // The observer does notice a server that looks at the folder.
+    Command::new("kill")
+        .args(["-HUP", &server.child.id().to_string()])
+        .status()
+        .unwrap();
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(accesses() > 0);
+    // A new file is found without any polling.
+    spk(&sub, "c.spk", "third", "1.0-1", "");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while server.packages(DEVICE).len() != 3 {
+        assert!(Instant::now() < deadline, "the new file was not noticed");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn folders_that_appear_later_are_noticed() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = Server::start(dir.path(), "");
+    let sub = dir.path().join("a/b");
+    std::fs::create_dir_all(&sub).unwrap();
+    spk(&sub, "a.spk", "demo", "1.0-1", "");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while server.packages(DEVICE).len() != 1 {
+        assert!(Instant::now() < deadline, "the new folder was not noticed");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Like a file on a network drive that another machine changes: the kernel does
+/// not report a change made under another name.
+#[cfg(unix)]
+#[test]
+fn a_folder_can_also_be_read_regularly() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("packages");
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::create_dir(&elsewhere).unwrap();
+    let file = spk(&folder, "a.spk", "demo", "1.0-1", "");
+    std::fs::hard_link(&file, elsewhere.join("a.spk")).unwrap();
+    let server = Server::start(&folder, "rescan_seconds = 1\n");
+    assert_eq!(server.packages(DEVICE)[0]["version"], "1.0-1");
+    std::thread::sleep(Duration::from_secs(2));
+    spk(&elsewhere, "a.spk", "demo", "1.0-2", "");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while server
+        .packages(DEVICE)
+        .first()
+        .is_none_or(|p| p["version"] != "1.0-2")
+    {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(100));
     }
 }

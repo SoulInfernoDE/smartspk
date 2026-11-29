@@ -78,7 +78,17 @@ shows a notice for every package that is not from Synology; signing cannot
 change that.
 
 A file is only offered if it has no errors, and only as long as it is exactly
-the file that was checked.
+the file that was checked. Folders starting with a dot, `#` or `@`, such as
+recycle bins, are skipped.
+
+## Easy on disks
+
+As long as nothing changes, smartspk neither reads nor writes anything on the
+disk, so drives can sleep. The system reports changes in the folder; lists and
+icons come from memory. After a change only the changed files are read. Two
+exceptions: at every start all packages are read once, and on network drives
+other machines' changes are not reported. For those, set `rescan_seconds` or run
+`systemctl reload smartspk` after changes.
 
 ## Installing
 

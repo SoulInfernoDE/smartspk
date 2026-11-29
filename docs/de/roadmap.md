@@ -10,7 +10,7 @@ dürfen sich Schnittstellen zwischen Minor-Versionen ändern, mit Hinweis in den
 | Version | Thema |
 |---|---|
 | **0.1** | Linter, Vorschau, Paketquelle aus einem Ordner, MCP, FMEA |
-| 0.2 | SQLite, unveränderliche Ablage, eigener Prüfprozess, Audit, Backup |
+| 0.2 | SQLite, Index über Neustarts hinweg, unveränderliche Ablage, eigener Prüfprozess, Audit, Backup |
 | 0.3 | Uploads, Tokens, Freigabe, `make publish` aus spksrc |
 | 0.4 | Kanäle, Rücknahme, private Feeds |
 | 0.5 | Übernahme von Releases aus GitHub, Forgejo und Gitea |

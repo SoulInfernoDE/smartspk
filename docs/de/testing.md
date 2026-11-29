@@ -7,13 +7,14 @@ kann, ob es für den eigenen Zweck reicht.
 
 ## Automatische Tests
 
-Bei jeder Änderung laufen 93 Tests: Unit-Tests, ein Korpus aus 67 guten und
+Bei jeder Änderung laufen 100 Tests, auf amd64 und arm64, Landlock und
+Systemaufruf-Filter sind dabei Pflicht: Unit-Tests, ein Korpus aus 67 guten und
 kaputten Paketen, Property-Tests mit beschädigten und zufälligen Eingaben, Tests
 des fertigen Programms über TCP, Unix-Sockets und Socket-Aktivierung und der
 MCP-Server über rohe Protokollnachrichten in der aktuellen und der vorigen
 Fassung. Der strenge Leser wird mit einer üblichen tar-Bibliothek verglichen.
-Vor diesem Release wurden 48 Schutzmaßnahmen einzeln entfernt. Die Tests
-bemerkten 43; für vier weitere kamen Tests hinzu, und eine ist eine zweite
+Vor diesem Release wurden 58 Schutzmaßnahmen einzeln entfernt. Die Tests
+bemerkten 51; für sechs weitere kamen Tests hinzu, und eine ist eine zweite
 Sicherung hinter einer anderen.
 
 ## Von Hand ausprobiert
@@ -34,14 +35,17 @@ Sicherung hinter einer anderen.
 - **Das Container-Image** eines früheren Stands, nur lesbar, ohne Capabilities, als
   gewöhnlicher Benutzer: Liste, Download, Zustandsprüfung, Beenden, unlesbare
   Konfiguration, MCP ohne Netz.
+- **Plattenzugriffe:** Im Leerlauf und während Listen abgefragt werden, meldet der
+  Kernel keinen Zugriff auf den Ordner und kein gelesenes oder geschriebenes Byte.
+  Eine Zustandsprüfung im Container ließ Docker jedes Mal 4 KB schreiben, deshalb
+  enthält das Image keine.
 - Prüfen von fünf echten Paketen, gebaut mit spksrc und mit anderen Werkzeugen.
 
 ## Noch nicht getestet
 
 - Das Klicken im Paket-Zentrum; die Tests riefen die Schnittstellen dahinter auf.
-- Echte Synology-Geräte, andere DSM-Versionen und das Programm auf arm64. Für
-  arm64 lässt es sich bauen.
-- Landlock: Die Entwicklungsrechner bieten es nicht. Die CI verlangt es.
+- Echte Synology-Geräte und andere DSM-Versionen; arm64 über die automatischen
+  Tests hinaus.
 - Die Compose-Datei und Reverse-Proxys, auch nginx mit einem Unix-Socket.
 - MCP mit tatsächlichen Assistenten; getestet sind nur Protokollnachrichten.
-- Die Workflows für CI und Releases vor ihrem ersten Lauf.
+- Der Release-Workflow vor seinem ersten Lauf.

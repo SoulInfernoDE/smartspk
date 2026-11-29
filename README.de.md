@@ -83,7 +83,18 @@ zeigt bei jedem Paket, das nicht von Synology stammt, einen Hinweis; Signieren
 ändert daran nichts.
 
 Eine Datei wird nur angeboten, wenn sie keine Fehler hat, und nur, solange sie
-genau die geprüfte Datei ist.
+genau die geprüfte Datei ist. Ordner, die mit Punkt, `#` oder `@` beginnen, etwa
+Papierkörbe, werden übersprungen.
+
+## Schonend für Festplatten
+
+Solange sich nichts ändert, liest und schreibt smartspk nichts auf der Platte,
+Laufwerke können also schlafen. Das System meldet Änderungen im Ordner; Listen
+und Symbole kommen aus dem Arbeitsspeicher. Nach einer Änderung werden nur die
+geänderten Dateien gelesen. Zwei Ausnahmen: Bei jedem Start werden alle Pakete
+einmal gelesen, und bei Netzlaufwerken werden Änderungen durch andere Rechner
+nicht gemeldet. Dafür `rescan_seconds` setzen oder nach Änderungen
+`systemctl reload smartspk` ausführen.
 
 ## Installieren
 

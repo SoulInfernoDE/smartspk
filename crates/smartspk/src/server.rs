@@ -26,6 +26,7 @@ use crate::catalog::{self, Catalog, Stamp};
 use crate::config::{Config, canonical};
 use crate::conn::Peer;
 use crate::limiter::Limiter;
+use crate::watch::Watcher;
 use crate::{feed, i18n, t};
 
 /// Memory for prepared answers. Different devices are few, so this is plenty.
@@ -143,11 +144,26 @@ impl App {
         Ok(())
     }
 
-    /// Looks at the folder regularly and whenever a download found a changed file.
-    pub async fn watch(self: Arc<Self>) {
-        let pause = Duration::from_secs(self.config.rescan_seconds);
+    /// Reads the folder again when there is a reason to: the system reported a
+    /// change, somebody asked for it (SIGHUP), a download found a changed file,
+    /// or, only if that is configured, after some time. Otherwise neither the
+    /// folder nor anything else on the disk is touched.
+    pub async fn watch(self: Arc<Self>, mut watcher: Watcher) {
+        let poll = self.config.rescan_seconds.map(Duration::from_secs);
+        let mut reload = Reload::new();
         loop {
-            let _ = tokio::time::timeout(pause, self.rescan.notified()).await;
+            let folders = self.published().catalog.folders.clone();
+            // Folders that appeared before they were watched may hold files already.
+            let missed = watcher.follow(&folders);
+            if !missed {
+                let time = poll.or(watcher.fallback());
+                tokio::select! {
+                    () = watcher.changed() => {}
+                    () = self.rescan.notified() => {}
+                    () = reload.asked() => {}
+                    () = pause(time) => {}
+                }
+            }
             let app = Arc::clone(&self);
             match tokio::task::spawn_blocking(move || app.refresh()).await {
                 Ok(Ok(())) => {}
@@ -190,6 +206,39 @@ impl App {
                         .all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c))
             });
         format!("http://{}", host.unwrap_or("localhost"))
+    }
+}
+
+/// Waits for some time, or forever.
+async fn pause(time: Option<Duration>) {
+    match time {
+        Some(time) => tokio::time::sleep(time).await,
+        None => std::future::pending().await,
+    }
+}
+
+/// The request to look at the folder again (SIGHUP).
+#[derive(Debug)]
+struct Reload {
+    #[cfg(unix)]
+    signal: Option<tokio::signal::unix::Signal>,
+}
+
+impl Reload {
+    fn new() -> Self {
+        Self {
+            #[cfg(unix)]
+            signal: tokio::signal::unix::signal(tokio::signal::unix::SignalKind::hangup()).ok(),
+        }
+    }
+
+    async fn asked(&mut self) {
+        #[cfg(unix)]
+        if let Some(signal) = &mut self.signal {
+            signal.recv().await;
+            return;
+        }
+        std::future::pending::<()>().await;
     }
 }
 
@@ -649,6 +698,36 @@ mod tests {
             escape("<a href=\"x\">&'"),
             "&lt;a href=&quot;x&quot;&gt;&amp;&#39;"
         );
+    }
+
+    /// A file that appears in a folder after it was read and before it is
+    /// observed causes no event, and must be found nevertheless.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn files_that_fall_into_the_gap_are_found() {
+        use crate::catalog::tests::{info, write};
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let sub = root.join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        let app = App::new(Config {
+            folder: root.clone(),
+            ..Config::default()
+        });
+        let mut watcher = Watcher::new(&root, false);
+        watcher.follow(std::slice::from_ref(&root));
+        app.refresh().unwrap();
+        write(&sub, "a.spk", &info("demo", "1.0-1", ""));
+        let task = tokio::spawn(Arc::clone(&app).watch(watcher));
+        let mut found = false;
+        for _ in 0..100 {
+            found = !app.published().catalog.packages.is_empty();
+            if found {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        task.abort();
+        assert!(found);
     }
 
     #[tokio::test]

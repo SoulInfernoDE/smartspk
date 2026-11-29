@@ -205,6 +205,16 @@ tests = ["crates/smartspk/tests/program.rs::requests_that_are_not_from_a_device"
 en = { failure = "Content of a package runs in a browser", effect = "Foreign code in the browser or the DSM desktop", cause = "Description, link or icon not checked", measure = "Everything escaped, strict CSP without scripts, only http(s) links, checked PNG only" }
 de = { failure = "Inhalt eines Pakets läuft im Browser", effect = "Fremder Code im Browser oder DSM-Desktop", cause = "Beschreibung, Link oder Symbol ungeprüft", measure = "Alles maskiert, strikte CSP ohne Skripte, nur http(s)-Links, nur geprüfte PNG" }
 
+[[area.row]]
+id = "F10"
+since = "0.1.0"
+severity = 7
+before = { occurrence = 6, detection = 5 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/src/catalog.rs::deleted_files_in_a_recycle_bin_are_not_offered"]
+en = { failure = "Deleted packages are offered", effect = "A withdrawn package comes back", cause = "Recycle bins and snapshots lie in the folder", measure = "Folders starting with a dot, # or @ are skipped" }
+de = { failure = "Gelöschte Pakete werden angeboten", effect = "Ein zurückgezogenes Paket kehrt zurück", cause = "Papierkörbe und Schnappschüsse liegen im Ordner", measure = "Ordner, die mit Punkt, # oder @ beginnen, werden übersprungen" }
+
 [[area]]
 en = "Database"
 de = "Datenbank"
@@ -508,6 +518,26 @@ after = { occurrence = 1, detection = 2 }
 tests = ["crates/smartspk/tests/program.rs::the_server_shuts_down_cleanly", "crates/smartspk/tests/program.rs::the_health_check_follows_the_server"]
 en = { failure = "Stopping or supervising fails", effect = "Interrupted downloads, hanging container", cause = "Signals not handled", measure = "Clean shutdown on SIGTERM, health check without extra programs" }
 de = { failure = "Beenden oder Überwachen misslingt", effect = "Abgebrochene Downloads, hängender Container", cause = "Signale unbehandelt", measure = "Sauberes Ende bei SIGTERM, Zustandsprüfung ohne Zusatzprogramme" }
+
+[[area.row]]
+id = "B7"
+since = "0.1.0"
+severity = 5
+before = { occurrence = 9, detection = 7 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/program.rs::an_idle_server_leaves_the_disk_alone", "crates/smartspk/src/watch.rs::only_changes_that_matter_are_reported"]
+en = { failure = "The disk is read or written although nothing changes", effect = "Drives cannot sleep, wear, noise, power", cause = "Regular looks at the folder, access times, container health checks", measure = "Changes are reported by the system, lists and icons come from memory, reading leaves no access time, no health check in the image" }
+de = { failure = "Die Platte wird gelesen oder beschrieben, obwohl sich nichts ändert", effect = "Platten können nicht schlafen, Verschleiß, Lärm, Strom", cause = "Regelmäßiges Nachsehen, Zugriffszeiten, Zustandsprüfung im Container", measure = "Das System meldet Änderungen, Listen und Symbole kommen aus dem RAM, Lesen hinterlässt keine Zugriffszeit, keine Zustandsprüfung im Image" }
+
+[[area.row]]
+id = "B8"
+since = "0.1.0"
+severity = 7
+before = { occurrence = 5, detection = 6 }
+after = { occurrence = 2, detection = 3 }
+tests = ["crates/smartspk/src/server.rs::files_that_fall_into_the_gap_are_found", "crates/smartspk/tests/program.rs::folders_that_appear_later_are_noticed", "crates/smartspk/tests/program.rs::a_folder_can_also_be_read_regularly", "crates/smartspk/src/watch.rs::new_folders_are_followed_and_old_ones_forgotten"]
+en = { failure = "A change in the folder goes unnoticed", effect = "A new package is missing or a removed one still offered", cause = "Race with new folders, network drive, limit of the system", measure = "Watched before reading, new folders read again, warning for network drives, regular reading or SIGHUP as an alternative; downloads check the file in any case" }
+de = { failure = "Eine Änderung im Ordner bleibt unbemerkt", effect = "Neues Paket fehlt, entferntes wird noch angeboten", cause = "Wettlauf mit neuen Ordnern, Netzlaufwerk, Grenze des Systems", measure = "Erst beobachten, dann lesen; neue Ordner nochmals lesen; Warnung bei Netzlaufwerken; regelmäßiges Lesen oder SIGHUP als Ausweg; Downloads prüfen die Datei in jedem Fall" }
 
 [[area]]
 en = "Supply chain and project"

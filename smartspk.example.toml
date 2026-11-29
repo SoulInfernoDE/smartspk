@@ -30,8 +30,11 @@ listen = "127.0.0.1:8080"
 # "always" or "never".
 beta = "channel"
 
-# Seconds between two looks at the folder.
-rescan_seconds = 30
+# The system reports changes in the folder, so there is nothing to do and nothing
+# to read as long as nothing changes. Only network drives do not report changes
+# made by other machines; set the seconds between two looks for those, or tell
+# smartspk with `systemctl reload smartspk`.
+# rescan_seconds = 900
 
 # Language of log messages: "en" or "de". The environment decides if unset.
 # language = "en"

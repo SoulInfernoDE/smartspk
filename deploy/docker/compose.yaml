@@ -17,6 +17,11 @@ services:
     security_opt:
       - no-new-privileges:true
     mem_limit: 128m
+    # Optional. Docker writes a few kilobytes to the disk for every check, so a
+    # drive that should be able to sleep is better off without.
+    # healthcheck:
+    #   test: ["CMD", "/smartspk", "healthcheck"]
+    #   interval: 5m
     # Optional; some NAS kernels do not support these and refuse to start:
     # pids_limit: 64
     # cpus: 1.0

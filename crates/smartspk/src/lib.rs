@@ -15,3 +15,4 @@ pub mod preview;
 pub mod report;
 pub mod sandbox;
 pub mod server;
+pub mod watch;

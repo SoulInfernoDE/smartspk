@@ -218,7 +218,7 @@ fn exists(root: &Path, workflows: &str, test: &str) -> Result<(), String> {
     }
     if attributes
         .iter()
-        .any(|a| *a == "#[test]" || *a == "#[tokio::test]")
+        .any(|a| *a == "#[test]" || a.starts_with("#[tokio::test"))
     {
         Ok(())
     } else {

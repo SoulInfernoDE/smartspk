@@ -10,7 +10,7 @@ Priorität ist *hoch*, wenn S ≥ 9 und (A ≥ 3 oder E ≥ 5), oder wenn RPZ �
 
 **Alle Bewertungen sind Schätzungen.** Sie ordnen die Arbeit und beweisen nichts. Sie werden vor jeder Minor-Version und nach jedem Vorfall überprüft.
 
-Ohne Maßnahmen hoch / mittel / niedrig: 42 / 9 / 0. Mit Maßnahmen: 0 / 5 / 46.
+Ohne Maßnahmen hoch / mittel / niedrig: 45 / 9 / 0. Mit Maßnahmen: 0 / 5 / 49.
 
 ## Upload
 
@@ -45,6 +45,7 @@ Ohne Maßnahmen hoch / mittel / niedrig: 42 / 9 / 0. Mit Maßnahmen: 0 / 5 / 46.
 | F7 | Zwei verschiedene Dateien für dieselbe Version → Zufall entscheidet, welche installiert wird | Datei versehentlich kopiert oder ersetzt | 7 | 4·5 | **140** hoch | Keine von beiden wird angeboten, mit Meldung beider Namen | `the_same_version_twice_is_not_offered_at_all` | 0.1.0 | 1·2 | **14** niedrig |
 | F8 | Langsame oder zahlreiche Clients blockieren den Dienst → Ausfall | Keine Grenzen | 6 | 6·4 | **144** hoch | Grenzen für Verbindungen, Anfragen, Downloads, Kopf- und Schreibzeit, Speicher | `a_peer_that_does_not_read_is_dropped`, `the_number_of_connections_is_limited_and_shutdown_is_clean`, `prepared_answers_stay_in_bounded_memory`, `memory_is_bounded_under_a_flood`, `refills_over_time_and_counts_every_client_alone` | 0.1.0 | 2·2 | **24** niedrig |
 | F9 | Inhalt eines Pakets läuft im Browser → Fremder Code im Browser oder DSM-Desktop | Beschreibung, Link oder Symbol ungeprüft | 8 | 4·5 | **160** hoch | Alles maskiert, strikte CSP ohne Skripte, nur http(s)-Links, nur geprüfte PNG | `requests_that_are_not_from_a_device`, `escapes_html`, `renders_what_package_center_reads`, `reads_dimensions_and_refuses_polyglots` | 0.1.0 | 1·2 | **16** niedrig |
+| F10 | Gelöschte Pakete werden angeboten → Ein zurückgezogenes Paket kehrt zurück | Papierkörbe und Schnappschüsse liegen im Ordner | 7 | 6·5 | **210** hoch | Ordner, die mit Punkt, # oder @ beginnen, werden übersprungen | `deleted_files_in_a_recycle_bin_are_not_offered` | 0.1.0 | 1·2 | **14** niedrig |
 
 ## Datenbank
 
@@ -103,6 +104,8 @@ Ohne Maßnahmen hoch / mittel / niedrig: 42 / 9 / 0. Mit Maßnahmen: 0 / 5 / 46.
 | B4 | Uhr des Servers falsch → Tokens ungültig oder zu lange gültig | Kein NTP | 5 | 4·6 | **120** mittel | Abweichung wird gemeldet, Toleranz begrenzt | – | 0.7.0 | 3·3 | **45** niedrig |
 | B5 | Sandbox ist inaktiv, und niemand merkt es → Fehler haben schwerere Folgen | Kernel ohne Landlock, Test überspringt sich | 7 | 5·7 | **245** hoch | Zustand steht bei jedem Start im Protokoll; zwei unabhängige Schichten; CI verlangt beide | `ci:SMARTSPK_REQUIRE`, `the_call_filter_forbids_writing_programs_and_connections` | 0.1.0 | 2·3 | **42** niedrig |
 | B6 | Beenden oder Überwachen misslingt → Abgebrochene Downloads, hängender Container | Signale unbehandelt | 5 | 4·5 | **100** mittel | Sauberes Ende bei SIGTERM, Zustandsprüfung ohne Zusatzprogramme | `the_server_shuts_down_cleanly`, `the_health_check_follows_the_server` | 0.1.0 | 1·2 | **10** niedrig |
+| B7 | Die Platte wird gelesen oder beschrieben, obwohl sich nichts ändert → Platten können nicht schlafen, Verschleiß, Lärm, Strom | Regelmäßiges Nachsehen, Zugriffszeiten, Zustandsprüfung im Container | 5 | 9·7 | **315** hoch | Das System meldet Änderungen, Listen und Symbole kommen aus dem RAM, Lesen hinterlässt keine Zugriffszeit, keine Zustandsprüfung im Image | `an_idle_server_leaves_the_disk_alone`, `only_changes_that_matter_are_reported` | 0.1.0 | 1·2 | **10** niedrig |
+| B8 | Eine Änderung im Ordner bleibt unbemerkt → Neues Paket fehlt, entferntes wird noch angeboten | Wettlauf mit neuen Ordnern, Netzlaufwerk, Grenze des Systems | 7 | 5·6 | **210** hoch | Erst beobachten, dann lesen; neue Ordner nochmals lesen; Warnung bei Netzlaufwerken; regelmäßiges Lesen oder SIGHUP als Ausweg; Downloads prüfen die Datei in jedem Fall | `files_that_fall_into_the_gap_are_found`, `folders_that_appear_later_are_noticed`, `a_folder_can_also_be_read_regularly`, `new_folders_are_followed_and_old_ones_forgotten` | 0.1.0 | 2·3 | **42** niedrig |
 
 ## Lieferkette und Projekt
 

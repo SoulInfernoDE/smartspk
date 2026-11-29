@@ -40,7 +40,7 @@ unic-langid = "0.9.6"
 
 [target.'cfg(unix)'.dependencies]
 listenfd = "1.0.2"
-rustix = { version = "1.1.6", default-features = false, features = ["std", "net"] }
+rustix = { version = "1.1.6", default-features = false, features = ["std", "net", "fs", "event"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock = "0.4.8"

@@ -10,7 +10,7 @@ Priority is *high* if S ≥ 9 and (O ≥ 3 or D ≥ 5), or if RPN ≥ 125; *medi
 
 **All ratings are estimates.** They order the work and prove nothing. They are reviewed before every minor version and after every incident.
 
-Without measures high / medium / low: 42 / 9 / 0. With measures: 0 / 5 / 46.
+Without measures high / medium / low: 45 / 9 / 0. With measures: 0 / 5 / 49.
 
 ## Upload
 
@@ -45,6 +45,7 @@ Without measures high / medium / low: 42 / 9 / 0. With measures: 0 / 5 / 46.
 | F7 | Two different files for the same version → It depends on chance which one is installed | File copied or replaced by mistake | 7 | 4·5 | **140** high | Neither of them is offered, with a message naming both | `the_same_version_twice_is_not_offered_at_all` | 0.1.0 | 1·2 | **14** low |
 | F8 | Slow or numerous clients block the service → Outage | No limits | 6 | 6·4 | **144** high | Limits for connections, requests, downloads, header and write time, memory | `a_peer_that_does_not_read_is_dropped`, `the_number_of_connections_is_limited_and_shutdown_is_clean`, `prepared_answers_stay_in_bounded_memory`, `memory_is_bounded_under_a_flood`, `refills_over_time_and_counts_every_client_alone` | 0.1.0 | 2·2 | **24** low |
 | F9 | Content of a package runs in a browser → Foreign code in the browser or the DSM desktop | Description, link or icon not checked | 8 | 4·5 | **160** high | Everything escaped, strict CSP without scripts, only http(s) links, checked PNG only | `requests_that_are_not_from_a_device`, `escapes_html`, `renders_what_package_center_reads`, `reads_dimensions_and_refuses_polyglots` | 0.1.0 | 1·2 | **16** low |
+| F10 | Deleted packages are offered → A withdrawn package comes back | Recycle bins and snapshots lie in the folder | 7 | 6·5 | **210** high | Folders starting with a dot, # or @ are skipped | `deleted_files_in_a_recycle_bin_are_not_offered` | 0.1.0 | 1·2 | **14** low |
 
 ## Database
 
@@ -103,6 +104,8 @@ Without measures high / medium / low: 42 / 9 / 0. With measures: 0 / 5 / 46.
 | B4 | The clock of the server is wrong → Tokens invalid or valid too long | No NTP | 5 | 4·6 | **120** medium | Deviation is reported, tolerance limited | – | 0.7.0 | 3·3 | **45** low |
 | B5 | The sandbox is inactive and nobody notices → Errors have more serious consequences | Kernel without Landlock, test skips itself | 7 | 5·7 | **245** high | State is logged at every start; two independent layers; CI requires both | `ci:SMARTSPK_REQUIRE`, `the_call_filter_forbids_writing_programs_and_connections` | 0.1.0 | 2·3 | **42** low |
 | B6 | Stopping or supervising fails → Interrupted downloads, hanging container | Signals not handled | 5 | 4·5 | **100** medium | Clean shutdown on SIGTERM, health check without extra programs | `the_server_shuts_down_cleanly`, `the_health_check_follows_the_server` | 0.1.0 | 1·2 | **10** low |
+| B7 | The disk is read or written although nothing changes → Drives cannot sleep, wear, noise, power | Regular looks at the folder, access times, container health checks | 5 | 9·7 | **315** high | Changes are reported by the system, lists and icons come from memory, reading leaves no access time, no health check in the image | `an_idle_server_leaves_the_disk_alone`, `only_changes_that_matter_are_reported` | 0.1.0 | 1·2 | **10** low |
+| B8 | A change in the folder goes unnoticed → A new package is missing or a removed one still offered | Race with new folders, network drive, limit of the system | 7 | 5·6 | **210** high | Watched before reading, new folders read again, warning for network drives, regular reading or SIGHUP as an alternative; downloads check the file in any case | `files_that_fall_into_the_gap_are_found`, `folders_that_appear_later_are_noticed`, `a_folder_can_also_be_read_regularly`, `new_folders_are_followed_and_old_ones_forgotten` | 0.1.0 | 2·3 | **42** low |
 
 ## Supply chain and project
 

@@ -16,6 +16,7 @@ use smartspk::listen::{self, Listen};
 use smartspk::preview;
 use smartspk::report::{self, Checked, Format};
 use smartspk::server::{self, App};
+use smartspk::watch::Watcher;
 use smartspk::{conn, i18n, sandbox, t};
 use spk_format::{DeviceError, printable};
 
@@ -435,16 +436,20 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
             connections: config.limits.connections,
             users: config.socket_users.clone(),
         };
+        let polling = config.rescan_seconds.is_some();
         let mut listeners = Vec::new();
         for (socket, address) in sockets {
             listeners.push((socket.start().map_err(|error| error.to_string())?, address));
         }
         let app = App::new(config);
+        // Before the folder is read, so that no change falls in between.
+        let mut watcher = Watcher::new(&folder, polling);
+        watcher.follow(std::slice::from_ref(&folder));
         let first = Arc::clone(&app);
         tokio::task::spawn_blocking(move || first.refresh())
             .await
             .map_err(|error| error.to_string())??;
-        tokio::spawn(Arc::clone(&app).watch());
+        tokio::spawn(Arc::clone(&app).watch(watcher));
         for (_, address) in &listeners {
             tracing::info!(
                 "{}",

@@ -14,6 +14,7 @@ COPY --from=build --chown=0:0 /src/target/release/smartspk /smartspk
 USER 65532:65532
 EXPOSE 8080
 ENV SMARTSPK_CONFIG=/etc/smartspk/smartspk.toml
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD ["/smartspk", "healthcheck"]
+# No HEALTHCHECK: Docker writes to the disk for every single check. Whoever wants
+# one can set it, see deploy/docker/compose.yaml.
 ENTRYPOINT ["/smartspk"]
 CMD ["serve", "/packages"]

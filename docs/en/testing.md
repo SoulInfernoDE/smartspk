@@ -7,12 +7,13 @@ is enough for you.
 
 ## Automatic tests
 
-93 tests run on every change: unit tests, a corpus of 67 good and broken
+100 tests run on every change, on amd64 and arm64, with Landlock and the system
+call filter required: unit tests, a corpus of 67 good and broken
 packages, property tests with damaged and random input, tests of the finished
 program over TCP, Unix sockets and socket activation, and the MCP server over
 plain protocol messages in the current and the previous revision. The strict
-reader is compared with a common tar library. Before this release, 48 protective
-measures were removed one by one. The tests noticed 43; four others got tests,
+reader is compared with a common tar library. Before this release, 58 protective
+measures were removed one by one. The tests noticed 51; six others got tests,
 and one is a second safeguard behind another.
 
 ## Tried by hand
@@ -31,14 +32,15 @@ and one is a second safeguard behind another.
 - **The container image** of an earlier state, read-only, without capabilities, as
   an ordinary user: list, download, health check, shutdown, unreadable
   configuration, MCP without network.
+- **Disk access:** in the idle state, and while lists are requested, the kernel
+  reports no access to the folder and no byte read or written. A container health
+  check made Docker write 4 KB each time, so the image contains none.
 - Linting five real packages built with spksrc and with other tools.
 
 ## Not tested yet
 
 - Clicking through Package Center; the tests called the interfaces behind it.
-- Real Synology devices, other DSM versions, and the program on arm64. It
-  compiles for arm64.
-- Landlock: the machines used for development do not offer it. The CI requires it.
+- Real Synology devices and other DSM versions; arm64 beyond the automatic tests.
 - The compose file and reverse proxies, including nginx with a Unix socket.
 - MCP with actual assistants; only protocol messages were tested.
-- The workflows for CI and releases before their first run.
+- The release workflow before its first run.

@@ -31,8 +31,9 @@ pub struct Config {
     /// Proxies whose `X-Forwarded-For` is trusted.
     pub trusted_proxies: Vec<IpNet>,
     pub beta: Beta,
-    /// Seconds between two looks at the folder.
-    pub rescan_seconds: u64,
+    /// Seconds between two looks at the folder, for drives that do not report
+    /// changes. Unset, the folder is left alone until the system reports one.
+    pub rescan_seconds: Option<u64>,
     pub limits: LimitsConfig,
     /// Language of log messages (`en`, `de`).
     pub language: Option<String>,
@@ -51,7 +52,7 @@ impl Default for Config {
             allow_from: Vec::new(),
             trusted_proxies: Vec::new(),
             beta: Beta::Channel,
-            rescan_seconds: 30,
+            rescan_seconds: None,
             limits: LimitsConfig::default(),
             language: None,
         }
@@ -168,7 +169,7 @@ impl Config {
         }
         let limits = &self.limits;
         for (name, zero) in [
-            ("rescan_seconds", self.rescan_seconds == 0),
+            ("rescan_seconds", self.rescan_seconds == Some(0)),
             ("requests_per_minute", limits.requests_per_minute == 0),
             ("downloads_per_minute", limits.downloads_per_minute == 0),
             ("concurrent_downloads", limits.concurrent_downloads == 0),

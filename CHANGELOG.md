@@ -16,6 +16,7 @@ First version.
 - `mcp`: read-only MCP server over standard input and output or a Unix socket,
   with `mcp-connect` for clients that can only start programs.
 - Unix sockets and systemd socket activation.
+- Nothing on the disk is read or written as long as nothing changes.
 - Library `spk-format` with a strict reader, device filter, linter and corpus.
 - Sandbox with Landlock and a system call filter on Linux.
 - FMEA and threat model, checked by the CI.
