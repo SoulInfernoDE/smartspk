@@ -27,6 +27,17 @@ aus:
 `--root` darf mehrfach angegeben werden. Dateien heißen dann mit der Nummer des
 Ordners, zum Beispiel `1:meinpaket.spk`.
 
+Mehrere Clients können sich einen Server über einen Unix-Socket teilen:
+
+```sh
+smartspk mcp --root /srv/spk --socket unix:/run/smartspk/mcp.sock
+```
+
+Clients, die nur Programme starten können, verwenden als Befehl `smartspk
+mcp-connect /run/smartspk/mcp.sock`. Verbinden dürfen sich nur der Benutzer des
+Servers und die mit `--allow-user` genannten. Siehe [Sockets](sockets.md). Auf
+dem Netz lauscht MCP nie.
+
 ## Was er bietet
 
 | Werkzeug | Zweck |

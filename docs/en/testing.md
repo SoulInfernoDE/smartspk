@@ -7,31 +7,38 @@ is enough for you.
 
 ## Automatic tests
 
-80 tests run on every change: unit tests, a corpus of 67 good and
-broken packages, property tests with damaged and random input, tests of the
-finished program over real connections, and the MCP server over plain protocol
-messages in the current and the previous revision. The strict reader is compared
-with a common tar library. Before this release, 29 protective measures were
-removed one by one; the tests noticed 27, and tests for the other two were added.
+93 tests run on every change: unit tests, a corpus of 67 good and broken
+packages, property tests with damaged and random input, tests of the finished
+program over TCP, Unix sockets and socket activation, and the MCP server over
+plain protocol messages in the current and the previous revision. The strict
+reader is compared with a common tar library. Before this release, 48 protective
+measures were removed one by one. The tests noticed 43; four others got tests,
+and one is a second safeguard behind another.
 
 ## Tried by hand
 
-- The static amd64 program: 4.6 MB; about 5 MB of memory with 300 packages
+- **Package Center of Virtual DSM 7.4.1:** list, icons and filtering by platform,
+  excluded platform and DSM version; beta channel; installing, updating and
+  installing a beta version, through the interfaces Package Center uses. What was
+  learned about DSM on the way is in [Protocol](protocol.md).
+- **The systemd units** on Debian 13, from the `.deb`: the service with a port,
+  socket activation without any network, and MCP over its socket, with admitted
+  and refused users. This uncovered a real mistake: with `PrivateUsers=yes` the
+  kernel reports all strangers as one user, and one of them was let in.
+- **The static amd64 program:** 5 MB; about 5 MB of memory with 300 packages
   without icons; a prepared answer takes 0.15 ms, a new one 6 ms; checking a
   package of 1 GB needs 14 MB of memory.
-- The container image, read-only, without capabilities, as an ordinary user:
-  list, download, health check, shutdown, unreadable configuration, MCP without
-  network.
-- The `.deb`: installing, running the command and removing it on Debian 12.
+- **The container image** of an earlier state, read-only, without capabilities, as
+  an ordinary user: list, download, health check, shutdown, unreadable
+  configuration, MCP without network.
 - Linting five real packages built with spksrc and with other tools.
-- The system call filter on amd64.
 
 ## Not tested yet
 
-- smartspk with Package Center. The format of the answer was tried on Virtual
-  DSM 7.4.1 with another server that uses the same fields.
-- Real Synology devices, and the program on arm64. It compiles for arm64.
+- Clicking through Package Center; the tests called the interfaces behind it.
+- Real Synology devices, other DSM versions, and the program on arm64. It
+  compiles for arm64.
 - Landlock: the machines used for development do not offer it. The CI requires it.
-- The compose file, the systemd unit in operation, and reverse proxies.
+- The compose file and reverse proxies, including nginx with a Unix socket.
 - MCP with actual assistants; only protocol messages were tested.
 - The workflows for CI and releases before their first run.

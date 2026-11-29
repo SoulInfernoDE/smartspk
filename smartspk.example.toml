@@ -4,11 +4,19 @@
 # Folder with SPK files, searched four levels deep. Links are never followed.
 folder = "/srv/spk"
 
-# Address and port to listen on.
+# Where to listen: address and port, a Unix socket ("unix:/run/smartspk/http.sock")
+# or "systemd" for sockets passed by a socket unit.
 listen = "127.0.0.1:8080"
 
-# Address under which devices reach the server. Required as soon as `listen` is
-# not a loopback address.
+# Unix sockets: their access rights, the numbers of the users who may connect
+# (empty: everyone whom the rights admit), and whether to believe the
+# X-Forwarded-For of whoever connects.
+# socket_mode = "0660"
+# socket_users = [33]
+# trust_socket_proxy = true
+
+# Address under which devices reach the server. Required unless `listen` is a
+# loopback address.
 # public_url = "https://packages.example.com"
 
 # Listening on anything but loopback takes one of these two decisions:

@@ -15,7 +15,9 @@ chmod 0755 "$work"
 
 doc="$work/usr/share/doc/smartspk"
 install -Dm0755 "$bin" "$work/usr/bin/smartspk"
-install -Dm0644 "$root/deploy/systemd/smartspk.service" "$work/usr/lib/systemd/system/smartspk.service"
+for unit in smartspk.service smartspk.socket smartspk-mcp.service smartspk-mcp.socket; do
+    install -Dm0644 "$root/deploy/systemd/$unit" "$work/usr/lib/systemd/system/$unit"
+done
 install -Dm0644 "$root/smartspk.example.toml" "$doc/smartspk.example.toml"
 install -Dm0644 "$root/README.md" "$doc/README.md"
 install -Dm0644 "$root/README.de.md" "$doc/README.de.md"
@@ -58,7 +60,7 @@ cat > "$work/DEBIAN/prerm" <<'PRERM'
 #!/bin/sh
 set -e
 if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
-    systemctl disable --now smartspk || true
+    systemctl disable --now smartspk.socket smartspk.service smartspk-mcp.socket smartspk-mcp.service || true
 fi
 PRERM
 cat > "$work/DEBIAN/postrm" <<'POSTRM'

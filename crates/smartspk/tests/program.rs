@@ -46,6 +46,29 @@ fn out(output: &Output) -> String {
     String::from_utf8(output.stdout.clone()).unwrap()
 }
 
+/// The kernel confirms for every thread that it has one more filter than we do.
+#[cfg(target_os = "linux")]
+fn assert_confined(child: &Child) {
+    let filters = |path: String| -> u32 {
+        let status = std::fs::read_to_string(path).unwrap();
+        let line = status.lines().find(|l| l.starts_with("Seccomp_filters:"));
+        line.unwrap()
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    let ours = filters("/proc/self/status".into());
+    let mut threads = 0;
+    for task in std::fs::read_dir(format!("/proc/{}/task", child.id())).unwrap() {
+        let path = task.unwrap().path().join("status");
+        assert!(filters(path.display().to_string()) > ours);
+        threads += 1;
+    }
+    assert!(threads > 1);
+}
+
 struct Server {
     child: Child,
     address: SocketAddr,
@@ -197,6 +220,8 @@ fn a_device_gets_its_list_and_its_packages() {
     let (head, body) = server.get(&server.path_of(&packages[0]["thumbnail"][1]));
     assert!(head.contains("image/png"), "{head}");
     assert_eq!(body, testing::png(256, 256));
+    #[cfg(target_os = "linux")]
+    assert_confined(&server.child);
     // POST with a form, as some servers are said to receive it.
     let form = DEVICE.trim_start_matches("/?");
     let (head, body) = request(
@@ -432,25 +457,7 @@ fn the_mcp_server_speaks_only_the_protocol_and_ends_with_its_client() {
     }
     seen.sort_unstable();
     assert_eq!(seen, [1, 2]);
-    // The kernel confirms for every thread that it has one more filter than we do.
-    let filters = |path: String| -> u32 {
-        let status = std::fs::read_to_string(path).unwrap();
-        let line = status.lines().find(|l| l.starts_with("Seccomp_filters:"));
-        line.unwrap()
-            .split_whitespace()
-            .nth(1)
-            .unwrap()
-            .parse()
-            .unwrap()
-    };
-    let ours = filters("/proc/self/status".into());
-    let mut threads = 0;
-    for task in std::fs::read_dir(format!("/proc/{}/task", child.id())).unwrap() {
-        let path = task.unwrap().path().join("status");
-        assert!(filters(path.display().to_string()) > ours);
-        threads += 1;
-    }
-    assert!(threads > 1);
+    assert_confined(&child);
     drop(send);
     drop(input);
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -482,4 +489,289 @@ fn the_mcp_server_needs_existing_folders() {
     assert_eq!(run(&["mcp"]).status.code(), Some(2));
     let missing = run(&["mcp", "--root", "/nonexistent"]);
     assert_eq!(missing.status.code(), Some(2));
+}
+
+#[cfg(unix)]
+mod sockets {
+    use super::*;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use std::os::unix::net::UnixStream;
+
+    const URL: &str = "public_url = \"https://packages.example.com\"\n";
+
+    struct Running(Child);
+
+    impl Drop for Running {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    fn ask(socket: &Path, path: &str, headers: &str) -> std::io::Result<String> {
+        let mut stream = UnixStream::connect(socket)?;
+        stream.set_read_timeout(Some(Duration::from_secs(10)))?;
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nHost: evil.example\r\nConnection: close\r\n{headers}\r\n"
+        );
+        stream.write_all(request.as_bytes())?;
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer)?;
+        Ok(answer)
+    }
+
+    fn wait(what: &str, mut ready: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !ready() {
+            assert!(Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn start(folder: &Path, socket: &Path, config: &str) -> Running {
+        let file = folder.join("config.toml");
+        let text = format!("listen = \"unix:{}\"\n{URL}{config}", socket.display());
+        std::fs::write(&file, text).unwrap();
+        let child = program(&[
+            "serve",
+            folder.to_str().unwrap(),
+            "--config",
+            file.to_str().unwrap(),
+        ])
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+        let running = Running(child);
+        wait("the socket appears", || socket.exists());
+        running
+    }
+
+    #[test]
+    fn the_package_source_works_over_a_unix_socket() {
+        let dir = tempfile::tempdir().unwrap();
+        spk(dir.path(), "a.spk", "demo", "1.0-1", "");
+        let socket = dir.path().join("http.sock");
+        for (config, mode) in [("", 0o660), ("socket_mode = \"0600\"\n", 0o600)] {
+            // The second round finds the socket the first one left behind.
+            let _running = start(dir.path(), &socket, config);
+            wait("it answers", || {
+                ask(&socket, "/healthz", "").is_ok_and(|a| a.contains(" 200 "))
+            });
+            let meta = std::fs::metadata(&socket).unwrap();
+            assert_eq!(meta.permissions().mode() & 0o777, mode);
+            let answer = ask(&socket, DEVICE, "").unwrap();
+            assert!(
+                answer.contains("https://packages.example.com/dl/"),
+                "{answer}"
+            );
+            assert!(!answer.contains("evil.example"), "{answer}");
+            let target = format!("unix:{}", socket.display());
+            let health = run(&["healthcheck", "--listen", &target]);
+            assert_eq!(health.status.code(), Some(0));
+            // A second server must not take the socket over.
+            let second = run(&[
+                "serve",
+                dir.path().to_str().unwrap(),
+                "--listen",
+                &target,
+                "--public-url",
+                "https://packages.example.com",
+            ]);
+            assert_eq!(second.status.code(), Some(2));
+            assert!(ask(&socket, "/healthz", "").is_ok());
+        }
+    }
+
+    #[test]
+    fn a_unix_socket_admits_only_the_named_users() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("http.sock");
+        let me = std::fs::metadata(dir.path()).unwrap().uid();
+        let other = me + 1;
+        let running = start(dir.path(), &socket, &format!("socket_users = [{other}]\n"));
+        for _ in 0..5 {
+            let answer = ask(&socket, "/healthz", "");
+            assert!(answer.is_err() || answer.is_ok_and(|a| a.is_empty()));
+        }
+        drop(running);
+        let _running = start(
+            dir.path(),
+            &socket,
+            &format!("socket_users = [{other}, {me}]\n"),
+        );
+        wait("it answers", || {
+            ask(&socket, "/healthz", "").is_ok_and(|a| a.contains(" 200 "))
+        });
+    }
+
+    #[test]
+    fn addresses_behind_a_unix_socket_count_only_if_that_was_decided() {
+        let dir = tempfile::tempdir().unwrap();
+        spk(dir.path(), "a.spk", "demo", "1.0-1", "");
+        let socket = dir.path().join("http.sock");
+        let config = "trust_socket_proxy = true\nallow_from = [\"192.0.2.0/24\"]\n";
+        let _running = start(dir.path(), &socket, config);
+        let status = |client: &str| {
+            let answer = ask(&socket, DEVICE, &format!("X-Forwarded-For: {client}\r\n"));
+            answer
+                .unwrap_or_default()
+                .split(' ')
+                .nth(1)
+                .unwrap_or_default()
+                .to_owned()
+        };
+        wait("it answers", || status("192.0.2.1") == "200");
+        assert_eq!(status("198.51.100.1"), "404");
+        assert_eq!(status("192.0.2.1, 198.51.100.1"), "404");
+    }
+
+    /// Runs the program the way systemd starts it for a socket unit.
+    #[test]
+    fn sockets_passed_by_systemd_are_used() {
+        let tool = "/usr/bin/systemd-socket-activate";
+        if !Path::new(tool).exists() {
+            let required = std::env::var("SMARTSPK_REQUIRE").unwrap_or_default();
+            assert!(!required.contains("activation"), "{tool} is missing");
+            eprintln!("skipped: {tool} is missing");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        spk(dir.path(), "a.spk", "demo", "1.0-1", "");
+        let socket = dir.path().join("activated.sock");
+        let file = dir.path().join("config.toml");
+        std::fs::write(&file, format!("listen = \"systemd\"\n{URL}")).unwrap();
+        let activate = |address: &str, extra: &[&str]| {
+            let child = Command::new(tool)
+                .args(["--listen", address])
+                .args(extra)
+                .args([PROGRAM, "serve", dir.path().to_str().unwrap()])
+                .args(["--config", file.to_str().unwrap()])
+                .env_clear()
+                .stderr(Stdio::null())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap();
+            Running(child)
+        };
+        let running = activate(socket.to_str().unwrap(), &[]);
+        wait("the socket appears", || socket.exists());
+        wait("it answers", || {
+            ask(&socket, DEVICE, "").is_ok_and(|a| a.contains("demo"))
+        });
+        drop(running);
+        // A socket the network can reach needs the same decision as ever. The
+        // program refuses and ends, so nobody answers.
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let mut running = activate(&format!("0.0.0.0:{port}"), &[]);
+        wait("it listens", || {
+            TcpStream::connect(("127.0.0.1", port)).is_ok()
+        });
+        wait("it ends", || running.0.try_wait().unwrap().is_some());
+        assert!(!running.0.wait().unwrap().success());
+        // Without systemd there is nothing to use.
+        let alone = run(&[
+            "serve",
+            dir.path().to_str().unwrap(),
+            "--config",
+            file.to_str().unwrap(),
+        ]);
+        assert_eq!(alone.status.code(), Some(2));
+    }
+
+    #[cfg(all(feature = "mcp", target_os = "linux"))]
+    #[test]
+    fn mcp_clients_share_a_unix_socket() {
+        use serde_json::json;
+        use std::io::{BufRead, BufReader};
+        let dir = tempfile::tempdir().unwrap();
+        spk(dir.path(), "a.spk", "demo", "1.0-1", "");
+        let socket = dir.path().join("mcp.sock");
+        let target = format!("unix:{}", socket.display());
+        let root = dir.path().to_str().unwrap();
+        let child = program(&["mcp", "--root", root, "--socket", &target])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut running = Running(child);
+        wait("the socket appears", || socket.exists());
+        let meta = std::fs::metadata(&socket).unwrap();
+        assert_eq!(meta.permissions().mode() & 0o777, 0o600);
+        let request = |id: u64| {
+            json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {
+                "_meta": {
+                    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                    "io.modelcontextprotocol/clientInfo": { "name": "test", "version": "1" },
+                    "io.modelcontextprotocol/clientCapabilities": {},
+                },
+                "name": "lint_package", "arguments": { "file": "a.spk" } } })
+        };
+        // Several sessions at once, each with its own numbering.
+        let mut clients: Vec<_> = (0..4)
+            .map(|_| UnixStream::connect(&socket).unwrap())
+            .collect();
+        for client in &mut clients {
+            client
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            writeln!(client, "{}", request(7)).unwrap();
+        }
+        for client in &clients {
+            let mut line = String::new();
+            BufReader::new(client).read_line(&mut line).unwrap();
+            let value: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(value["id"], 7, "{value}");
+            assert_eq!(
+                value["result"]["structuredContent"]["data"]["file"],
+                "a.spk"
+            );
+        }
+        // The bridge for clients that can only start programs.
+        let mut bridge = program(&["mcp-connect", socket.to_str().unwrap()])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = bridge.stdin.take().unwrap();
+        let mut output = BufReader::new(bridge.stdout.take().unwrap());
+        writeln!(input, "{}", request(8)).unwrap();
+        let mut line = String::new();
+        output.read_line(&mut line).unwrap();
+        let value: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(value["id"], 8);
+        drop(input);
+        wait("the bridge ends", || bridge.try_wait().unwrap().is_some());
+        assert!(running.0.try_wait().unwrap().is_none(), "the server ended");
+        assert_confined(&running.0);
+        let bad = run(&["mcp-connect", "/nonexistent/mcp.sock"]);
+        assert_eq!(bad.status.code(), Some(2));
+    }
+
+    #[cfg(feature = "mcp")]
+    #[test]
+    fn mcp_never_listens_on_the_network() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_str().unwrap();
+        for address in ["127.0.0.1:0", "[::1]:0", "0.0.0.0:0"] {
+            let output = run(&["mcp", "--root", root, "--socket", address]);
+            assert_eq!(output.status.code(), Some(2), "{address}");
+        }
+        // The user that stands for all strangers cannot be admitted either.
+        let socket = format!("unix:{}", dir.path().join("s.sock").display());
+        let output = run(&[
+            "mcp",
+            "--root",
+            root,
+            "--socket",
+            &socket,
+            "--allow-user",
+            "65534",
+        ]);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(!dir.path().join("s.sock").exists());
+    }
 }

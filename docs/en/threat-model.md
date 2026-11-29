@@ -34,6 +34,7 @@ whoever may write to the folder.
 | Tampering | Two files for the same version | Neither is offered |
 | Repudiation | Nobody knows what was delivered or asked | Downloads and MCP calls are logged |
 | Information disclosure | Files outside of the folder | No links, no paths from requests, file sandbox |
+| Spoofing | Foreign user on a Unix socket | Access rights from the start, the kernel names the user, nobody stands for strangers |
 | Information disclosure | Assistant reads foreign files | Released folders only, uniform answers |
 | Denial of service | Huge or endless archives, slow clients, floods | Limits for size, entries, time, connections, requests, memory |
 | Elevation of privilege | Package attacks the reader | No `unsafe`, no C parser, nothing unpacked, sandbox |
@@ -43,9 +44,11 @@ whoever may write to the folder.
 ## Where the protection ends
 
 - **Malicious but well-formed packages.** smartspk cannot recognize them.
-- **What DSM does.** DSM is only given an MD5 checksum and trusts the source.
-  Whether it refuses a wrong checksum has not been tested. MD5 does not protect
-  against an attacker in any case.
+- **What DSM does.** DSM compares downloads with the MD5 checksum in the list,
+  which detects damage but does not protect against an attacker.
+- **Other package sources on the same device.** DSM takes the highest version of
+  a package from any source. A foreign source can therefore offer an update for
+  a package that came from yours. Add only sources you trust.
 - **Who may write to the folder** decides what is offered, as long as there are
   no uploads with rights of their own.
 - **Assistants** can be influenced by texts in packages, see [MCP](mcp.md).

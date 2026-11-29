@@ -38,6 +38,10 @@ tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "fmt", "ansi"] }
 unic-langid = "0.9.6"
 
+[target.'cfg(unix)'.dependencies]
+listenfd = "1.0.2"
+rustix = { version = "1.1.6", default-features = false, features = ["std", "net"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock = "0.4.8"
 libc = "0.2.191"

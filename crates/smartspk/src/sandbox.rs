@@ -248,8 +248,7 @@ mod tests {
     /// On machines where a layer is known to exist (the project's CI), a test
     /// that skips itself would hide a broken sandbox.
     fn required(what: &str) -> bool {
-        std::env::var("SMARTSPK_REQUIRE_SANDBOX")
-            .is_ok_and(|list| list.split(',').any(|part| part == what))
+        std::env::var("SMARTSPK_REQUIRE").is_ok_and(|list| list.split(',').any(|part| part == what))
     }
 
     /// Restrictions are per thread, so other tests are not affected.

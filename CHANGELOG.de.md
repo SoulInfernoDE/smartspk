@@ -13,7 +13,9 @@ Erste Version.
 
 - `lint`, `inspect`, `explain` und `preview` für SPK-Pakete.
 - `serve` bietet einen Ordner als Paketquelle an, `doctor` erklärt die Einstellungen.
-- `mcp`: nur lesender MCP-Server über die Standardein- und -ausgabe.
+- `mcp`: nur lesender MCP-Server über die Standardein- und -ausgabe oder einen
+  Unix-Socket, mit `mcp-connect` für Clients, die nur Programme starten können.
+- Unix-Sockets und Socket-Aktivierung von systemd.
 - Bibliothek `spk-format` mit strengem Leser, Gerätefilter, Linter und Testkorpus.
 - Sandbox mit Landlock und Systemaufruf-Filter unter Linux.
 - FMEA und Bedrohungsmodell, von der CI geprüft.

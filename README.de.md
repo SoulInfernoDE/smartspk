@@ -73,7 +73,9 @@ smartspk doctor --config smartspk.toml
 smartspk serve --config smartspk.toml
 ```
 
-Für HTTPS sorgt vorerst ein Reverse-Proxy. Beispiele liegen in
+Hinter einem Proxy auf demselben Rechner macht ein Unix-Socket oder die
+Socket-Aktivierung von systemd einen Port überflüssig, siehe
+[Sockets](docs/de/sockets.md). Für HTTPS sorgt vorerst der Proxy. Beispiele liegen in
 [deploy](deploy), alle Einstellungen in
 [smartspk.example.toml](smartspk.example.toml). In DSM das Paket-Zentrum öffnen,
 dann Einstellungen, Paketquellen, Hinzufügen, und die Adresse eintragen. DSM

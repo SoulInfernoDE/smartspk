@@ -25,8 +25,8 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
-      # These machines offer both layers, so a test that skips itself is an error.
-      SMARTSPK_REQUIRE_SANDBOX: landlock,seccomp
+      # These machines offer all of this, so a test that skips itself is an error.
+      SMARTSPK_REQUIRE: landlock,seccomp,activation
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

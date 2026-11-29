@@ -1,4 +1,4 @@
-//! MCP server over standard input and output.
+//! MCP server over standard input and output or a Unix socket.
 //!
 //! It can read SPK files in released folders and nothing else: no tool changes
 //! anything, there is no network, and the process locks itself into a sandbox
@@ -33,7 +33,8 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::Semaphore;
 
 use crate::catalog::{Catalog, Package, is_spk, read_package};
-use crate::config::{Beta, LimitsConfig, explain};
+use crate::config::{Beta, LimitsConfig, explain, uid};
+use crate::listen::{self, Address, Listen, Listener, SocketMode, Stream};
 use crate::report::{Checked, describe, to_json};
 use crate::{i18n, preview, sandbox, t};
 
@@ -41,6 +42,7 @@ const MAX_MESSAGE: usize = 256 * 1024;
 const MAX_RESULT: usize = 512 * 1024;
 const PAGE: usize = 50;
 const CONCURRENT: usize = 2;
+const SESSIONS: usize = 16;
 const TIMEOUT: Duration = Duration::from_secs(60);
 
 /// Name, required and optional arguments of every tool.
@@ -70,12 +72,7 @@ pub fn run(roots: &[PathBuf]) -> Result<(), String> {
         tracing::info!("{}", t!(message));
     }
     tracing::info!("{}", t!("mcp-started", count = folders.roots.len()));
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .max_blocking_threads(8)
-        .enable_all()
-        .build()
-        .map_err(|error| error.to_string())?;
+    let runtime = runtime()?;
     let result = runtime.block_on(serve(folders, tokio::io::stdin(), tokio::io::stdout()));
     // A pending read of standard input must not delay the end of the process.
     runtime.shutdown_background();
@@ -87,21 +84,140 @@ where
     R: AsyncRead + Send + Unpin + 'static,
     W: AsyncWrite + Send + Unpin + 'static,
 {
-    let transport =
-        AsyncRwTransport::<RoleServer, R, W>::new(input, output).with_max_line_length(MAX_MESSAGE);
-    let server = Server {
-        folders: Arc::new(folders),
-        slots: Arc::new(Semaphore::new(CONCURRENT)),
+    Server::new(folders).talk(input, output).await
+}
+
+/// Like [`run`], for clients that connect to a Unix socket. Every connection is
+/// a session of its own, and only the named users and our own get one. There is
+/// no TCP variant: it would need authentication first.
+pub fn run_socket(roots: &[PathBuf], socket: &Listen, users: &[u32]) -> Result<(), String> {
+    if matches!(socket, Listen::Tcp(_)) {
+        return Err(t!("mcp-no-tcp"));
+    }
+    let own = uid().ok_or_else(|| t!("mcp-no-user"))?;
+    let mut allowed = users.to_vec();
+    allowed.push(own);
+    listen::check_users(&allowed)?;
+    let folders = Folders::new(roots)?;
+    // With other users the socket admits everyone, and the kernel's answer to
+    // "who is it?" decides. Otherwise the file system already refuses them.
+    let mode = if users.is_empty() {
+        SocketMode::PRIVATE
+    } else {
+        SocketMode::OPEN
     };
-    match server.serve(transport).await {
-        Ok(running) => running
-            .waiting()
-            .await
-            .map(|_| ())
-            .map_err(|error| t!("mcp-failed", error = error)),
-        // The client went away before saying anything.
-        Err(rmcp::service::ServerInitializeError::ConnectionClosed(_)) => Ok(()),
-        Err(error) => Err(t!("mcp-failed", error = error)),
+    let mut sockets = Vec::new();
+    for bound in listen::bind(socket, mode)? {
+        match bound.address().map_err(|error| error.to_string())? {
+            Address::Unix(path) => {
+                let path = printable(&path.display().to_string());
+                tracing::info!("{}", t!("mcp-socket", path = path));
+                sockets.push(bound);
+            }
+            Address::Tcp(_) => return Err(t!("mcp-no-tcp")),
+        }
+    }
+    for message in sandbox::enter(&folders.roots).messages() {
+        tracing::info!("{}", t!(message));
+    }
+    tracing::info!("{}", t!("mcp-started", count = folders.roots.len()));
+    let runtime = runtime()?;
+    runtime.block_on(async move {
+        let server = Server::new(folders);
+        let mut tasks = tokio::task::JoinSet::new();
+        for bound in sockets {
+            let listener = bound.start().map_err(|error| error.to_string())?;
+            tasks.spawn(sessions(listener, server.clone(), allowed.clone()));
+        }
+        tokio::select! {
+            _ = tasks.join_next() => {}
+            () = crate::conn::shutdown_signal() => {}
+        }
+        Ok(())
+    })
+}
+
+/// Accepts clients. Sessions share the limits for reading files, so more
+/// clients cannot use more of the machine.
+async fn sessions(listener: Listener, server: Server, allowed: Vec<u32>) {
+    let slots = Arc::new(Semaphore::new(SESSIONS));
+    loop {
+        let Ok(permit) = Arc::clone(&slots).acquire_owned().await else {
+            return;
+        };
+        let Ok((stream, user)) = listener.accept().await else {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            continue;
+        };
+        if !user.is_some_and(|user| allowed.contains(&user)) {
+            let user = user.map_or_else(|| "?".to_owned(), |user| user.to_string());
+            tracing::warn!("{}", t!("socket-user-refused", user = user));
+            continue;
+        }
+        #[cfg(unix)]
+        if let Stream::Unix(stream) = stream {
+            let server = server.clone();
+            tokio::spawn(async move {
+                let (input, output) = stream.into_split();
+                if let Err(error) = server.talk(input, output).await {
+                    tracing::warn!("{error}");
+                }
+                drop(permit);
+            });
+        }
+    }
+}
+
+fn runtime() -> Result<tokio::runtime::Runtime, String> {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(8)
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())
+}
+
+/// Connects standard input and output with a server's socket, for clients that
+/// can only start programs.
+pub fn connect(socket: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        // In a folder everyone can write to, somebody else could be listening.
+        listen::trusted_folder(socket)?;
+        let failed = |error: std::io::Error| t!("mcp-connect-failed", error = error);
+        let stream = std::os::unix::net::UnixStream::connect(socket).map_err(failed)?;
+        stream.set_nonblocking(true).map_err(failed)?;
+        sandbox::enter(&[]);
+        let runtime = runtime()?;
+        let result = runtime.block_on(async move {
+            let (mut from, mut to) = tokio::net::UnixStream::from_std(stream)?.into_split();
+            let sending = async {
+                tokio::io::copy(&mut tokio::io::stdin(), &mut to).await?;
+                tokio::io::AsyncWriteExt::shutdown(&mut to).await?;
+                // The server answers what is still open, then closes.
+                tokio::time::sleep(TIMEOUT).await;
+                std::io::Result::Ok(())
+            };
+            let receiving = async {
+                let received = tokio::io::copy(&mut from, &mut tokio::io::stdout()).await?;
+                // A server that admits nobody of this user says nothing at all.
+                if received == 0 {
+                    return Err(std::io::ErrorKind::ConnectionRefused.into());
+                }
+                std::io::Result::Ok(())
+            };
+            tokio::select! {
+                result = sending => result,
+                result = receiving => result,
+            }
+        });
+        runtime.shutdown_background();
+        result.map_err(failed)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = socket;
+        Err(t!("mcp-connect-failed", error = "unix"))
     }
 }
 
@@ -459,6 +575,33 @@ struct Server {
 }
 
 impl Server {
+    fn new(folders: Folders) -> Self {
+        Self {
+            folders: Arc::new(folders),
+            slots: Arc::new(Semaphore::new(CONCURRENT)),
+        }
+    }
+
+    /// One session, until the client closes the connection.
+    async fn talk<R, W>(self, input: R, output: W) -> Result<(), String>
+    where
+        R: AsyncRead + Send + Unpin + 'static,
+        W: AsyncWrite + Send + Unpin + 'static,
+    {
+        let transport = AsyncRwTransport::<RoleServer, R, W>::new(input, output)
+            .with_max_line_length(MAX_MESSAGE);
+        match self.serve(transport).await {
+            Ok(running) => running
+                .waiting()
+                .await
+                .map(|_| ())
+                .map_err(|error| t!("mcp-failed", error = error)),
+            // The client went away before saying anything.
+            Err(rmcp::service::ServerInitializeError::ConnectionClosed(_)) => Ok(()),
+            Err(error) => Err(t!("mcp-failed", error = error)),
+        }
+    }
+
     /// Runs work that reads files, with bounded parallelism and time. The
     /// permit stays with the work, so abandoned calls still count.
     async fn run<T: Send + 'static>(
@@ -903,6 +1046,36 @@ mod tests {
                 .tool("lint_package", json!({ "file": "a-1.spk" }))
                 .await;
             assert_eq!(data(&answer)["findings"], json!([]));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn other_users_get_no_session() {
+        use tokio::io::AsyncReadExt;
+        let dir = folder();
+        let path = dir.path().join("s.sock");
+        let me = uid().unwrap();
+        for (allowed, served) in [(vec![me + 1], false), (vec![me + 1, me], true)] {
+            let listen = Listen::Unix(path.clone());
+            let bound = listen::bind(&listen, SocketMode::PRIVATE)
+                .unwrap()
+                .remove(0);
+            let server = Server::new(Folders::new(&[dir.path().into()]).unwrap());
+            let task = tokio::spawn(sessions(bound.start().unwrap(), server, allowed));
+            let mut client = tokio::net::UnixStream::connect(&path).await.unwrap();
+            let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2025-11-25", "capabilities": {},
+                "clientInfo": { "name": "test", "version": "1" } } });
+            let _ = client.write_all(format!("{call}\n").as_bytes()).await;
+            let mut first = [0; 1];
+            let read = client.read(&mut first);
+            let answer = tokio::time::timeout(Duration::from_secs(10), read)
+                .await
+                .unwrap();
+            assert_eq!(answer.unwrap_or(0) == 1, served);
+            task.abort();
+            let _ = task.await;
         }
     }
 

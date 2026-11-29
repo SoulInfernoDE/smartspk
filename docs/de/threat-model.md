@@ -35,6 +35,7 @@ den Ordner schreiben darf.
 | Manipulation | Zwei Dateien für dieselbe Version | Keine wird angeboten |
 | Abstreitbarkeit | Niemand weiß, was ausgeliefert oder gefragt wurde | Downloads und MCP-Aufrufe werden protokolliert |
 | Offenlegung | Dateien außerhalb des Ordners | Keine Verknüpfungen, keine Pfade aus Anfragen, Datei-Sandbox |
+| Vortäuschung | Fremder Benutzer an einem Unix-Socket | Rechte von Anfang an, der Kernel nennt den Benutzer, niemand steht für Fremde |
 | Offenlegung | Assistent liest fremde Dateien | Nur freigegebene Ordner, einheitliche Antworten |
 | Überlastung | Riesige oder endlose Archive, langsame Clients, Fluten | Grenzen für Größe, Einträge, Zeit, Verbindungen, Anfragen, Speicher |
 | Rechteausweitung | Paket greift den Leser an | Kein `unsafe`, kein C-Parser, nichts wird entpackt, Sandbox |
@@ -44,9 +45,11 @@ den Ordner schreiben darf.
 ## Wo der Schutz endet
 
 - **Bösartige, aber wohlgeformte Pakete.** smartspk kann sie nicht erkennen.
-- **Was DSM tut.** DSM erhält nur eine MD5-Prüfsumme und vertraut der Quelle. Ob
-  es eine falsche Prüfsumme ablehnt, ist ungetestet. Gegen Angreifer schützt MD5
-  ohnehin nicht.
+- **Was DSM tut.** DSM vergleicht Downloads mit der MD5-Summe in der Liste. Das
+  erkennt Schäden, schützt aber nicht vor Angreifern.
+- **Andere Paketquellen auf demselben Gerät.** DSM nimmt die höchste Version eines
+  Pakets aus irgendeiner Quelle. Eine fremde Quelle kann also eine Aktualisierung
+  für ein Paket aus der eigenen anbieten. Nur vertraute Quellen eintragen.
 - **Wer in den Ordner schreiben darf,** bestimmt, was angeboten wird, solange es
   keine Uploads mit eigenen Rechten gibt.
 - **Assistenten** können durch Texte in Paketen beeinflusst werden, siehe

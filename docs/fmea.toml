@@ -368,6 +368,60 @@ en = { failure = "MCP over the network accepts a foreign token or origin", effec
 de = { failure = "MCP über das Netz nimmt ein fremdes Token oder fremde Herkunft an", effect = "Fremde Clients handeln für den Nutzer", cause = "Empfänger oder Herkunft ungeprüft, DNS-Rebinding", measure = "Empfängergebundene Tokens, Prüfung von Herkunft und Host, nie Tokens weiterreichen, ab Werk aus" }
 
 [[area]]
+en = "Sockets"
+de = "Sockets"
+
+[[area.row]]
+id = "S1"
+since = "0.1.0"
+severity = 9
+before = { occurrence = 4, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/src/listen.rs::a_socket_has_its_rights_from_the_start_and_leaves_nothing_behind", "crates/smartspk/src/listen.rs::access_rights_are_read_strictly", "crates/smartspk/src/mcp.rs::other_users_get_no_session", "crates/smartspk/tests/program.rs::a_unix_socket_admits_only_the_named_users"]
+en = { failure = "A Unix socket admits foreign users", effect = "Other users read private packages or use MCP", cause = "Rights set too late or too wide", measure = "Socket appears only with its rights; the kernel names the user of every connection; private by default" }
+de = { failure = "Unix-Socket lässt fremde Benutzer ein", effect = "Andere Benutzer lesen private Pakete oder nutzen MCP", cause = "Rechte zu spät oder zu weit gesetzt", measure = "Socket erscheint erst mit seinen Rechten; der Kernel nennt den Benutzer jeder Verbindung; privat als Vorgabe" }
+
+[[area.row]]
+id = "S2"
+since = "0.1.0"
+severity = 9
+before = { occurrence = 4, detection = 8 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/src/listen.rs::the_user_that_stands_for_all_strangers_is_never_admitted", "crates/smartspk/src/config.rs::exposing_the_server_takes_a_decision", "crates/smartspk/tests/program.rs::mcp_never_listens_on_the_network"]
+en = { failure = "Strangers count as an admitted user", effect = "Everyone outside of a container or user namespace gets in", cause = "The kernel reports all of them as user 65534", measure = "That user can never be admitted; units without PrivateUsers; found while testing 0.1" }
+de = { failure = "Fremde zählen als zugelassener Benutzer", effect = "Alle außerhalb eines Containers oder Benutzer-Namensraums kommen hinein", cause = "Der Kernel meldet sie alle als Benutzer 65534", measure = "Dieser Benutzer lässt sich nie zulassen; Units ohne PrivateUsers; beim Testen von 0.1 gefunden" }
+
+[[area.row]]
+id = "S3"
+since = "0.1.0"
+severity = 8
+before = { occurrence = 3, detection = 5 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/src/listen.rs::foreign_files_are_never_replaced", "crates/smartspk/tests/program.rs::the_package_source_works_over_a_unix_socket"]
+en = { failure = "A socket replaces a foreign file or a running server", effect = "Data lost, connections taken over", cause = "File at the path removed blindly", measure = "Only an abandoned socket of the same user is replaced; folders everyone can write to are refused" }
+de = { failure = "Socket ersetzt fremde Datei oder laufenden Server", effect = "Datenverlust, übernommene Verbindungen", cause = "Datei am Pfad blind gelöscht", measure = "Nur ein verwaister Socket desselben Benutzers wird ersetzt; für alle beschreibbare Ordner werden abgelehnt" }
+
+[[area.row]]
+id = "S4"
+since = "0.1.0"
+severity = 7
+before = { occurrence = 4, detection = 5 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/src/server.rs::a_socket_is_believed_only_if_that_was_decided", "crates/smartspk/tests/program.rs::addresses_behind_a_unix_socket_count_only_if_that_was_decided"]
+en = { failure = "Faked client address through a Unix socket", effect = "Network restriction and limits bypassed", cause = "Every local connection counts as a proxy", measure = "Believed only with trust_socket_proxy, independent of trusted addresses" }
+de = { failure = "Gefälschte Client-Adresse über einen Unix-Socket", effect = "Netzbeschränkung und Grenzen umgangen", cause = "Jede lokale Verbindung gilt als Proxy", measure = "Geglaubt nur mit trust_socket_proxy, unabhängig von vertrauten Adressen" }
+
+[[area.row]]
+id = "S5"
+since = "0.1.0"
+severity = 8
+before = { occurrence = 3, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/program.rs::sockets_passed_by_systemd_are_used", "crates/smartspk/src/listen.rs::reads_every_kind_of_address"]
+en = { failure = "A socket from systemd bypasses the safety rules", effect = "Server open by accident", cause = "Address is not known from the configuration", measure = "Every passed socket is checked like a configured one; connections instead of sockets are refused" }
+de = { failure = "Socket von systemd umgeht die Sicherheitsregeln", effect = "Server versehentlich offen", cause = "Adresse steht nicht in der Konfiguration", measure = "Jeder übergebene Socket wird wie ein konfigurierter geprüft; Verbindungen statt Sockets werden abgelehnt" }
+
+[[area]]
 en = "Sources and network"
 de = "Quellen und Netz"
 
@@ -441,7 +495,7 @@ since = "0.1.0"
 severity = 7
 before = { occurrence = 5, detection = 7 }
 after = { occurrence = 2, detection = 3 }
-tests = ["ci:SMARTSPK_REQUIRE_SANDBOX", "crates/smartspk/src/sandbox.rs::the_call_filter_forbids_writing_programs_and_connections"]
+tests = ["ci:SMARTSPK_REQUIRE", "crates/smartspk/src/sandbox.rs::the_call_filter_forbids_writing_programs_and_connections"]
 en = { failure = "The sandbox is inactive and nobody notices", effect = "Errors have more serious consequences", cause = "Kernel without Landlock, test skips itself", measure = "State is logged at every start; two independent layers; CI requires both" }
 de = { failure = "Sandbox ist inaktiv, und niemand merkt es", effect = "Fehler haben schwerere Folgen", cause = "Kernel ohne Landlock, Test überspringt sich", measure = "Zustand steht bei jedem Start im Protokoll; zwei unabhängige Schichten; CI verlangt beide" }
 

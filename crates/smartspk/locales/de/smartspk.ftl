@@ -16,13 +16,17 @@ cli-model = Modell des Geräts, zum Beispiel synology_r1000_ds1522+
 cli-beta = Das Gerät hat Beta-Aktualisierungen eingeschaltet
 cli-serve = Einen Ordner als Paketquelle anbieten
 cli-config = Konfigurationsdatei
-cli-listen = Adresse und Port, auf denen gelauscht wird
+cli-listen = Adresse, auf der gelauscht wird: 127.0.0.1:8080, unix:/run/smartspk/http.sock oder systemd
 cli-public-url = Adresse, unter der Geräte den Server erreichen
 cli-public = Alle zulassen, die sich verbinden können
 cli-doctor = Konfiguration und Ordner prüfen
 cli-healthcheck = Prüfen, ob der lokale Server antwortet
 cli-mcp = Prüfung und Anzeige einem MCP-Client über die Standardein- und -ausgabe anbieten
 cli-mcp-root = Ordner, aus dem der MCP-Client SPK-Dateien lesen darf
+cli-mcp-connect-socket = Pfad des Sockets
+cli-mcp-connect = Standardein- und -ausgabe mit dem Socket eines MCP-Servers verbinden
+cli-mcp-user = Nummer eines weiteren Benutzers, der sich mit dem Socket verbinden darf
+cli-mcp-socket = Stattdessen Clients bedienen, die sich mit diesem Socket verbinden: unix:/run/smartspk/mcp.sock oder systemd
 
 # Dateien und Konfiguration
 file-denied = { $path } ist nicht lesbar. Die Datei gehört Benutzer { $owner }, Gruppe { $group }, mit Modus { $mode }; smartspk läuft als Benutzer { $user }. Besitzer oder Modus so ändern, dass dieser Benutzer lesen darf.
@@ -35,6 +39,16 @@ config-no-public-url = Für { $address } muss public_url gesetzt sein, die Adres
 config-bad-url = public_url muss eine http- oder https-Adresse ohne Benutzer, Abfrage und Fragment sein: { $url }
 config-proxy-everyone = trusted_proxies enthält { $net }. Damit könnte jeder seine Adresse fälschen.
 config-zero = { $name } darf nicht 0 sein.
+listen-systemd-kind = systemd hat etwas übergeben, das weder ein TCP- noch ein Unix-Stream-Socket ist.
+listen-systemd-none = systemd hat keinen Socket übergeben. Die Socket-Unit statt des Dienstes starten.
+listen-nobody = Benutzer { $user } kann nicht zugelassen werden: Er steht für alle, die der Kernel nicht benennen kann, zum Beispiel Benutzer außerhalb eines Containers.
+listen-in-use = Auf { $path } lauscht bereits jemand.
+listen-foreign-file = { $path } existiert und ist kein Socket dieses Benutzers. Die Datei bleibt unangetastet.
+listen-open-folder = { $path } ist für jeden Benutzer beschreibbar, jeder könnte also den Namen des Sockets belegen. Einen eigenen Ordner verwenden.
+listen-bad-mode = Die Rechte eines Sockets sind drei Oktalziffern wie 0660, ohne Ausführungsrechte.
+listen-bad-path = Der Pfad eines Unix-Sockets muss absolut sein, ohne . und .., und höchstens 90 Bytes lang.
+listen-invalid = Keine Adresse zum Lauschen: { $value }
+config-socket-networks = allow_from kann an einem Unix-Socket nicht wirken, weil Verbindungen dort keine Adresse haben. trust_socket_proxy = true setzen, wenn sich nur der eigene Reverse-Proxy verbinden kann, oder allow_from entfernen.
 
 # Nicht lesbare Archive
 archive-unreadable = Die Datei ist nicht lesbar.
@@ -70,7 +84,7 @@ explain-unknown = Es gibt keinen Befund namens { $code }.
 device-invalid = Die Gerätedaten sind ungültig: { $name }
 
 # Server
-server-listening = { $folder } wird auf http://{ $address }/ angeboten.
+server-listening = { $folder } wird auf { $address } angeboten.
 server-stopping = Wird beendet.
 server-bind-failed = Auf { $address } kann nicht gelauscht werden: { $error }
 catalog-loaded = Angebotene Pakete: { $count }, abgelehnte Dateien: { $rejected }.
@@ -92,6 +106,7 @@ http-busy = Gerade laufen zu viele Downloads, bitte gleich erneut versuchen.
 http-changed = { $file } hat sich seit der Prüfung verändert und wird nicht ausgeliefert.
 http-changed-client = Das Paket wird gerade aktualisiert, bitte gleich erneut versuchen.
 http-download = Download: { $file }
+socket-user-refused = Benutzer { $user } darf sich nicht mit dem Socket verbinden und wurde abgewiesen.
 
 # Seite für Browser
 page-title = Paketquelle für Synology DSM
@@ -109,6 +124,8 @@ doctor-packages = Pakete, die angeboten werden können: { $count }
 doctor-empty = Der Ordner enthält kein Paket, das angeboten werden kann.
 doctor-rejected = { $file } wird abgelehnt: { $reason }
 doctor-loopback = Nur dieser Rechner kann sich verbinden.
+doctor-socket-everyone = Jeder Benutzer dieses Rechners darf sich mit dem Socket verbinden. 0660 verwenden oder die Benutzer in socket_users nennen.
+doctor-socket = Verbindungen nur über einen Unix-Socket mit den Rechten { $mode }.
 doctor-allow-from = Diese Netze dürfen sich verbinden: { $nets }
 doctor-public = Jeder, der den Server erreicht, darf ihn nutzen.
 doctor-http = public_url verwendet http. Geräte können eine manipulierte Paketliste dann nicht bemerken. Einen Proxy mit https davorsetzen.
@@ -121,6 +138,10 @@ doctor-writable = { $path } kann von jedem Benutzer dieses Rechners verändert w
 # MCP-Server
 mcp-started = MCP-Server gestartet. Lesbare Ordner: { $count }
 mcp-no-root = Mindestens ein Ordner muss mit --root angegeben werden.
+mcp-connect-failed = Die Verbindung zum MCP-Server ist fehlgeschlagen: { $error }
+mcp-socket = MCP-Clients können sich mit { $path } verbinden.
+mcp-no-user = Der Benutzer dieses Prozesses ist nicht feststellbar.
+mcp-no-tcp = MCP gibt es nur über die Standardein- und -ausgabe und über Unix-Sockets.
 mcp-root-failed = Der Ordner ist nicht nutzbar: { $error }
 mcp-call = MCP-Aufruf: { $tool } { $path }
 mcp-failed = Der MCP-Server wurde beendet: { $error }

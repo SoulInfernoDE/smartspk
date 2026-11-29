@@ -8,6 +8,7 @@ pub mod doctor;
 pub mod feed;
 pub mod i18n;
 pub mod limiter;
+pub mod listen;
 #[cfg(feature = "mcp")]
 pub mod mcp;
 pub mod preview;

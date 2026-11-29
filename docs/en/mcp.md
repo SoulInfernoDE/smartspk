@@ -26,6 +26,17 @@ There is no network port. The usual configuration looks like this:
 `--root` may be given several times. Files are then named with the number of
 the folder, for example `1:mypackage.spk`.
 
+Several clients can share one server over a Unix socket:
+
+```sh
+smartspk mcp --root /srv/spk --socket unix:/run/smartspk/mcp.sock
+```
+
+Clients that can only start programs use `smartspk mcp-connect
+/run/smartspk/mcp.sock` as their command. Only the user of the server may
+connect, and those named with `--allow-user`. See [Sockets](sockets.md). MCP
+never listens on the network.
+
 ## What it offers
 
 | Tool | Purpose |

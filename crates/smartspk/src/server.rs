@@ -2,14 +2,14 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr};
 use std::panic::AssertUnwindSafe;
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
-use axum::extract::{ConnectInfo, DefaultBodyLimit, Path, Query, Request, State};
+use axum::extract::{DefaultBodyLimit, Extension, Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -24,6 +24,7 @@ use tokio_util::io::ReaderStream;
 
 use crate::catalog::{self, Catalog, Stamp};
 use crate::config::{Config, canonical};
+use crate::conn::Peer;
 use crate::limiter::Limiter;
 use crate::{feed, i18n, t};
 
@@ -158,8 +159,14 @@ impl App {
         }
     }
 
-    fn client(&self, peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
-        client_ip(&self.config.trusted_proxies, peer, headers)
+    fn client(&self, peer: Peer, headers: &HeaderMap) -> IpAddr {
+        let config = &self.config;
+        client_ip(
+            &config.trusted_proxies,
+            config.trust_socket_proxy,
+            peer,
+            headers,
+        )
     }
 
     fn allowed(&self, ip: IpAddr) -> bool {
@@ -188,9 +195,14 @@ impl App {
 
 /// The client address. `X-Forwarded-For` counts only from trusted proxies, and
 /// of its addresses only the last one no trusted proxy added.
-fn client_ip(trusted: &[IpNet], peer: SocketAddr, headers: &HeaderMap) -> IpAddr {
+fn client_ip(trusted: &[IpNet], socket: bool, peer: Peer, headers: &HeaderMap) -> IpAddr {
     let is_trusted = |ip: &IpAddr| trusted.iter().any(|net| net.contains(ip));
-    let mut client = canonical(peer.ip());
+    // Whoever is behind a Unix socket has no address. It counts as this machine,
+    // but is only believed if that was decided, not because 127.0.0.1 is.
+    let (mut client, mut believed) = match peer {
+        Peer::Tcp(ip) => (canonical(ip), is_trusted(&canonical(ip))),
+        Peer::Unix => (IpAddr::V4(Ipv4Addr::LOCALHOST), socket),
+    };
     let chain: Vec<&str> = headers
         .get_all("x-forwarded-for")
         .iter()
@@ -198,7 +210,7 @@ fn client_ip(trusted: &[IpNet], peer: SocketAddr, headers: &HeaderMap) -> IpAddr
         .flat_map(|v| v.split(','))
         .collect();
     for hop in chain.into_iter().rev() {
-        if !is_trusted(&client) {
+        if !believed {
             break;
         }
         // An unreadable hop ends the chain: what stands before it is unproven.
@@ -206,6 +218,7 @@ fn client_ip(trusted: &[IpNet], peer: SocketAddr, headers: &HeaderMap) -> IpAddr
             break;
         };
         client = canonical(ip);
+        believed = is_trusted(&client);
     }
     client
 }
@@ -236,12 +249,16 @@ fn protect(router: Router, app: Arc<App>) -> Router {
 /// unknown path.
 async fn guard(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Extension(peer): Extension<Peer>,
     request: Request,
     next: Next,
 ) -> Response {
     let ip = app.client(peer, request.headers());
-    let health = request.uri().path() == "/healthz" && canonical(peer.ip()).is_loopback();
+    let local = match peer {
+        Peer::Tcp(ip) => canonical(ip).is_loopback(),
+        Peer::Unix => true,
+    };
+    let health = local && request.uri().path() == "/healthz";
     if !health && !app.requests.allow(ip) {
         return too_many();
     }
@@ -450,7 +467,7 @@ fn page(app: &App, headers: &HeaderMap) -> Response {
 
 async fn download(
     State(app): State<Arc<App>>,
-    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    Extension(peer): Extension<Peer>,
     method: Method,
     headers: HeaderMap,
     Path((sha256, _name)): Path<(String, String)>,
@@ -552,8 +569,8 @@ mod tests {
             "::1/128".parse().unwrap(),
         ];
         let ip = |peer: &str, values: &[&str]| {
-            let peer = SocketAddr::new(peer.parse().unwrap(), 1);
-            client_ip(&trusted, peer, &headers(values)).to_string()
+            let peer = Peer::Tcp(peer.parse().unwrap());
+            client_ip(&trusted, false, peer, &headers(values)).to_string()
         };
         // Nobody else may name an address.
         assert_eq!(ip("192.0.2.1", &["203.0.113.9"]), "192.0.2.1");
@@ -584,6 +601,20 @@ mod tests {
         assert_eq!(ip("198.51.100.1", &[]), "198.51.100.1");
         assert_eq!(ip("::ffff:198.51.100.1", &["203.0.113.9"]), "203.0.113.9");
         assert_eq!(ip("::1", &["::ffff:203.0.113.9"]), "203.0.113.9");
+    }
+
+    #[test]
+    fn a_socket_is_believed_only_if_that_was_decided() {
+        let ip = |trusted: &[&str], socket: bool, value: &str| {
+            let nets: Vec<IpNet> = trusted.iter().map(|n| n.parse().unwrap()).collect();
+            client_ip(&nets, socket, Peer::Unix, &headers(&[value])).to_string()
+        };
+        assert_eq!(ip(&[], false, "203.0.113.9"), "127.0.0.1");
+        // Trusting the loopback address is another decision.
+        assert_eq!(ip(&["127.0.0.0/8"], false, "203.0.113.9"), "127.0.0.1");
+        assert_eq!(ip(&[], true, "203.0.113.9"), "203.0.113.9");
+        assert_eq!(ip(&[], true, "192.0.2.99, 203.0.113.9"), "203.0.113.9");
+        assert_eq!(ip(&[], true, "garbage"), "127.0.0.1");
     }
 
     #[test]
@@ -633,9 +664,12 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(crate::conn::serve(
-            listener,
+            vec![crate::listen::Listener::Tcp(listener)],
             protected,
-            8,
+            crate::conn::Limits {
+                connections: 8,
+                users: Vec::new(),
+            },
             std::future::pending(),
         ));
         for round in 0..20 {

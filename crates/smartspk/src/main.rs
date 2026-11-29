@@ -1,7 +1,6 @@
 //! Command line entry point of smartspk.
 
 use std::io::Write;
-use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -13,6 +12,7 @@ use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 use smartspk::catalog::{Catalog, Reason, read_package};
 use smartspk::config::{Beta, Config, LimitsConfig};
 use smartspk::doctor::{self, Mark};
+use smartspk::listen::{self, Listen};
 use smartspk::preview;
 use smartspk::report::{self, Checked, Format};
 use smartspk::server::{self, App};
@@ -23,6 +23,11 @@ fn path_arg(name: &'static str, help: &str) -> Arg {
     Arg::new(name)
         .value_parser(value_parser!(PathBuf))
         .help(t!(help))
+}
+
+/// Addresses on the command line.
+fn listen_value(text: &str) -> Result<Listen, String> {
+    text.parse()
 }
 
 fn format_arg() -> Arg {
@@ -45,7 +50,7 @@ fn server_args(command: Command) -> Command {
         .arg(
             Arg::new("listen")
                 .long("listen")
-                .value_parser(value_parser!(SocketAddr))
+                .value_parser(listen_value)
                 .help(t!("cli-listen")),
         )
         .arg(
@@ -132,7 +137,7 @@ fn cli() -> Command {
                 .arg(
                     Arg::new("listen")
                         .long("listen")
-                        .value_parser(value_parser!(SocketAddr))
+                        .value_parser(listen_value)
                         .help(t!("cli-listen")),
                 )
                 .arg(
@@ -143,14 +148,35 @@ fn cli() -> Command {
                 ),
         );
     #[cfg(feature = "mcp")]
-    let command = command.subcommand(
-        Command::new("mcp").about(t!("cli-mcp")).arg(
-            path_arg("root", "cli-mcp-root")
-                .long("root")
-                .action(ArgAction::Append)
-                .required(true),
-        ),
-    );
+    let command = command
+        .subcommand(
+            Command::new("mcp")
+                .about(t!("cli-mcp"))
+                .arg(
+                    path_arg("root", "cli-mcp-root")
+                        .long("root")
+                        .action(ArgAction::Append)
+                        .required(true),
+                )
+                .arg(
+                    Arg::new("socket")
+                        .long("socket")
+                        .value_parser(listen_value)
+                        .help(t!("cli-mcp-socket")),
+                )
+                .arg(
+                    Arg::new("allow-user")
+                        .long("allow-user")
+                        .action(ArgAction::Append)
+                        .value_parser(value_parser!(u32))
+                        .help(t!("cli-mcp-user")),
+                ),
+        )
+        .subcommand(
+            Command::new("mcp-connect")
+                .about(t!("cli-mcp-connect"))
+                .arg(path_arg("socket", "cli-mcp-connect-socket").required(true)),
+        );
     command
 }
 
@@ -179,8 +205,23 @@ fn main() -> ExitCode {
                 .flatten()
                 .cloned()
                 .collect();
-            smartspk::mcp::run(&roots).map(|()| ExitCode::SUCCESS)
+            let users: Vec<u32> = args
+                .get_many::<u32>("allow-user")
+                .into_iter()
+                .flatten()
+                .copied()
+                .collect();
+            match args.get_one::<Listen>("socket") {
+                Some(socket) => smartspk::mcp::run_socket(&roots, socket, &users),
+                None => smartspk::mcp::run(&roots),
+            }
+            .map(|()| ExitCode::SUCCESS)
         }
+        #[cfg(feature = "mcp")]
+        Some(("mcp-connect", args)) => args
+            .get_one::<PathBuf>("socket")
+            .map_or(Ok(()), |socket| smartspk::mcp::connect(socket))
+            .map(|()| ExitCode::SUCCESS),
         _ => Ok(ExitCode::from(2)),
     };
     result.unwrap_or_else(|message| {
@@ -219,8 +260,8 @@ fn config(args: &ArgMatches) -> Result<Config, String> {
     if let Some(folder) = args.get_one::<PathBuf>("folder") {
         config.folder.clone_from(folder);
     }
-    if let Some(listen) = args.get_one::<SocketAddr>("listen") {
-        config.listen = *listen;
+    if let Some(listen) = args.get_one::<Listen>("listen") {
+        config.listen.clone_from(listen);
     }
     if let Some(url) = args.get_one::<String>("public-url") {
         config.public_url = Some(url.clone());
@@ -372,12 +413,14 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
         folder: folder.clone(),
         ..config.clone()
     };
-    // The socket is bound before the sandbox, which then forbids new ones. All
+    // Sockets are opened before the sandbox, which then forbids new ones. All
     // threads of the runtime start afterwards and inherit it.
-    let listen = config.listen;
-    let socket = std::net::TcpListener::bind(listen)
-        .and_then(|socket| socket.set_nonblocking(true).map(|()| socket))
-        .map_err(|error| t!("server-bind-failed", address = listen, error = error))?;
+    let mut sockets = Vec::new();
+    for socket in listen::bind(&config.listen, config.socket_mode)? {
+        let address = socket.address().map_err(|error| error.to_string())?;
+        config.check_address(&address)?;
+        sockets.push((socket, address));
+    }
     for message in sandbox::enter(std::slice::from_ref(&folder)).messages() {
         tracing::info!("{}", t!(message));
     }
@@ -388,28 +431,36 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
         .build()
         .map_err(|error| error.to_string())?;
     runtime.block_on(async move {
-        let listener =
-            tokio::net::TcpListener::from_std(socket).map_err(|error| error.to_string())?;
-        let connections = config.limits.connections;
+        let limits = conn::Limits {
+            connections: config.limits.connections,
+            users: config.socket_users.clone(),
+        };
+        let mut listeners = Vec::new();
+        for (socket, address) in sockets {
+            listeners.push((socket.start().map_err(|error| error.to_string())?, address));
+        }
         let app = App::new(config);
         let first = Arc::clone(&app);
         tokio::task::spawn_blocking(move || first.refresh())
             .await
             .map_err(|error| error.to_string())??;
         tokio::spawn(Arc::clone(&app).watch());
-        tracing::info!(
-            "{}",
-            t!(
-                "server-listening",
-                folder = printable(&folder.display().to_string()),
-                address = listen
-            )
-        );
+        for (_, address) in &listeners {
+            tracing::info!(
+                "{}",
+                t!(
+                    "server-listening",
+                    folder = printable(&folder.display().to_string()),
+                    address = address
+                )
+            );
+        }
+        let listeners = listeners.into_iter().map(|(socket, _)| socket).collect();
         conn::serve(
-            listener,
+            listeners,
             server::router(app),
-            connections,
-            shutdown_signal(),
+            limits,
+            conn::shutdown_signal(),
         )
         .await;
         tracing::info!("{}", t!("server-stopping"));
@@ -417,46 +468,50 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
     })
 }
 
-async fn shutdown_signal() {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        if let Ok(mut terminate) = signal(SignalKind::terminate()) {
-            tokio::select! {
-                _ = tokio::signal::ctrl_c() => {}
-                _ = terminate.recv() => {}
-            }
-            return;
-        }
-    }
-    let _ = tokio::signal::ctrl_c().await;
-}
+trait ReadWrite: std::io::Read + Write {}
+impl<T: std::io::Read + Write> ReadWrite for T {}
 
 /// A plain HTTP request without any client library.
 fn healthcheck(args: &ArgMatches) -> Result<ExitCode, String> {
-    use std::io::Read as _;
     let configured = match args.get_one::<PathBuf>("config") {
         Some(path) if path.exists() => Some(Config::load(path)?.listen),
         _ => None,
     };
-    let mut address = args
-        .get_one::<SocketAddr>("listen")
-        .copied()
+    let target = args
+        .get_one::<Listen>("listen")
+        .cloned()
         .or(configured)
-        .unwrap_or(Config::default().listen);
-    if address.ip().is_unspecified() {
-        address.set_ip(std::net::Ipv4Addr::LOCALHOST.into());
-    }
+        .unwrap_or_default();
     let limit = Duration::from_secs(4);
-    let check = || -> std::io::Result<bool> {
-        let mut stream = std::net::TcpStream::connect_timeout(&address, limit)?;
-        stream.set_read_timeout(Some(limit))?;
-        stream.set_write_timeout(Some(limit))?;
+    let ask = |stream: &mut dyn ReadWrite| -> std::io::Result<bool> {
         stream
             .write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?;
         let mut status = [0u8; 12];
         stream.read_exact(&mut status)?;
         Ok(status.ends_with(b" 200"))
+    };
+    let check = || -> std::io::Result<bool> {
+        match &target {
+            Listen::Tcp(address) => {
+                let mut address = *address;
+                if address.ip().is_unspecified() {
+                    address.set_ip(std::net::Ipv4Addr::LOCALHOST.into());
+                }
+                let mut stream = std::net::TcpStream::connect_timeout(&address, limit)?;
+                stream.set_read_timeout(Some(limit))?;
+                stream.set_write_timeout(Some(limit))?;
+                ask(&mut stream)
+            }
+            #[cfg(unix)]
+            Listen::Unix(path) => {
+                let mut stream = std::os::unix::net::UnixStream::connect(path)?;
+                stream.set_read_timeout(Some(limit))?;
+                stream.set_write_timeout(Some(limit))?;
+                ask(&mut stream)
+            }
+            // Only systemd knows where its sockets are.
+            _ => Err(std::io::ErrorKind::Unsupported.into()),
+        }
     };
     match check() {
         Ok(true) => Ok(ExitCode::SUCCESS),

@@ -10,7 +10,7 @@ Priority is *high* if S ≥ 9 and (O ≥ 3 or D ≥ 5), or if RPN ≥ 125; *medi
 
 **All ratings are estimates.** They order the work and prove nothing. They are reviewed before every minor version and after every incident.
 
-Without measures high / medium / low: 38 / 8 / 0. With measures: 0 / 5 / 41.
+Without measures high / medium / low: 42 / 9 / 0. With measures: 0 / 5 / 46.
 
 ## Upload
 
@@ -76,6 +76,16 @@ Without measures high / medium / low: 38 / 8 / 0. With measures: 0 / 5 / 41.
 | M6 | Client and server misunderstand each other → Wrong results or no connection | Protocol revisions differ | 6 | 4·5 | **120** medium | Official SDK; tests with plain messages for the current and the previous revision | `both_protocol_generations_work`, `resources_prompts_and_completion_work` | 0.1.0 | 2·2 | **24** low |
 | M7 | MCP over the network accepts a foreign token or origin → Foreign clients act for the user | Audience or origin not checked, DNS rebinding | 10 | 4·6 | **240** high | Audience-bound tokens, origin and host check, never forwarding tokens, off by default | – | 0.7.0 | 1·3 | **30** low |
 
+## Sockets
+
+| ID | Failure → effect | Cause | S | O·D | RPN | Measure | Tests | Since | O·D | RPN |
+|---|---|---|---|---|---|---|---|---|---|---|
+| S1 | A Unix socket admits foreign users → Other users read private packages or use MCP | Rights set too late or too wide | 9 | 4·6 | **216** high | Socket appears only with its rights; the kernel names the user of every connection; private by default | `a_socket_has_its_rights_from_the_start_and_leaves_nothing_behind`, `access_rights_are_read_strictly`, `other_users_get_no_session`, `a_unix_socket_admits_only_the_named_users` | 0.1.0 | 1·2 | **18** low |
+| S2 | Strangers count as an admitted user → Everyone outside of a container or user namespace gets in | The kernel reports all of them as user 65534 | 9 | 4·8 | **288** high | That user can never be admitted; units without PrivateUsers; found while testing 0.1 | `the_user_that_stands_for_all_strangers_is_never_admitted`, `exposing_the_server_takes_a_decision`, `mcp_never_listens_on_the_network` | 0.1.0 | 1·2 | **18** low |
+| S3 | A socket replaces a foreign file or a running server → Data lost, connections taken over | File at the path removed blindly | 8 | 3·5 | **120** medium | Only an abandoned socket of the same user is replaced; folders everyone can write to are refused | `foreign_files_are_never_replaced`, `the_package_source_works_over_a_unix_socket` | 0.1.0 | 1·2 | **16** low |
+| S4 | Faked client address through a Unix socket → Network restriction and limits bypassed | Every local connection counts as a proxy | 7 | 4·5 | **140** high | Believed only with trust_socket_proxy, independent of trusted addresses | `a_socket_is_believed_only_if_that_was_decided`, `addresses_behind_a_unix_socket_count_only_if_that_was_decided` | 0.1.0 | 1·2 | **14** low |
+| S5 | A socket from systemd bypasses the safety rules → Server open by accident | Address is not known from the configuration | 8 | 3·6 | **144** high | Every passed socket is checked like a configured one; connections instead of sockets are refused | `sockets_passed_by_systemd_are_used`, `reads_every_kind_of_address` | 0.1.0 | 1·2 | **16** low |
+
 ## Sources and network
 
 | ID | Failure → effect | Cause | S | O·D | RPN | Measure | Tests | Since | O·D | RPN |
@@ -91,7 +101,7 @@ Without measures high / medium / low: 38 / 8 / 0. With measures: 0 / 5 / 41.
 | B2 | A panic in a request ends the service → Outage | panic = "abort" | 6 | 4·4 | **96** medium | panic = "unwind", every request isolated | `a_panicking_request_does_not_take_the_server_down` | 0.1.0 | 1·1 | **6** low |
 | B3 | Unsafe default or example → Server open to the internet by accident | Example used unchanged | 8 | 5·6 | **240** high | Loopback by default, exposure takes two explicit settings, doctor | `exposing_the_server_takes_a_decision`, `the_defaults_are_private`, `unsafe_settings_do_not_start`, `names_what_is_wrong` | 0.1.0 | 2·2 | **32** low |
 | B4 | The clock of the server is wrong → Tokens invalid or valid too long | No NTP | 5 | 4·6 | **120** medium | Deviation is reported, tolerance limited | – | 0.7.0 | 3·3 | **45** low |
-| B5 | The sandbox is inactive and nobody notices → Errors have more serious consequences | Kernel without Landlock, test skips itself | 7 | 5·7 | **245** high | State is logged at every start; two independent layers; CI requires both | `ci:SMARTSPK_REQUIRE_SANDBOX`, `the_call_filter_forbids_writing_programs_and_connections` | 0.1.0 | 2·3 | **42** low |
+| B5 | The sandbox is inactive and nobody notices → Errors have more serious consequences | Kernel without Landlock, test skips itself | 7 | 5·7 | **245** high | State is logged at every start; two independent layers; CI requires both | `ci:SMARTSPK_REQUIRE`, `the_call_filter_forbids_writing_programs_and_connections` | 0.1.0 | 2·3 | **42** low |
 | B6 | Stopping or supervising fails → Interrupted downloads, hanging container | Signals not handled | 5 | 4·5 | **100** medium | Clean shutdown on SIGTERM, health check without extra programs | `the_server_shuts_down_cleanly`, `the_health_check_follows_the_server` | 0.1.0 | 1·2 | **10** low |
 
 ## Supply chain and project

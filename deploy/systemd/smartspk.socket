@@ -1,0 +1,14 @@
+# Socket activation: systemd opens the socket, smartspk only receives it and can
+# run without any network. Needs `listen = "systemd"` in smartspk.toml.
+[Unit]
+Description=Socket of the smartspk package source
+
+[Socket]
+ListenStream=/run/smartspk/http.sock
+# Who may connect: root and the group of the reverse proxy.
+SocketMode=0660
+SocketGroup=www-data
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

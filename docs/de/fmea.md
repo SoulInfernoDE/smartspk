@@ -10,7 +10,7 @@ Priorität ist *hoch*, wenn S ≥ 9 und (A ≥ 3 oder E ≥ 5), oder wenn RPZ �
 
 **Alle Bewertungen sind Schätzungen.** Sie ordnen die Arbeit und beweisen nichts. Sie werden vor jeder Minor-Version und nach jedem Vorfall überprüft.
 
-Ohne Maßnahmen hoch / mittel / niedrig: 38 / 8 / 0. Mit Maßnahmen: 0 / 5 / 41.
+Ohne Maßnahmen hoch / mittel / niedrig: 42 / 9 / 0. Mit Maßnahmen: 0 / 5 / 46.
 
 ## Upload
 
@@ -76,6 +76,16 @@ Ohne Maßnahmen hoch / mittel / niedrig: 38 / 8 / 0. Mit Maßnahmen: 0 / 5 / 41.
 | M6 | Client und Server missverstehen sich → Falsche Ergebnisse oder keine Verbindung | Verschiedene Protokollfassungen | 6 | 4·5 | **120** mittel | Offizielles SDK; Tests mit rohen Nachrichten für die aktuelle und die vorige Fassung | `both_protocol_generations_work`, `resources_prompts_and_completion_work` | 0.1.0 | 2·2 | **24** niedrig |
 | M7 | MCP über das Netz nimmt ein fremdes Token oder fremde Herkunft an → Fremde Clients handeln für den Nutzer | Empfänger oder Herkunft ungeprüft, DNS-Rebinding | 10 | 4·6 | **240** hoch | Empfängergebundene Tokens, Prüfung von Herkunft und Host, nie Tokens weiterreichen, ab Werk aus | – | 0.7.0 | 1·3 | **30** niedrig |
 
+## Sockets
+
+| ID | Fehler → Folge | Ursache | S | A·E | RPZ | Maßnahme | Tests | Ab | A·E | RPZ |
+|---|---|---|---|---|---|---|---|---|---|---|
+| S1 | Unix-Socket lässt fremde Benutzer ein → Andere Benutzer lesen private Pakete oder nutzen MCP | Rechte zu spät oder zu weit gesetzt | 9 | 4·6 | **216** hoch | Socket erscheint erst mit seinen Rechten; der Kernel nennt den Benutzer jeder Verbindung; privat als Vorgabe | `a_socket_has_its_rights_from_the_start_and_leaves_nothing_behind`, `access_rights_are_read_strictly`, `other_users_get_no_session`, `a_unix_socket_admits_only_the_named_users` | 0.1.0 | 1·2 | **18** niedrig |
+| S2 | Fremde zählen als zugelassener Benutzer → Alle außerhalb eines Containers oder Benutzer-Namensraums kommen hinein | Der Kernel meldet sie alle als Benutzer 65534 | 9 | 4·8 | **288** hoch | Dieser Benutzer lässt sich nie zulassen; Units ohne PrivateUsers; beim Testen von 0.1 gefunden | `the_user_that_stands_for_all_strangers_is_never_admitted`, `exposing_the_server_takes_a_decision`, `mcp_never_listens_on_the_network` | 0.1.0 | 1·2 | **18** niedrig |
+| S3 | Socket ersetzt fremde Datei oder laufenden Server → Datenverlust, übernommene Verbindungen | Datei am Pfad blind gelöscht | 8 | 3·5 | **120** mittel | Nur ein verwaister Socket desselben Benutzers wird ersetzt; für alle beschreibbare Ordner werden abgelehnt | `foreign_files_are_never_replaced`, `the_package_source_works_over_a_unix_socket` | 0.1.0 | 1·2 | **16** niedrig |
+| S4 | Gefälschte Client-Adresse über einen Unix-Socket → Netzbeschränkung und Grenzen umgangen | Jede lokale Verbindung gilt als Proxy | 7 | 4·5 | **140** hoch | Geglaubt nur mit trust_socket_proxy, unabhängig von vertrauten Adressen | `a_socket_is_believed_only_if_that_was_decided`, `addresses_behind_a_unix_socket_count_only_if_that_was_decided` | 0.1.0 | 1·2 | **14** niedrig |
+| S5 | Socket von systemd umgeht die Sicherheitsregeln → Server versehentlich offen | Adresse steht nicht in der Konfiguration | 8 | 3·6 | **144** hoch | Jeder übergebene Socket wird wie ein konfigurierter geprüft; Verbindungen statt Sockets werden abgelehnt | `sockets_passed_by_systemd_are_used`, `reads_every_kind_of_address` | 0.1.0 | 1·2 | **16** niedrig |
+
 ## Quellen und Netz
 
 | ID | Fehler → Folge | Ursache | S | A·E | RPZ | Maßnahme | Tests | Ab | A·E | RPZ |
@@ -91,7 +101,7 @@ Ohne Maßnahmen hoch / mittel / niedrig: 38 / 8 / 0. Mit Maßnahmen: 0 / 5 / 41.
 | B2 | Panik in einer Anfrage beendet den Dienst → Ausfall | panic = "abort" | 6 | 4·4 | **96** mittel | panic = "unwind", jede Anfrage isoliert | `a_panicking_request_does_not_take_the_server_down` | 0.1.0 | 1·1 | **6** niedrig |
 | B3 | Unsichere Vorgabe oder unsicheres Beispiel → Server versehentlich offen im Internet | Beispiel unverändert übernommen | 8 | 5·6 | **240** hoch | Loopback als Vorgabe, Öffnen braucht zwei ausdrückliche Angaben, doctor | `exposing_the_server_takes_a_decision`, `the_defaults_are_private`, `unsafe_settings_do_not_start`, `names_what_is_wrong` | 0.1.0 | 2·2 | **32** niedrig |
 | B4 | Uhr des Servers falsch → Tokens ungültig oder zu lange gültig | Kein NTP | 5 | 4·6 | **120** mittel | Abweichung wird gemeldet, Toleranz begrenzt | – | 0.7.0 | 3·3 | **45** niedrig |
-| B5 | Sandbox ist inaktiv, und niemand merkt es → Fehler haben schwerere Folgen | Kernel ohne Landlock, Test überspringt sich | 7 | 5·7 | **245** hoch | Zustand steht bei jedem Start im Protokoll; zwei unabhängige Schichten; CI verlangt beide | `ci:SMARTSPK_REQUIRE_SANDBOX`, `the_call_filter_forbids_writing_programs_and_connections` | 0.1.0 | 2·3 | **42** niedrig |
+| B5 | Sandbox ist inaktiv, und niemand merkt es → Fehler haben schwerere Folgen | Kernel ohne Landlock, Test überspringt sich | 7 | 5·7 | **245** hoch | Zustand steht bei jedem Start im Protokoll; zwei unabhängige Schichten; CI verlangt beide | `ci:SMARTSPK_REQUIRE`, `the_call_filter_forbids_writing_programs_and_connections` | 0.1.0 | 2·3 | **42** niedrig |
 | B6 | Beenden oder Überwachen misslingt → Abgebrochene Downloads, hängender Container | Signale unbehandelt | 5 | 4·5 | **100** mittel | Sauberes Ende bei SIGTERM, Zustandsprüfung ohne Zusatzprogramme | `the_server_shuts_down_cleanly`, `the_health_check_follows_the_server` | 0.1.0 | 1·2 | **10** niedrig |
 
 ## Lieferkette und Projekt

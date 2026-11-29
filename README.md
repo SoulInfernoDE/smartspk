@@ -69,7 +69,9 @@ smartspk doctor --config smartspk.toml
 smartspk serve --config smartspk.toml
 ```
 
-HTTPS is up to a reverse proxy for now. Examples are in [deploy](deploy); all
+Behind a proxy on the same machine, a Unix socket or systemd socket activation
+makes a port unnecessary, see [Sockets](docs/en/sockets.md). HTTPS is up to the
+proxy for now. Examples are in [deploy](deploy); all
 settings are in [smartspk.example.toml](smartspk.example.toml). In DSM, open
 Package Center, then Settings, Package Sources, Add, and enter the address. DSM
 shows a notice for every package that is not from Synology; signing cannot

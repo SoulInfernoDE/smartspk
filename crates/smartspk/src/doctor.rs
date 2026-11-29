@@ -6,6 +6,7 @@ use spk_format::printable;
 
 use crate::catalog::Catalog;
 use crate::config::{Config, canonical, uid};
+use crate::listen::Listen;
 use crate::{i18n, t};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,7 +36,17 @@ pub fn examine(config: &Config) -> Vec<(Mark, String)> {
 }
 
 fn exposure(config: &Config, out: &mut Vec<(Mark, String)>) {
-    if canonical(config.listen.ip()).is_loopback() && config.allow_from.is_empty() {
+    let local = match &config.listen {
+        Listen::Tcp(address) => canonical(address.ip()).is_loopback(),
+        Listen::Unix(_) | Listen::Systemd => false,
+    };
+    if matches!(config.listen, Listen::Unix(_)) && config.allow_from.is_empty() {
+        let mode = config.socket_mode;
+        out.push((Mark::Good, t!("doctor-socket", mode = mode)));
+        if config.socket_mode.everyone() && config.socket_users.is_empty() {
+            out.push((Mark::Note, t!("doctor-socket-everyone")));
+        }
+    } else if local && config.allow_from.is_empty() {
         out.push((Mark::Good, t!("doctor-loopback")));
     } else if config.allow_from.is_empty() {
         out.push((Mark::Note, t!("doctor-public")));
@@ -51,7 +62,7 @@ fn exposure(config: &Config, out: &mut Vec<(Mark, String)>) {
     match config.base_url() {
         Some(url) if url.starts_with("https://") => {
             out.push((Mark::Good, t!("doctor-https")));
-            if config.trusted_proxies.is_empty() {
+            if config.trusted_proxies.is_empty() && !config.trust_socket_proxy {
                 out.push((Mark::Note, t!("doctor-no-proxy")));
             }
         }

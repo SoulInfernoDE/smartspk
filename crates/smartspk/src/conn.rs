@@ -1,70 +1,132 @@
 //! Accepts connections and protects them against slow or greedy clients.
 
 use std::future::Future;
-use std::net::SocketAddr;
+use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use axum::Router;
-use axum::extract::ConnectInfo;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Semaphore, watch};
 use tokio::time::{Instant, Sleep, sleep};
+
+use crate::listen::{Listener, Stream};
 
 const HEADER_TIMEOUT: Duration = Duration::from_secs(15);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 const DRAIN: Duration = Duration::from_secs(10);
 
-/// Serves until `stop` completes, then lets running requests finish.
+/// Who is at the other end of a connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Peer {
+    Tcp(IpAddr),
+    /// Somebody on this machine, whom the socket's access rights admitted.
+    Unix,
+}
+
+#[derive(Clone, Debug)]
+pub struct Limits {
+    pub connections: usize,
+    /// Users who may connect to Unix sockets; empty means all.
+    pub users: Vec<u32>,
+}
+
+/// Serves all listeners until `stop` completes, then lets running requests finish.
 pub async fn serve(
-    listener: TcpListener,
+    listeners: Vec<Listener>,
     router: Router,
-    connections: usize,
+    limits: Limits,
     stop: impl Future<Output = ()>,
 ) {
-    let slots = Arc::new(Semaphore::new(connections));
+    let slots = Arc::new(Semaphore::new(limits.connections));
+    let limits = Arc::new(limits);
     let (closing, closed) = watch::channel(false);
+    let accepting: Vec<_> = listeners
+        .into_iter()
+        .map(|listener| {
+            tokio::spawn(accept(
+                listener,
+                router.clone(),
+                Arc::clone(&limits),
+                Arc::clone(&slots),
+                closed.clone(),
+            ))
+        })
+        .collect();
+    stop.await;
+    let _ = closing.send(true);
+    for task in accepting {
+        let _ = task.await;
+    }
+    let all = u32::try_from(limits.connections).unwrap_or(u32::MAX);
+    let _ = tokio::time::timeout(DRAIN, slots.acquire_many(all)).await;
+}
+
+async fn accept(
+    listener: Listener,
+    router: Router,
+    limits: Arc<Limits>,
+    slots: Arc<Semaphore>,
+    closed: watch::Receiver<bool>,
+) {
+    let mut stop = closed.clone();
+    let stop = async move {
+        let _ = stop.wait_for(|stop| *stop).await;
+    };
     tokio::pin!(stop);
     loop {
         let permit = tokio::select! {
-            () = &mut stop => break,
+            () = &mut stop => return,
             permit = Arc::clone(&slots).acquire_owned() => permit,
         };
-        let Ok(permit) = permit else { break };
+        let Ok(permit) = permit else { return };
         let accepted = tokio::select! {
-            () = &mut stop => break,
+            () = &mut stop => return,
             accepted = listener.accept() => accepted,
         };
-        let Ok((stream, peer)) = accepted else {
+        let Ok((stream, user)) = accepted else {
             // Out of file descriptors or similar: wait instead of spinning.
             sleep(Duration::from_millis(100)).await;
             continue;
         };
+        if !limits.users.is_empty()
+            && matches!(stream, Stream::Unix(_))
+            && !user.is_some_and(|user| limits.users.contains(&user))
+        {
+            tracing::warn!(
+                "{}",
+                crate::t!(
+                    "socket-user-refused",
+                    user = user.map_or_else(|| "?".to_owned(), |u| u.to_string())
+                )
+            );
+            continue;
+        }
         let router = router.clone();
         let closed = closed.clone();
         tokio::spawn(async move {
-            connection(stream, peer, router, closed).await;
+            match stream {
+                Stream::Tcp(stream, ip) => {
+                    let _ = stream.set_nodelay(true);
+                    connection(stream, Peer::Tcp(ip), router, closed).await;
+                }
+                #[cfg(unix)]
+                Stream::Unix(stream) => connection(stream, Peer::Unix, router, closed).await,
+            }
             drop(permit);
         });
     }
-    let _ = closing.send(true);
-    let all = u32::try_from(connections).unwrap_or(u32::MAX);
-    let _ = tokio::time::timeout(DRAIN, slots.acquire_many(all)).await;
 }
 
-async fn connection(
-    stream: TcpStream,
-    peer: SocketAddr,
-    router: Router,
-    mut closing: watch::Receiver<bool>,
-) {
-    let _ = stream.set_nodelay(true);
-    let service = TowerToHyperService::new(router.layer(axum::Extension(ConnectInfo(peer))));
+async fn connection<S>(stream: S, peer: Peer, router: Router, mut closing: watch::Receiver<bool>)
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let service = TowerToHyperService::new(router.layer(axum::Extension(peer)));
     let io = TokioIo::new(Patient::new(stream));
     let connection = hyper::server::conn::http1::Builder::new()
         .timer(TokioTimer::new())
@@ -80,6 +142,22 @@ async fn connection(
             let _ = connection.await;
         }
     }
+}
+
+/// Completes when the process is asked to stop.
+pub async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        if let Ok(mut terminate) = signal(SignalKind::terminate()) {
+            tokio::select! {
+                _ = tokio::signal::ctrl_c() => {}
+                _ = terminate.recv() => {}
+            }
+            return;
+        }
+    }
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 /// A stream that gives up when the peer stops reading.
@@ -156,7 +234,9 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for Patient<S> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use std::net::SocketAddr;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
 
     pub(crate) async fn get(address: SocketAddr, path: &str) -> String {
         let mut stream = TcpStream::connect(address).await.unwrap();
@@ -182,9 +262,17 @@ pub(crate) mod tests {
         let address = listener.local_addr().unwrap();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let router = Router::new().route("/", axum::routing::get(|| async { "ok" }));
-        let server = tokio::spawn(serve(listener, router, 1, async {
-            let _ = stopped.await;
-        }));
+        let server = tokio::spawn(serve(
+            vec![Listener::Tcp(listener)],
+            router,
+            Limits {
+                connections: 1,
+                users: Vec::new(),
+            },
+            async {
+                let _ = stopped.await;
+            },
+        ));
         let mut idle = TcpStream::connect(address).await.unwrap();
         idle.write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
             .await

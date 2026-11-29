@@ -1,11 +1,12 @@
 //! Configuration file (TOML) and the safety rules that apply to it.
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use ipnet::IpNet;
 use serde::Deserialize;
 
+use crate::listen::{Address, Listen, SocketMode};
 use crate::t;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -13,7 +14,14 @@ use crate::t;
 pub struct Config {
     /// Folder with SPK files.
     pub folder: PathBuf,
-    pub listen: SocketAddr,
+    pub listen: Listen,
+    /// Access rights of a Unix socket.
+    pub socket_mode: SocketMode,
+    /// Users who may connect to a Unix socket. Empty means everyone whom the
+    /// access rights admit.
+    pub socket_users: Vec<u32>,
+    /// Believe the `X-Forwarded-For` of whoever connects to a Unix socket.
+    pub trust_socket_proxy: bool,
     /// Address under which devices reach the server. Links use it.
     pub public_url: Option<String>,
     /// Required to listen on anything but a loopback address without `allow_from`.
@@ -34,7 +42,10 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             folder: PathBuf::new(),
-            listen: SocketAddr::from((Ipv4Addr::LOCALHOST, 8080)),
+            listen: Listen::default(),
+            socket_mode: SocketMode::default(),
+            socket_users: Vec::new(),
+            trust_socket_proxy: false,
             public_url: None,
             public: false,
             allow_from: Vec::new(),
@@ -137,12 +148,15 @@ impl Config {
         if self.folder.as_os_str().is_empty() {
             return Err(t!("config-no-folder"));
         }
-        let loopback = canonical(self.listen.ip()).is_loopback();
-        if !loopback && !self.public && self.allow_from.is_empty() {
-            return Err(t!("config-not-public", address = self.listen));
-        }
-        if !loopback && self.public_url.is_none() {
-            return Err(t!("config-no-public-url", address = self.listen));
+        match &self.listen {
+            Listen::Tcp(address) => self.check_address(&Address::Tcp(*address))?,
+            Listen::Unix(path) => self.check_address(&Address::Unix(path.clone()))?,
+            // What systemd passes is checked when it is known.
+            Listen::Systemd => {
+                if self.public_url.is_none() {
+                    return Err(t!("config-no-public-url", address = self.listen));
+                }
+            }
         }
         if let Some(url) = &self.public_url
             && !valid_url(url)
@@ -164,6 +178,32 @@ impl Config {
         ] {
             if zero {
                 return Err(t!("config-zero", name = name));
+            }
+        }
+        Ok(())
+    }
+
+    /// The rules for one address, whether configured or passed by systemd.
+    pub fn check_address(&self, address: &Address) -> Result<(), String> {
+        match address {
+            Address::Tcp(tcp) => {
+                let loopback = canonical(tcp.ip()).is_loopback();
+                if !loopback && !self.public && self.allow_from.is_empty() {
+                    return Err(t!("config-not-public", address = address));
+                }
+                if !loopback && self.public_url.is_none() {
+                    return Err(t!("config-no-public-url", address = address));
+                }
+            }
+            Address::Unix(_) => {
+                crate::listen::check_users(&self.socket_users)?;
+                if self.public_url.is_none() {
+                    return Err(t!("config-no-public-url", address = address));
+                }
+                // Everyone behind the socket would count as the same address.
+                if !self.allow_from.is_empty() && !self.trust_socket_proxy {
+                    return Err(t!("config-socket-networks"));
+                }
             }
         }
         Ok(())
@@ -212,7 +252,7 @@ mod tests {
     #[test]
     fn the_defaults_are_private() {
         let config = config("");
-        assert!(config.listen.ip().is_loopback());
+        assert_eq!(config.listen.to_string(), "127.0.0.1:8080");
         assert!(!config.public);
         assert!(config.check().is_ok());
     }
@@ -237,6 +277,24 @@ mod tests {
         assert!(config("rescan_seconds = 0").check().is_err());
         assert!(config("limits.connections = 0").check().is_err());
         assert!(Config::default().check().is_err());
+        let socket = "listen = \"unix:/run/smartspk/http.sock\"\n";
+        assert!(config(socket).check().is_err());
+        assert!(config(&format!("{socket}{url}")).check().is_ok());
+        let nets = format!("{socket}{url}allow_from = [\"192.0.2.0/24\"]\n");
+        assert!(config(&nets).check().is_err());
+        assert!(
+            config(&format!("{nets}trust_socket_proxy = true"))
+                .check()
+                .is_ok()
+        );
+        let nobody = format!("{socket}{url}socket_users = [65534]");
+        assert!(config(&nobody).check().is_err());
+        assert!(config("listen = \"systemd\"").check().is_err());
+        assert!(
+            config(&format!("listen = \"systemd\"\n{url}"))
+                .check()
+                .is_ok()
+        );
     }
 
     #[test]
