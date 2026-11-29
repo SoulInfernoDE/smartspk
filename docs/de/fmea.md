@@ -10,7 +10,7 @@ Priorität ist *hoch*, wenn S ≥ 9 und (A ≥ 3 oder E ≥ 5), oder wenn RPZ �
 
 **Alle Bewertungen sind Schätzungen.** Sie ordnen die Arbeit und beweisen nichts. Sie werden vor jeder Minor-Version und nach jedem Vorfall überprüft.
 
-Ohne Maßnahmen hoch / mittel / niedrig: 53 / 9 / 0. Mit Maßnahmen: 0 / 5 / 57.
+Ohne Maßnahmen hoch / mittel / niedrig: 54 / 9 / 0. Mit Maßnahmen: 0 / 5 / 58.
 
 ## Upload
 
@@ -113,6 +113,7 @@ Ohne Maßnahmen hoch / mittel / niedrig: 53 / 9 / 0. Mit Maßnahmen: 0 / 5 / 57.
 | B8 | Eine Änderung im Ordner bleibt unbemerkt → Neues Paket fehlt, entferntes wird noch angeboten | Wettlauf mit neuen Ordnern, Netzlaufwerk, Grenze des Systems | 7 | 5·6 | **210** hoch | Erst beobachten, dann lesen; neue Ordner nochmals lesen; Warnung bei Netzlaufwerken; regelmäßiges Lesen oder SIGHUP als Ausweg; Downloads prüfen die Datei in jedem Fall | `files_that_fall_into_the_gap_are_found`, `folders_that_appear_later_are_noticed`, `a_folder_can_also_be_read_regularly`, `new_folders_are_followed_and_old_ones_forgotten` | 0.1.0 | 2·3 | **42** niedrig |
 | B9 | Der Prozess, der die Datenbank führt, geht verloren → Änderungen werden nicht mehr bemerkt | Absturz, Speichermangel | 6 | 4·6 | **144** hoch | Bekanntes wird weiter angeboten; Fehler im Protokoll, Zustandsprüfung schlägt fehl | `the_server_goes_on_without_its_keeper`, `the_keeper_ends_with_its_server`, `the_server_waits_for_its_keeper_when_it_stops` | 0.2.0 | 2·2 | **24** niedrig |
 | B10 | Ein Angreifer übernimmt den Serverprozess → Fremde Pakete abgelegt, Dateien gelesen | Fehler im HTTP-Teil | 9 | 3·6 | **162** hoch | Der Server kann nichts schreiben und nichts starten; der Keeper liest nur Pakete im Ordner und hat kein Netz | `the_keeper_writes_only_in_the_data_folder`, `the_keeper_reads_only_packages_in_the_folder`, `sockets_passed_by_systemd_are_used` | 0.2.0 | 1·3 | **27** niedrig |
+| B11 | Die Umgebung schaltet die Sandbox ab → Nur die Unit schützt | Von der Unit verbotene Systemaufrufe, andere Version von systemd | 8 | 5·8 | **320** hoch | Aufrufe einzeln genannt; jedes Paket wird vor dem Veröffentlichen auf mehreren Distributionen ausprobiert, und beide Schichten müssen aktiv sein | `ci:packaging/try-deb.sh` | 0.2.0 | 1·2 | **16** niedrig |
 
 ## Lieferkette und Projekt
 

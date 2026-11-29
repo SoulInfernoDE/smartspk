@@ -44,7 +44,7 @@ Architecture: $arch
 Maintainer: SoulInfernoDE <3682343+SoulInfernoDE@users.noreply.github.com>
 Homepage: https://github.com/SoulInfernoDE/smartspk
 Section: net
-Depends: systemd
+Recommends: systemd
 Priority: optional
 Description: package registry for Synology Package Center
  Checks SPK packages, previews what a device would be offered, serves a folder
@@ -53,10 +53,13 @@ CONTROL
 cat > "$work/DEBIAN/postinst" <<'POSTINST'
 #!/bin/sh
 set -e
-systemd-sysusers smartspk.conf
+# Without systemd there is no service, and checking packages needs no user.
+if command -v systemd-sysusers >/dev/null; then systemd-sysusers smartspk.conf; fi
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
-    if systemctl is-active --quiet smartspk; then systemctl restart smartspk || true; fi
+    for unit in smartspk smartspk-mcp; do
+        if systemctl is-active --quiet "$unit"; then systemctl restart "$unit" || true; fi
+    done
 fi
 POSTINST
 cat > "$work/DEBIAN/prerm" <<'PRERM'

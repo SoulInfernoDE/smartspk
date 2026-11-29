@@ -10,7 +10,7 @@ Priority is *high* if S ≥ 9 and (O ≥ 3 or D ≥ 5), or if RPN ≥ 125; *medi
 
 **All ratings are estimates.** They order the work and prove nothing. They are reviewed before every minor version and after every incident.
 
-Without measures high / medium / low: 53 / 9 / 0. With measures: 0 / 5 / 57.
+Without measures high / medium / low: 54 / 9 / 0. With measures: 0 / 5 / 58.
 
 ## Upload
 
@@ -113,6 +113,7 @@ Without measures high / medium / low: 53 / 9 / 0. With measures: 0 / 5 / 57.
 | B8 | A change in the folder goes unnoticed → A new package is missing or a removed one still offered | Race with new folders, network drive, limit of the system | 7 | 5·6 | **210** high | Watched before reading, new folders read again, warning for network drives, regular reading or SIGHUP as an alternative; downloads check the file in any case | `files_that_fall_into_the_gap_are_found`, `folders_that_appear_later_are_noticed`, `a_folder_can_also_be_read_regularly`, `new_folders_are_followed_and_old_ones_forgotten` | 0.1.0 | 2·3 | **42** low |
 | B9 | The process that keeps the database is lost → No changes noticed any more | Crash, lack of memory | 6 | 4·6 | **144** high | What is known is still offered; error in the log, health check fails | `the_server_goes_on_without_its_keeper`, `the_keeper_ends_with_its_server`, `the_server_waits_for_its_keeper_when_it_stops` | 0.2.0 | 2·2 | **24** low |
 | B10 | An attacker takes over the server process → Foreign packages stored, files read | Mistake in the HTTP part | 9 | 3·6 | **162** high | The server cannot write and not start anything; the keeper reads only packages in the folder and has no network | `the_keeper_writes_only_in_the_data_folder`, `the_keeper_reads_only_packages_in_the_folder`, `sockets_passed_by_systemd_are_used` | 0.2.0 | 1·3 | **27** low |
+| B11 | The surroundings switch the sandbox off → Only the unit protects | System calls forbidden by the unit, other version of systemd | 8 | 5·8 | **320** high | Calls named one by one; every package is tried on several distributions before it is published, and both layers have to be active | `ci:packaging/try-deb.sh` | 0.2.0 | 1·2 | **16** low |
 
 ## Supply chain and project
 

@@ -7,7 +7,7 @@ Patch-Versionen bringen nur Korrekturen.
 
 ## Unveröffentlicht
 
-### 0.2.0
+## 0.2.0
 
 - Ablage: `add`, `list`, `yank`, `unyank`, `audit`, `verify`, `backup`, `restore`.
   Eine Version kann nie ersetzt werden. Freiwillig; ohne `data` wird nichts geschrieben.
@@ -18,7 +18,11 @@ Patch-Versionen bringen nur Korrekturen.
   wird, jeder mit eigener Sandbox.
 - Meldungen zeigen Pfade vollständig.
 - `.deb`: Der Dienst läuft als Benutzer `smartspk` statt als Wegwerf-Benutzer und hat
-  einen Datenordner.
+  einen Datenordner. Beim Aktualisieren wird auch der MCP-Dienst neu gestartet.
+- Behoben: Unter systemd vor 255 (Debian 12, Ubuntu 22.04) verbot die Unit die
+  Aufrufe, mit denen sich smartspk einschließt, sodass nur die Unit selbst schützte.
+  Betrifft 0.1.0 und 0.1.1 als Dienst aus dem `.deb`.
+- Das `.deb` wird vor dem Veröffentlichen auf vier Distributionen ausprobiert.
 
 ## 0.1.1
 

@@ -7,7 +7,7 @@ patch versions only bring corrections.
 
 ## Unreleased
 
-### 0.2.0
+## 0.2.0
 
 - Storage: `add`, `list`, `yank`, `unyank`, `audit`, `verify`, `backup`, `restore`.
   A version can never be replaced. Optional; without `data` nothing is written.
@@ -17,7 +17,11 @@ patch versions only bring corrections.
   is examined, each with its own sandbox.
 - Messages show paths in full.
 - `.deb`: the service runs as the user `smartspk` instead of a throw-away user and
-  has a data folder.
+  has a data folder. Updating also restarts the MCP service.
+- Fixed: under systemd before 255 (Debian 12, Ubuntu 22.04) the unit forbade the
+  calls with which smartspk locks itself in, so only the unit itself protected.
+  Affects 0.1.0 and 0.1.1 when run as a service from the `.deb`.
+- The `.deb` is tried on four distributions before it is published.
 
 ## 0.1.1
 

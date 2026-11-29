@@ -609,6 +609,16 @@ tests = ["crates/smartspk/src/sandbox.rs::the_keeper_writes_only_in_the_data_fol
 en = { failure = "An attacker takes over the server process", effect = "Foreign packages stored, files read", cause = "Mistake in the HTTP part", measure = "The server cannot write and not start anything; the keeper reads only packages in the folder and has no network" }
 de = { failure = "Ein Angreifer übernimmt den Serverprozess", effect = "Fremde Pakete abgelegt, Dateien gelesen", cause = "Fehler im HTTP-Teil", measure = "Der Server kann nichts schreiben und nichts starten; der Keeper liest nur Pakete im Ordner und hat kein Netz" }
 
+[[area.row]]
+id = "B11"
+since = "0.2.0"
+severity = 8
+before = { occurrence = 5, detection = 8 }
+after = { occurrence = 1, detection = 2 }
+tests = ["ci:packaging/try-deb.sh"]
+en = { failure = "The surroundings switch the sandbox off", effect = "Only the unit protects", cause = "System calls forbidden by the unit, other version of systemd", measure = "Calls named one by one; every package is tried on several distributions before it is published, and both layers have to be active" }
+de = { failure = "Die Umgebung schaltet die Sandbox ab", effect = "Nur die Unit schützt", cause = "Von der Unit verbotene Systemaufrufe, andere Version von systemd", measure = "Aufrufe einzeln genannt; jedes Paket wird vor dem Veröffentlichen auf mehreren Distributionen ausprobiert, und beide Schichten müssen aktiv sein" }
+
 [[area]]
 en = "Supply chain and project"
 de = "Lieferkette und Projekt"

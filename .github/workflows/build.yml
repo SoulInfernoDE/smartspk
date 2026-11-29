@@ -16,7 +16,7 @@ jobs:
           - { runner: ubuntu-24.04, arch: amd64, target: x86_64-unknown-linux-musl }
           - { runner: ubuntu-24.04-arm, arch: arm64, target: aarch64-unknown-linux-musl }
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     permissions:
       contents: read
       id-token: write
@@ -49,6 +49,15 @@ jobs:
           cargo cyclonedx --manifest-path crates/smartspk/Cargo.toml --target "$TARGET" --format json
           cp crates/smartspk/*.cdx.json "dist/smartspk_${version}_linux_$ARCH.cdx.json"
           "dist/smartspk_${version}_linux_$ARCH" --version
+      # Tried before it gets an attestation.
+      - name: Try the .deb
+        env:
+          SMARTSPK_REQUIRE: landlock
+        run: |
+          cargo xtask corpus corpus
+          for image in debian:12 debian:13 ubuntu:22.04 ubuntu:24.04; do
+            packaging/try-deb.sh "$image" dist/*.deb corpus/ok.spk
+          done
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: dist/*

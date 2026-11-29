@@ -38,13 +38,18 @@ lies.
   with a data folder takes 0.4 s.
 - **Landlock:** all tests of program, storage and sandbox also ran in a virtual
   machine whose kernel enforces it.
-- **The `.deb` of 0.2** under systemd on Debian 13: user and data folder are created,
-  adding, refusing strangers, stopping and socket activation work. This uncovered
-  that stopping did not wait for the second process; a test found that this process
-  inherited the sockets passed by systemd. Both are corrected.
+- **The `.deb`** under systemd on Debian 12 and 13, Ubuntu 22.04 and 24.04, newly
+  installed and as an update of a running 0.1.1, on every change and before every
+  release: user and data folder, adding, refusing strangers, MCP, restarting,
+  stopping, removing, and whether both layers of the sandbox are active. This
+  uncovered three mistakes, all corrected: under systemd before 255 the unit switched
+  the sandbox off, MCP kept running the old version after an update, and stopping did
+  not wait for the second process. A test found that this process inherited the
+  sockets passed by systemd. `sudo -u` could not be tried in the containers.
 - **The container image** is also tried on every change and before every release:
   read-only, without capabilities, as an ordinary user, with and without a
-  configuration. 0.1.0 was published without that and did not start without one.
+  configuration and a data folder. A package of 1 GB is checked and stored within a
+  limit of 128 MB. 0.1.0 was published without that and did not start without one.
 - **The files of release 0.1.0:** checksums and attestations are valid, and a
   changed file is noticed.
 - **Disk access:** in the idle state, and while lists are requested, the kernel
@@ -55,7 +60,6 @@ lies.
 ## Not tested yet
 
 - Clicking through Package Center; the tests called the interfaces behind it.
-- The `.deb` update from 0.1.1, and the units on machines with Landlock.
 - Power failures and faulty disks; only killed processes and damaged files.
 - Real Synology devices and other DSM versions; arm64 beyond the automatic tests.
 - The compose file and reverse proxies, including nginx with a Unix socket.

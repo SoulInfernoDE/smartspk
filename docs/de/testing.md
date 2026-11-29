@@ -40,14 +40,19 @@ prüft, hängt, scheitert und lügt.
   ein Neustart mit Datenordner dauert 0,4 s.
 - **Landlock:** Alle Tests von Programm, Ablage und Sandbox liefen auch in einer
   virtuellen Maschine, deren Kernel es durchsetzt.
-- **Das `.deb` von 0.2** unter systemd auf Debian 13: Benutzer und Datenordner werden
-  angelegt, Hinzufügen, Abweisen Fremder, Beenden und Socket-Aktivierung
-  funktionieren. Dabei fiel auf, dass das Beenden nicht auf den zweiten Prozess
-  wartete; ein Test fand, dass dieser die von systemd übergebenen Sockets erbte.
-  Beides ist behoben.
+- **Das `.deb`** unter systemd auf Debian 12 und 13, Ubuntu 22.04 und 24.04, neu
+  installiert und als Aktualisierung eines laufenden 0.1.1, bei jeder Änderung und vor
+  jedem Release: Benutzer und Datenordner, Hinzufügen, Abweisen Fremder, MCP,
+  Neustarten, Beenden, Entfernen und ob beide Schichten der Sandbox aktiv sind. Dabei
+  fielen drei Fehler auf, alle behoben: Unter systemd vor 255 schaltete die Unit die
+  Sandbox ab, MCP lief nach einer Aktualisierung in der alten Version weiter, und das
+  Beenden wartete nicht auf den zweiten Prozess. Ein Test fand, dass dieser die von
+  systemd übergebenen Sockets erbte. `sudo -u` ließ sich in den Containern nicht
+  ausprobieren.
 - **Das Container-Image** wird auch bei jeder Änderung und vor jedem Release
   ausprobiert: nur lesbar, ohne Capabilities, als gewöhnlicher Benutzer, mit und
-  ohne Konfiguration. 0.1.0 erschien ohne das und startete nicht ohne eine.
+  ohne Konfiguration und Datenordner. Ein 1 GB großes Paket wird innerhalb von 128 MB
+  Speicher geprüft und abgelegt. 0.1.0 erschien ohne das und startete nicht ohne eine.
 - **Die Dateien von Release 0.1.0:** Prüfsummen und Attestierungen sind gültig, und
   eine veränderte Datei fällt auf.
 - **Plattenzugriffe:** Im Leerlauf und während Listen abgefragt werden, meldet der
@@ -59,7 +64,6 @@ prüft, hängt, scheitert und lügt.
 ## Noch nicht getestet
 
 - Das Klicken im Paket-Zentrum; die Tests riefen die Schnittstellen dahinter auf.
-- Die Aktualisierung des `.deb` von 0.1.1 und die Units auf Rechnern mit Landlock.
 - Stromausfälle und defekte Platten; nur beendete Prozesse und beschädigte Dateien.
 - Echte Synology-Geräte und andere DSM-Versionen; arm64 über die automatischen
   Tests hinaus.

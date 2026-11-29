@@ -90,3 +90,14 @@ jobs:
           cargo xtask corpus corpus
           docker build --build-arg TARGETARCH=amd64 --file deploy/docker/Dockerfile.release --tag smartspk:try .
           packaging/try-image.sh smartspk:try corpus/ok.spk
+      - name: Try the .deb
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SMARTSPK_REQUIRE: landlock
+        run: |
+          packaging/build-deb.sh target/x86_64-unknown-linux-musl/release/smartspk amd64 dist
+          for image in debian:12 debian:13 ubuntu:22.04 ubuntu:24.04; do
+            packaging/try-deb.sh "$image" dist/*_amd64.deb corpus/ok.spk
+          done
+          gh release download v0.1.1 --repo "$GITHUB_REPOSITORY" --pattern '*_amd64.deb' --dir old
+          packaging/try-deb.sh debian:13 dist/*_amd64.deb corpus/ok.spk old/smartspk_0.1.1_amd64.deb
