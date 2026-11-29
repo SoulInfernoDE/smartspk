@@ -287,7 +287,8 @@ fn a_token_is_only_good_for_what_it_says() {
         422
     );
     assert_eq!(place.lines(&["waiting"]).len(), 2);
-    assert!(offered(&server).contains(&"other 1.0-1".to_owned()));
+    let old = "other 1.0-1".to_owned();
+    wait_for("listed", || offered(&server).contains(&old));
     assert!(!offered(&server).contains(&"other 2.0-1".to_owned()));
 }
 
