@@ -7,6 +7,16 @@ patch versions only bring corrections.
 
 ## Unreleased
 
+## 0.3.0
+
+- Uploads over HTTP, off by default: `POST /api/packages`, also from spksrc with
+  `make publish`, and as an action for GitHub.
+- Tokens per package, with rights, expiry and networks: `token create`, `list`,
+  `revoke`. A token cannot upload and release.
+- Quarantine: `waiting`, `approve`, `reject`, and the same over HTTP.
+- Limits for uploads, disk space and wrong tokens.
+- The database is brought up to date at the first start; a copy is made before.
+
 ## 0.2.0
 
 - Storage: `add`, `list`, `yank`, `unyank`, `audit`, `verify`, `backup`, `restore`.

@@ -21,6 +21,8 @@ and must not be inside the folder with packages. smartspk refuses anything else.
 | `smartspk add FILE…` | Checks packages and takes over a copy |
 | `smartspk list` | Shows what is stored |
 | `smartspk yank PACKAGE VERSION` | Withdraws a version; `unyank` takes that back |
+| `smartspk waiting` | Shows uploads; `approve` and `reject` decide, see [Uploads](uploads.md) |
+| `smartspk token` | Manages tokens for uploads |
 | `smartspk audit` | Shows who did what and when |
 | `smartspk verify` | Examines the database and reads every stored package |
 | `smartspk backup FOLDER` | Writes a backup and reads it back |
@@ -84,6 +86,8 @@ smartspk verify --data ./trial
 smartspk list --data ./trial
 ```
 
+Tokens and what nobody released yet are not part of a backup.
+
 Every package is checked again while it is restored. A single backup file instead
 of the folder restores an older state.
 
@@ -91,8 +95,8 @@ of the folder restores an older state.
 
 | Process | May | May not |
 |---|---|---|
-| Server | talk to the network, read packages | write, start programs, read the database |
-| Keeper | write in the data folder, read packages in the folder | use the network, anything else |
+| Server | talk to the network, read released packages | write, start programs, read the database or the quarantine |
+| Keeper | write in the data folder, read packages in the folder, check tokens | use the network, anything else |
 | Check, one per package | read the one opened file | open anything, write, use the network |
 
 The server asks the keeper, and neither believes the other blindly. If the keeper

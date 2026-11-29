@@ -69,14 +69,33 @@ stop
 mkdir -m 700 "$work/data"
 docker run --rm --user 0:0 -v "$work:/work" --entrypoint /bin/chown alpine:3 65532:65532 /work/data
 data() {
-    start -p 127.0.0.1:18085:8080 -v "$work/data:/data" -e SMARTSPK_DATA=/data "$image" \
-        serve --listen 0.0.0.0:8080 --public --public-url http://127.0.0.1:18085
+    start -p 127.0.0.1:18085:8080 -v "$work/data:/data" -e SMARTSPK_DATA=/data \
+        -v "$work/uploads.toml:/etc/smartspk/smartspk.toml:ro" "$image" serve
 }
+cat > "$work/uploads.toml" <<'TOML'
+listen = "0.0.0.0:8080"
+public = true
+public_url = "http://127.0.0.1:18085"
+[uploads]
+enabled = true
+allow_http = true
+TOML
+chmod 644 "$work/uploads.toml"
 feed() {
     curl -s -m 5 "http://127.0.0.1:18085/?arch=kvmx64&build=90080&major=7&minor=4"
 }
 data
-docker exec "$name" /smartspk add /packages/try.spk
+package=$(docker exec "$name" /smartspk inspect --format json /packages/try.spk | sed -E 's/.*"package":"([^"]*)".*/\1/')
+token=$(docker exec "$name" /smartspk token create ci --right upload --package "$package" 2>/dev/null)
+upload() {
+    SMARTSPK_URL=http://127.0.0.1:18085 SMARTSPK_TOKEN=$1 \
+        SMARTSPK_FILES="$work/packages/*.spk" "$root/actions/upload/upload.sh"
+}
+if upload smartspk_wrong; then fail "accepts a wrong token"; fi
+upload "$token" || fail "refuses an upload"
+if feed | grep -q '"link"'; then fail "offers what nobody released"; fi
+version=$(docker exec "$name" /smartspk waiting --format json | sed -E 's/.*"version":"([^"]*)".*/\1/')
+docker exec "$name" /smartspk approve "$package" "$version"
 for _ in 1 2 3 4 5 6 7 8 9 10; do
     if feed | grep -q '"link"'; then break; fi
     sleep 1

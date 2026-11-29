@@ -9,8 +9,8 @@ interfaces may change between minor versions, with a note in the changelog.
 | Version | Topic |
 |---|---|
 | 0.1 | Linter, preview, package source from a folder, MCP, FMEA |
-| **0.2** | SQLite, index across restarts, immutable storage, separate checking process, audit, backup |
-| 0.3 | Uploads, tokens, approval, `make publish` from spksrc |
+| 0.2 | SQLite, index across restarts, immutable storage, separate checking process, audit, backup |
+| **0.3** | Uploads, tokens, approval, `make publish` from spksrc |
 | 0.4 | Channels, withdrawal, private feeds |
 | 0.5 | Taking over releases from GitHub, Forgejo and Gitea |
 | 0.6 | Web catalog, statistics without personal data, metrics |

@@ -13,8 +13,8 @@ their own server, publicly or privately. If your packages already live in
 Forgejo, Gitea or GitHub and you only want to show them in Package Center, you
 do not need smartspk; a read-only feed is enough.
 
-> **Status: 0.2.** Checking packages, serving a folder and keeping packages in a
-> storage of their own work. Uploads and tokens follow in small steps, see the
+> **Status: 0.3.** Checking packages, serving a folder, keeping packages in a storage
+> of their own and receiving uploads work. The rest follows in small steps, see the
 > [roadmap](docs/en/roadmap.md). Until 1.0 anything may change between minor
 > versions. [What has been tested and what has not](docs/en/testing.md).
 
@@ -30,6 +30,9 @@ do not need smartspk; a read-only feed is enough.
 - **Storage:** keeps packages for good, with versions that can never be replaced,
   withdrawal, audit log, backup and restore. SQLite is built in. Optional: without
   a data folder smartspk writes nothing. See [Storage](docs/en/storage.md).
+- **Uploads:** from a CI, with spksrc's `make publish` or with curl, with tokens that
+  are limited to packages, rights, networks and time. Every upload waits until
+  somebody else releases it. Off by default. See [Uploads](docs/en/uploads.md).
 - **MCP server:** lets an assistant lint, inspect, compare and preview packages.
   Read-only, confined to the folders you name. See [MCP](docs/en/mcp.md).
 - **Library:** the reader, filter and linter are also available as the crate
@@ -113,7 +116,7 @@ there is a container image. Every file carries an attestation that names the
 workflow and the commit it was built from:
 
 ```sh
-gh attestation verify smartspk_0.2.0_linux_amd64 --repo SoulInfernoDE/smartspk
+gh attestation verify smartspk_0.3.0_linux_amd64 --repo SoulInfernoDE/smartspk
 ```
 
 This takes a recent version of `gh`; the 2.45 that Ubuntu 24.04 ships does not
@@ -124,7 +127,7 @@ as in [compose.yaml](deploy/docker/compose.yaml) or on the command line:
 
 ```sh
 docker run --read-only --cap-drop ALL -p 127.0.0.1:8085:8080 \
-  -v "$PWD/packages:/packages:ro" ghcr.io/soulinfernode/smartspk:0.2.0 \
+  -v "$PWD/packages:/packages:ro" ghcr.io/soulinfernode/smartspk:0.3.0 \
   serve /packages --listen 0.0.0.0:8080 --public --public-url http://127.0.0.1:8085
 ```
 

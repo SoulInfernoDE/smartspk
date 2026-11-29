@@ -1,11 +1,13 @@
 //! The commands that work with the data folder.
 
+use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::ArgMatches;
 use smartspk::config::{Config, explain};
 use smartspk::storage::{self, Added, Storage};
+use smartspk::token::{Secret, Wish};
 use smartspk::{backup, sandbox, t};
 use spk_format::{printable, printable_path};
 
@@ -128,7 +130,7 @@ pub(crate) fn withdraw(args: &ArgMatches, withdrawn: bool) -> Result<ExitCode, S
         let message = if release.withdrawn == withdrawn {
             "yank-unchanged"
         } else {
-            storage.set_withdrawn(release, withdrawn)?;
+            storage.set_withdrawn(release, withdrawn, None)?;
             if withdrawn {
                 "yank-done"
             } else {
@@ -239,4 +241,168 @@ pub(crate) fn restore(args: &ArgMatches) -> Result<ExitCode, String> {
         writeln!(out, "✓ {}", t!("restore-done", count = restored))
     })?;
     Ok(ExitCode::from(u8::from(!failed.is_empty())))
+}
+
+pub(crate) fn waiting(args: &ArgMatches) -> Result<ExitCode, String> {
+    let (mut storage, _) = open_storage(args, false, &[], &[])?;
+    let all = storage.db.waiting().map_err(|e| storage.explain(&e))?;
+    let json = wants_json(args);
+    print(|out| {
+        for held in &all {
+            let file = storage.waiting_path(&held.sha256);
+            if json {
+                let line = serde_json::json!({
+                    "package": held.package,
+                    "version": held.version,
+                    "archs": held.archs,
+                    "sha256": held.sha256,
+                    "size": held.size,
+                    "uploaded": held.uploaded,
+                    "token": held.token,
+                    "file": file.to_string_lossy(),
+                });
+                writeln!(out, "{line}")?;
+            } else {
+                writeln!(
+                    out,
+                    "? {} {} ({})  {}  {}\n  {}",
+                    printable(&held.package),
+                    printable(&held.version),
+                    printable(&held.archs.join(" ")),
+                    backup::readable_time(held.uploaded),
+                    t!("waiting-token", token = printable(&held.token)),
+                    printable_path(&file)
+                )?;
+            }
+        }
+        if all.is_empty() && !json {
+            writeln!(out, "{}", t!("waiting-none"))?;
+        }
+        Ok(())
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Releases or rejects what is waiting.
+pub(crate) fn decide(args: &ArgMatches, approve: bool) -> Result<ExitCode, String> {
+    let get = |name: &str| args.get_one::<String>(name).map(String::as_str);
+    let package = get("package").unwrap_or_default();
+    let version = get("version").unwrap_or_default();
+    let pinned = if approve { get("sha256") } else { None };
+    let (mut storage, _) = open_storage(args, false, &[], &[])?;
+    let all = storage.db.waiting().map_err(|e| storage.explain(&e))?;
+    let found: Vec<_> = all
+        .into_iter()
+        .filter(|held| held.package == package && held.version == version)
+        .filter(|held| get("arch").is_none_or(|arch| held.archs.iter().any(|a| a == arch)))
+        .filter(|held| pinned.is_none_or(|sha256| held.sha256 == sha256))
+        .collect();
+    if found.is_empty() {
+        return Err(t!("waiting-missing"));
+    }
+    for held in &found {
+        let message = if approve {
+            storage.approve(held, None)?;
+            "approve-done"
+        } else {
+            storage.discard(held, "reject", None)?;
+            "reject-done"
+        };
+        let text = t!(
+            message,
+            package = printable(&held.package),
+            version = printable(&held.version),
+            arch = printable(&held.archs.join(" "))
+        );
+        print(|out| writeln!(out, "✓ {text}"))?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn texts(args: &ArgMatches, name: &str) -> Vec<String> {
+    let given = args.get_many::<String>(name).into_iter().flatten();
+    given.cloned().collect()
+}
+
+pub(crate) fn create_token(args: &ArgMatches) -> Result<ExitCode, String> {
+    let name = args.get_one::<String>("name").cloned().unwrap_or_default();
+    let wish = Wish {
+        name: name.clone(),
+        rights: texts(args, "rights"),
+        packages: texts(args, "packages"),
+        networks: texts(args, "networks"),
+        days: args.get_one::<u32>("days").copied().unwrap_or_default(),
+        reserved: args.get_flag("reserved"),
+    };
+    let secret = Secret::generate()?;
+    let token = wish.grant(&secret)?;
+    let (mut storage, _) = open_storage(args, true, &[], &[])?;
+    let detail = format!(
+        "{} for {}",
+        token.rights.join(" "),
+        token.packages.join(" ")
+    );
+    let draft = Storage::draft("token-create", name, detail);
+    let added = storage.db.add_token(&token, &draft);
+    added.map_err(|e| storage.explain(&e))?;
+    let until = backup::readable_time(token.expires);
+    // The note goes elsewhere, so that the token can be piped into a file.
+    let note = t!("token-created", until = until);
+    let _ = writeln!(std::io::stderr(), "{note}");
+    print(|out| writeln!(out, "{}", secret.reveal()))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+pub(crate) fn list_tokens(args: &ArgMatches) -> Result<ExitCode, String> {
+    let (mut storage, _) = open_storage(args, false, &[], &[])?;
+    let all = storage.db.tokens().map_err(|e| storage.explain(&e))?;
+    let json = wants_json(args);
+    print(|out| {
+        for token in &all {
+            if json {
+                let line = serde_json::json!({
+                    "name": token.name,
+                    "rights": token.rights,
+                    "packages": token.packages,
+                    "networks": token.networks,
+                    "created": token.created,
+                    "expires": token.expires,
+                    "revoked": token.revoked,
+                });
+                writeln!(out, "{line}")?;
+                continue;
+            }
+            let (sign, note) = if token.revoked {
+                ('–', t!("token-revoked"))
+            } else if storage::now() >= token.expires {
+                ('–', t!("token-expired"))
+            } else {
+                let until = backup::readable_time(token.expires);
+                ('✓', t!("token-until", until = until))
+            };
+            writeln!(
+                out,
+                "{sign} {}: {} ({}) {} {note}",
+                printable(&token.name),
+                printable(&token.rights.join(" ")),
+                printable(&token.packages.join(" ")),
+                printable(&token.networks.join(" "))
+            )?;
+        }
+        Ok(())
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
+pub(crate) fn revoke_token(args: &ArgMatches) -> Result<ExitCode, String> {
+    let name = args.get_one::<String>("name").cloned().unwrap_or_default();
+    let (mut storage, _) = open_storage(args, false, &[], &[])?;
+    let draft = Storage::draft("token-revoke", name.clone(), String::new());
+    match storage.db.revoke_token(&name, &draft) {
+        Err(smartspk_db::DbError::Missing) => return Err(t!("token-missing")),
+        done => done.map_err(|e| storage.explain(&e))?,
+    }
+    let text = t!("token-revoke-done", name = printable(&name));
+    print(|out| writeln!(out, "✓ {text}"))?;
+    Ok(ExitCode::SUCCESS)
 }

@@ -96,8 +96,24 @@ done
 cp /root/try.spk /tmp/try.spk
 chmod 644 /tmp/try.spk
 rm /srv/spk/try.spk
-runuser -u smartspk -- smartspk add --data /var/lib/smartspk /tmp/try.spk
-wait_for offered || fail "does not offer what was stored"
+# Through the interface for uploads, with the service writing.
+printf '\n[uploads]\nenabled = true\n' >> /etc/smartspk/smartspk.toml
+admin() { runuser -u smartspk -- smartspk "$@" --data /var/lib/smartspk; }
+package=$(smartspk inspect --format json /tmp/try.spk | sed -E 's/.*"package":"([^"]*)".*/\1/')
+admin token create ci --right upload --package "$package" > /root/token
+systemctl restart smartspk
+wait_for curl -s -o /dev/null -m 5 http://127.0.0.1:8080/ || fail "does not come back"
+upload() {
+    curl -s -m 60 -o /root/answer -w '%{http_code}' -H "Authorization: Bearer $1" \
+        --data-binary @/tmp/try.spk http://127.0.0.1:8080/api/packages
+}
+[ "$(upload smartspk_wrong)" = 401 ] || fail "accepts a wrong token"
+[ "$(upload "$(cat /root/token)")" = 201 ] || fail "refuses an upload: $(cat /root/answer)"
+if offered; then fail "offers what nobody released"; fi
+admin approve "$package" "$(sed -E 's/.*"version":"([^"]*)".*/\1/' /root/answer)"
+wait_for offered || fail "does not offer what was released"
+[ "$(upload "$(cat /root/token)")" = 409 ] || fail "accepts a version twice"
+admin add /tmp/try.spk
 runuser -u smartspk -- smartspk verify --data /var/lib/smartspk
 if smartspk list --data /var/lib/smartspk; then fail "root writes into the data folder"; fi
 [ "$(stat -c '%a %U' /var/lib/smartspk)" = "700 smartspk" ] || fail "the data folder is open"

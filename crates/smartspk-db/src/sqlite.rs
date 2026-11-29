@@ -9,7 +9,7 @@ use std::time::Duration;
 use rusqlite::config::DbConfig;
 use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension as _, TransactionBehavior};
 
-use crate::{Database, DbError, Draft, Event, Release, Seen, Stamp};
+use crate::{Database, DbError, Draft, Event, Release, Seen, Stamp, Token, Waiting};
 
 /// Name of the file in the data folder.
 pub const FILE: &str = "smartspk.db";
@@ -23,7 +23,8 @@ const APPLICATION: i64 = 0x5350_4b31;
 
 /// Every step leads from one schema version to the next. Steps are never
 /// changed once they were published.
-const STEPS: &[&str] = &["
+const STEPS: &[&str] = &[
+    "
     CREATE TABLE seen (
         path BLOB PRIMARY KEY,
         size INTEGER NOT NULL,
@@ -76,7 +77,54 @@ const STEPS: &[&str] = &["
         BEGIN SELECT RAISE(ABORT, 'the audit log only grows'); END;
     CREATE TRIGGER event_is_fixed BEFORE UPDATE ON event
         BEGIN SELECT RAISE(ABORT, 'the audit log only grows'); END;
-"];
+",
+    "
+    CREATE TABLE token (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE CHECK (name <> ''),
+        hash TEXT NOT NULL UNIQUE CHECK (length(hash) = 64),
+        rights TEXT NOT NULL CHECK (rights <> ''),
+        packages TEXT NOT NULL CHECK (packages <> ''),
+        networks TEXT NOT NULL,
+        created INTEGER NOT NULL,
+        expires INTEGER NOT NULL CHECK (expires > created),
+        revoked INTEGER NOT NULL CHECK (revoked IN (0, 1))
+    ) STRICT;
+    CREATE TABLE waiting (
+        id INTEGER PRIMARY KEY,
+        package TEXT NOT NULL CHECK (package <> ''),
+        version TEXT NOT NULL CHECK (version <> ''),
+        sha256 TEXT NOT NULL UNIQUE CHECK (length(sha256) = 64),
+        size INTEGER NOT NULL CHECK (size >= 0),
+        uploaded INTEGER NOT NULL,
+        token TEXT NOT NULL REFERENCES token (name),
+        record BLOB NOT NULL,
+        UNIQUE (id, package, version)
+    ) STRICT;
+    CREATE TABLE waiting_arch (
+        waiting INTEGER NOT NULL,
+        package TEXT NOT NULL,
+        version TEXT NOT NULL,
+        arch TEXT NOT NULL CHECK (arch <> ''),
+        PRIMARY KEY (package, version, arch),
+        FOREIGN KEY (waiting, package, version) REFERENCES waiting (id, package, version)
+            ON DELETE CASCADE
+    ) STRICT, WITHOUT ROWID;
+    CREATE INDEX waiting_arch_waiting ON waiting_arch (waiting);
+    CREATE TRIGGER token_stays BEFORE DELETE ON token
+        BEGIN SELECT RAISE(ABORT, 'tokens are never deleted'); END;
+    CREATE TRIGGER token_is_fixed
+        BEFORE UPDATE OF id, name, hash, rights, packages, networks, created, expires ON token
+        BEGIN SELECT RAISE(ABORT, 'tokens are never changed'); END;
+    CREATE TRIGGER token_is_not_revived BEFORE UPDATE OF revoked ON token
+        WHEN OLD.revoked = 1 AND NEW.revoked <> 1
+        BEGIN SELECT RAISE(ABORT, 'revoked tokens stay revoked'); END;
+    CREATE TRIGGER waiting_is_fixed BEFORE UPDATE ON waiting
+        BEGIN SELECT RAISE(ABORT, 'what is waiting is never changed'); END;
+    CREATE TRIGGER waiting_arch_is_fixed BEFORE UPDATE ON waiting_arch
+        BEGIN SELECT RAISE(ABORT, 'what is waiting is never changed'); END;
+",
+];
 
 /// Version of the SQLite library in this program.
 pub fn sqlite_version() -> &'static str {
@@ -295,6 +343,90 @@ fn insert(db: &Connection, event: &Event) -> Result<(), DbError> {
     Ok(())
 }
 
+/// The first of these architectures that a version exists for already.
+fn taken(
+    db: &Connection,
+    table: &str,
+    (package, version, archs): (&str, &str, &[String]),
+) -> Result<(), DbError> {
+    let query = format!(
+        "SELECT EXISTS (SELECT 1 FROM {table} WHERE package = ?1 AND version = ?2 AND arch = ?3)"
+    );
+    for arch in archs {
+        if db.query_row(&query, (package, version, arch), |row| row.get(0))? {
+            return Err(DbError::Taken { arch: arch.clone() });
+        }
+    }
+    Ok(())
+}
+
+fn insert_release(db: &Connection, release: &Release, record: &[u8]) -> Result<(), DbError> {
+    taken(
+        db,
+        "release_arch",
+        (&release.package, &release.version, &release.archs),
+    )?;
+    db.execute(
+        "INSERT INTO release (package, version, sha256, size, withdrawn, added, record)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        (
+            &release.package,
+            &release.version,
+            &release.sha256,
+            release.size.cast_signed(),
+            release.withdrawn,
+            release.added,
+            record,
+        ),
+    )?;
+    let id = db.last_insert_rowid();
+    for arch in &release.archs {
+        db.execute(
+            "INSERT INTO release_arch (release, package, version, arch)
+             VALUES (?1, ?2, ?3, ?4)",
+            (id, &release.package, &release.version, arch),
+        )?;
+    }
+    Ok(())
+}
+
+fn words(text: &str) -> Vec<String> {
+    text.split_whitespace().map(str::to_owned).collect()
+}
+
+const TOKEN: &str =
+    "SELECT name, hash, rights, packages, networks, created, expires, revoked FROM token";
+
+fn token_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<Token> {
+    Ok(Token {
+        name: row.get(0)?,
+        hash: row.get(1)?,
+        rights: words(&row.get::<_, String>(2)?),
+        packages: words(&row.get::<_, String>(3)?),
+        networks: words(&row.get::<_, String>(4)?),
+        created: row.get(5)?,
+        expires: row.get(6)?,
+        revoked: row.get(7)?,
+    })
+}
+
+const WAITING: &str = "SELECT package, version, sha256, size, uploaded, token,
+    (SELECT group_concat(arch, ' ' ORDER BY arch) FROM waiting_arch
+     WHERE waiting = waiting.id) FROM waiting";
+
+fn waiting_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<Waiting> {
+    let archs: Option<String> = row.get(6)?;
+    Ok(Waiting {
+        package: row.get(0)?,
+        version: row.get(1)?,
+        sha256: row.get(2)?,
+        size: row.get::<_, i64>(3)?.cast_unsigned(),
+        uploaded: row.get(4)?,
+        token: row.get(5)?,
+        archs: words(&archs.unwrap_or_default()),
+    })
+}
+
 impl Database for Sqlite {
     fn seen(&mut self, path: &[u8]) -> Result<Option<Seen>, DbError> {
         let mut query = self.db.prepare(
@@ -357,38 +489,7 @@ impl Database for Sqlite {
 
     fn add(&mut self, release: &Release, record: &[u8], draft: &Draft) -> Result<(), DbError> {
         self.write(|db| {
-            for arch in &release.archs {
-                let taken: bool = db.query_row(
-                    "SELECT EXISTS (SELECT 1 FROM release_arch
-                     WHERE package = ?1 AND version = ?2 AND arch = ?3)",
-                    (&release.package, &release.version, arch),
-                    |row| row.get(0),
-                )?;
-                if taken {
-                    return Err(DbError::Taken { arch: arch.clone() });
-                }
-            }
-            db.execute(
-                "INSERT INTO release (package, version, sha256, size, withdrawn, added, record)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                (
-                    &release.package,
-                    &release.version,
-                    &release.sha256,
-                    release.size.cast_signed(),
-                    release.withdrawn,
-                    release.added,
-                    record,
-                ),
-            )?;
-            let id = db.last_insert_rowid();
-            for arch in &release.archs {
-                db.execute(
-                    "INSERT INTO release_arch (release, package, version, arch)
-                     VALUES (?1, ?2, ?3, ?4)",
-                    (id, &release.package, &release.version, arch),
-                )?;
-            }
+            insert_release(db, release, record)?;
             append(db, draft)
         })
     }
@@ -423,11 +524,7 @@ impl Database for Sqlite {
             Ok(Release {
                 package: row.get(0)?,
                 version: row.get(1)?,
-                archs: archs
-                    .unwrap_or_default()
-                    .split_whitespace()
-                    .map(str::to_owned)
-                    .collect(),
+                archs: words(&archs.unwrap_or_default()),
                 sha256: row.get(2)?,
                 size: row.get::<_, i64>(3)?.cast_unsigned(),
                 withdrawn: row.get(4)?,
@@ -443,6 +540,136 @@ impl Database for Sqlite {
             .prepare("SELECT record FROM release WHERE sha256 = ?1")?
             .query_row([sha256], |row| row.get(0))
             .optional()?)
+    }
+
+    fn add_token(&mut self, token: &Token, draft: &Draft) -> Result<(), DbError> {
+        self.write(|db| {
+            let used: bool = db.query_row(
+                "SELECT EXISTS (SELECT 1 FROM token WHERE name = ?1)",
+                [&token.name],
+                |row| row.get(0),
+            )?;
+            if used {
+                return Err(DbError::NameTaken);
+            }
+            db.execute(
+                "INSERT INTO token
+                 (name, hash, rights, packages, networks, created, expires, revoked)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                (
+                    &token.name,
+                    &token.hash,
+                    token.rights.join(" "),
+                    token.packages.join(" "),
+                    token.networks.join(" "),
+                    token.created,
+                    token.expires,
+                    token.revoked,
+                ),
+            )?;
+            append(db, draft)
+        })
+    }
+
+    fn tokens(&mut self) -> Result<Vec<Token>, DbError> {
+        let mut query = self.db.prepare(&format!("{TOKEN} ORDER BY id"))?;
+        let rows = query.query_map([], token_of)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn token(&mut self, hash: &str) -> Result<Option<Token>, DbError> {
+        Ok(self
+            .db
+            .prepare(&format!("{TOKEN} WHERE hash = ?1"))?
+            .query_row([hash], token_of)
+            .optional()?)
+    }
+
+    fn revoke_token(&mut self, name: &str, draft: &Draft) -> Result<(), DbError> {
+        self.write(|db| {
+            let changed = db.execute("UPDATE token SET revoked = 1 WHERE name = ?1", [name])?;
+            if changed != 1 {
+                return Err(DbError::Missing);
+            }
+            append(db, draft)
+        })
+    }
+
+    fn hold(&mut self, waiting: &Waiting, record: &[u8], draft: &Draft) -> Result<(), DbError> {
+        self.write(|db| {
+            let what = (
+                waiting.package.as_str(),
+                waiting.version.as_str(),
+                waiting.archs.as_slice(),
+            );
+            taken(db, "release_arch", what)?;
+            taken(db, "waiting_arch", what)?;
+            db.execute(
+                "INSERT INTO waiting (package, version, sha256, size, uploaded, token, record)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                (
+                    &waiting.package,
+                    &waiting.version,
+                    &waiting.sha256,
+                    waiting.size.cast_signed(),
+                    waiting.uploaded,
+                    &waiting.token,
+                    record,
+                ),
+            )?;
+            let id = db.last_insert_rowid();
+            for arch in &waiting.archs {
+                db.execute(
+                    "INSERT INTO waiting_arch (waiting, package, version, arch)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    (id, &waiting.package, &waiting.version, arch),
+                )?;
+            }
+            append(db, draft)
+        })
+    }
+
+    fn waiting(&mut self) -> Result<Vec<Waiting>, DbError> {
+        let mut query = self.db.prepare(&format!("{WAITING} ORDER BY id"))?;
+        let rows = query.query_map([], waiting_of)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn promote(&mut self, sha256: &str, added: i64, draft: &Draft) -> Result<(), DbError> {
+        self.write(|db| {
+            let found = db
+                .prepare(&format!("{WAITING} WHERE sha256 = ?1"))?
+                .query_row([sha256], waiting_of)
+                .optional()?
+                .ok_or(DbError::Missing)?;
+            let record: Vec<u8> = db.query_row(
+                "SELECT record FROM waiting WHERE sha256 = ?1",
+                [sha256],
+                |row| row.get(0),
+            )?;
+            let release = Release {
+                package: found.package,
+                version: found.version,
+                archs: found.archs,
+                sha256: found.sha256,
+                size: found.size,
+                withdrawn: false,
+                added,
+            };
+            insert_release(db, &release, &record)?;
+            db.execute("DELETE FROM waiting WHERE sha256 = ?1", [sha256])?;
+            append(db, draft)
+        })
+    }
+
+    fn discard(&mut self, sha256: &str, draft: &Draft) -> Result<(), DbError> {
+        self.write(|db| {
+            let gone = db.execute("DELETE FROM waiting WHERE sha256 = ?1", [sha256])?;
+            if gone != 1 {
+                return Err(DbError::Missing);
+            }
+            append(db, draft)
+        })
     }
 
     fn log(&mut self, draft: &Draft) -> Result<(), DbError> {

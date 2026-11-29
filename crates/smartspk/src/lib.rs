@@ -1,6 +1,8 @@
 //! smartspk: a package registry for Synology Package Center.
 #![cfg_attr(test, allow(clippy::arithmetic_side_effects, clippy::unwrap_used))]
 
+#[cfg(unix)]
+pub mod api;
 pub mod backup;
 pub mod catalog;
 pub mod check;
@@ -9,6 +11,8 @@ pub mod conn;
 pub mod doctor;
 pub mod feed;
 pub mod i18n;
+#[cfg(unix)]
+pub mod intake;
 #[cfg(unix)]
 pub mod keeper;
 pub mod limiter;
@@ -21,4 +25,5 @@ pub mod report;
 pub mod sandbox;
 pub mod server;
 pub mod storage;
+pub mod token;
 pub mod watch;

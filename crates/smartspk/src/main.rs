@@ -80,6 +80,49 @@ fn release_args(command: Command) -> Command {
         .arg(Arg::new("arch").long("arch").help(t!("cli-release-arch")))
 }
 
+/// Who may do what over the network.
+fn token_command() -> Command {
+    let many = |name: &'static str, long: &'static str, help: &str| {
+        Arg::new(name)
+            .long(long)
+            .action(ArgAction::Append)
+            .help(t!(help))
+    };
+    Command::new("token")
+        .about(t!("cli-token"))
+        .subcommand_required(true)
+        .arg_required_else_help(true)
+        .subcommand(
+            storage_command("create", "cli-token-create")
+                .arg(Arg::new("name").required(true).help(t!("cli-token-name")))
+                .arg(
+                    many("rights", "right", "cli-token-right")
+                        .required(true)
+                        .value_parser(PossibleValuesParser::new(smartspk::token::RIGHTS)),
+                )
+                .arg(many("packages", "package", "cli-token-package").required(true))
+                .arg(many("networks", "from", "cli-token-from"))
+                .arg(
+                    Arg::new("days")
+                        .long("days")
+                        .value_parser(value_parser!(u32))
+                        .default_value("90")
+                        .help(t!("cli-token-days")),
+                )
+                .arg(
+                    Arg::new("reserved")
+                        .long("allow-reserved")
+                        .action(ArgAction::SetTrue)
+                        .help(t!("cli-token-reserved")),
+                ),
+        )
+        .subcommand(storage_command("list", "cli-token-list").arg(plain_format_arg()))
+        .subcommand(
+            storage_command("revoke", "cli-token-revoke")
+                .arg(Arg::new("name").required(true).help(t!("cli-token-name"))),
+        )
+}
+
 fn plain_format_arg() -> Arg {
     Arg::new("format")
         .long("format")
@@ -198,6 +241,16 @@ fn cli() -> Command {
         .subcommand(storage_command("list", "cli-list").arg(plain_format_arg()))
         .subcommand(release_args(storage_command("yank", "cli-yank")))
         .subcommand(release_args(storage_command("unyank", "cli-unyank")))
+        .subcommand(storage_command("waiting", "cli-waiting").arg(plain_format_arg()))
+        .subcommand(
+            release_args(storage_command("approve", "cli-approve")).arg(
+                Arg::new("sha256")
+                    .long("sha256")
+                    .help(t!("cli-approve-sha256")),
+            ),
+        )
+        .subcommand(release_args(storage_command("reject", "cli-reject")))
+        .subcommand(token_command())
         .subcommand(storage_command("audit", "cli-audit").arg(plain_format_arg()))
         .subcommand(storage_command("verify", "cli-verify"))
         .subcommand(
@@ -277,6 +330,15 @@ fn main() -> ExitCode {
         Some(("list", args)) => store::list(args),
         Some(("yank", args)) => store::withdraw(args, true),
         Some(("unyank", args)) => store::withdraw(args, false),
+        Some(("waiting", args)) => store::waiting(args),
+        Some(("approve", args)) => store::decide(args, true),
+        Some(("reject", args)) => store::decide(args, false),
+        Some(("token", args)) => match args.subcommand() {
+            Some(("create", args)) => store::create_token(args),
+            Some(("list", args)) => store::list_tokens(args),
+            Some(("revoke", args)) => store::revoke_token(args),
+            _ => Ok(ExitCode::from(2)),
+        },
         Some(("audit", args)) => store::audit(args),
         Some(("verify", args)) => store::verify(args),
         Some(("backup", args)) => store::make_backup(args),
@@ -553,10 +615,21 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
         config.check_address(&address)?;
         sockets.push((socket, address));
     }
+    let mut upload_sockets = Vec::new();
+    if let (true, Some(listen)) = (config.uploads.enabled, &config.uploads.listen) {
+        for socket in listen::bind(listen, config.socket_mode)? {
+            let address = socket.address().map_err(|error| error.to_string())?;
+            upload_sockets.push((socket, address));
+        }
+    }
     // The keeper is started first, because the sandbox forbids that as well.
     #[cfg(unix)]
-    let (source, keeper) =
-        smartspk::keeper::Keeper::start(folder.as_deref(), data.as_deref(), &config.limits)?;
+    let (source, keeper, intake) = smartspk::keeper::Keeper::start(
+        folder.as_deref(),
+        data.as_deref(),
+        &config.limits,
+        Some(&config.uploads).filter(|uploads| uploads.enabled),
+    )?;
     #[cfg(not(unix))]
     let source = smartspk::catalog::Direct(config.limits);
     let source: Box<dyn Source> = Box::new(source);
@@ -581,7 +654,16 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
         for (socket, address) in sockets {
             listeners.push((socket.start().map_err(|error| error.to_string())?, address));
         }
+        let mut upload_listeners = Vec::new();
+        for (socket, address) in upload_sockets {
+            tracing::info!("{}", t!("upload-listening", address = address));
+            upload_listeners.push(socket.start().map_err(|error| error.to_string())?);
+        }
         let app = App::new(config, source);
+        #[cfg(unix)]
+        if let Some(intake) = intake {
+            app.accept_uploads(intake);
+        }
         #[cfg(unix)]
         let observer = {
             let app = Arc::clone(&app);
@@ -611,13 +693,22 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
             );
         }
         let listeners = listeners.into_iter().map(|(socket, _)| socket).collect();
-        conn::serve(
+        let feed = conn::serve(
             listeners,
-            server::router(Arc::clone(&app)),
-            limits,
+            server::router(&app),
+            limits.clone(),
             conn::shutdown_signal(),
-        )
-        .await;
+        );
+        if upload_listeners.is_empty() {
+            feed.await;
+        } else {
+            #[cfg(unix)]
+            let uploads = server::upload_router(&app);
+            #[cfg(not(unix))]
+            let uploads = axum::Router::new();
+            let uploads = conn::serve(upload_listeners, uploads, limits, conn::shutdown_signal());
+            tokio::join!(feed, uploads);
+        }
         tracing::info!("{}", t!("server-stopping"));
         #[cfg(unix)]
         {

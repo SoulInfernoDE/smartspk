@@ -23,6 +23,19 @@ impl Limiter {
         }
     }
 
+    /// Whether the next request would be refused. Counts nothing.
+    pub fn exhausted(&self, ip: IpAddr) -> bool {
+        let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some((tokens, seen)) = clients.get_mut(&key(ip)) else {
+            return false;
+        };
+        let now = Instant::now();
+        let passed = now.saturating_duration_since(*seen).as_secs_f64();
+        *tokens = (*tokens + passed * self.per_minute / WINDOW.as_secs_f64()).min(self.per_minute);
+        *seen = now;
+        *tokens < 1.0
+    }
+
     pub fn allow(&self, ip: IpAddr) -> bool {
         self.allow_at(ip, Instant::now())
     }
@@ -76,6 +89,18 @@ mod tests {
         assert!(limiter.allow_at(b, start));
         assert!(limiter.allow_at(a, start + Duration::from_secs(31)));
         assert!(!limiter.allow_at(a, start + Duration::from_secs(32)));
+    }
+
+    #[test]
+    fn asking_counts_nothing() {
+        let limiter = Limiter::new(2);
+        let a: IpAddr = "192.0.2.1".parse().unwrap();
+        for _ in 0..10 {
+            assert!(!limiter.exhausted(a));
+        }
+        assert!(limiter.allow(a) && limiter.allow(a));
+        assert!(limiter.exhausted(a));
+        assert!(!limiter.exhausted("192.0.2.2".parse().unwrap()));
     }
 
     #[test]

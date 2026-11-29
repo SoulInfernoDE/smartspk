@@ -3,7 +3,7 @@
 [English](../en/threat-model.md)
 
 Was smartspk schützt, vor wem, und wo der Schutz endet. Fehler ohne Angreifer
-stehen in der [FMEA](fmea.md). Geschrieben für Version 0.2; es wird vor jeder
+stehen in der [FMEA](fmea.md). Geschrieben für Version 0.3; es wird vor jeder
 Minor-Version überprüft.
 
 ## Was schützenswert ist
@@ -36,6 +36,9 @@ den Ordner oder, als dessen Besitzer, in den Datenordner schreiben darf.
 | Manipulation | Abgelegtes Paket oder Protokoll nachträglich verändert | Prüfsumme im Namen, Prüfsumme aus der Datenbank, verkettetes Protokoll, `verify` |
 | Abstreitbarkeit | Niemand weiß, wer was abgelegt oder zurückgezogen hat | Protokoll, jeder Eintrag enthält die Prüfsumme des vorigen |
 | Abstreitbarkeit | Niemand weiß, was ausgeliefert oder gefragt wurde | Downloads und MCP-Aufrufe werden protokolliert |
+| Vortäuschung | Gestohlener oder erratener Token | 256 zufällige Bits, nur Hash, Rechte je Paket, Ablauf, Netze, Grenzen für Versuche; wer hochlädt, kann nicht freigeben |
+| Manipulation | Freigegeben wird etwas anderes als das Geprüfte | Entscheidungen nennen den Inhalt, dessen Prüfsumme vor der Freigabe neu berechnet wird |
+| Rechteausweitung | Upload unter dem Namen eines fremden Pakets | Namen nur vom Betreiber, Namen von Synology werden abgelehnt |
 | Offenlegung | Dateien außerhalb des Ordners | Keine Verknüpfungen, keine Pfade aus Anfragen, Datei-Sandbox |
 | Vortäuschung | Fremder Benutzer an einem Unix-Socket | Rechte von Anfang an, der Kernel nennt den Benutzer, niemand steht für Fremde |
 | Offenlegung | Assistent liest fremde Dateien | Nur freigegebene Ordner, einheitliche Antworten |
@@ -58,8 +61,10 @@ den Ordner oder, als dessen Besitzer, in den Datenordner schreiben darf.
 - **Andere Paketquellen auf demselben Gerät.** DSM nimmt die höchste Version eines
   Pakets aus irgendeiner Quelle. Eine fremde Quelle kann also eine Aktualisierung
   für ein Paket aus der eigenen anbieten. Nur vertraute Quellen eintragen.
-- **Wer in den Ordner schreiben darf,** bestimmt, was angeboten wird, solange es
-  keine Uploads mit eigenen Rechten gibt.
+- **Wer in den Ordner schreiben darf,** bestimmt, was daraus angeboten wird. Uploads
+  brauchen einen Token und eine Freigabe.
+- **Ein übernommener Server** sieht Tokens, die ihn durchlaufen, und kann sie benutzen.
+  Aus der Quarantäne bekommt er nichts, und ohne Token nichts.
 - **Assistenten** können durch Texte in Paketen beeinflusst werden, siehe
   [MCP](mcp.md).
 - **Die Sandbox** hängt vom Kernel ab. Lesen außerhalb des Ordners ist nur

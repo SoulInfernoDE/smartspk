@@ -1,0 +1,22 @@
+name: smartspk upload
+description: Uploads SPK packages to a smartspk server, where they wait for their release
+inputs:
+  url:
+    description: Address of the server, for example https://packages.example.com
+    required: true
+  token:
+    description: Token with the right to upload
+    required: true
+  files:
+    description: SPK files, one pattern per line
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      # Through the environment, so that nothing is taken for a command.
+      env:
+        SMARTSPK_URL: ${{ inputs.url }}
+        SMARTSPK_TOKEN: ${{ inputs.token }}
+        SMARTSPK_FILES: ${{ inputs.files }}
+      run: '"$GITHUB_ACTION_PATH/upload.sh"'

@@ -10,17 +10,20 @@ Priority is *high* if S ≥ 9 and (O ≥ 3 or D ≥ 5), or if RPN ≥ 125; *medi
 
 **All ratings are estimates.** They order the work and prove nothing. They are reviewed before every minor version and after every incident.
 
-Without measures high / medium / low: 54 / 9 / 0. With measures: 0 / 5 / 58.
+Without measures high / medium / low: 61 / 9 / 0. With measures: 0 / 5 / 65.
 
 ## Upload
 
 | ID | Failure → effect | Cause | S | O·D | RPN | Measure | Tests | Since | O·D | RPN |
 |---|---|---|---|---|---|---|---|---|---|---|
-| U1 | Foreign SPK under a known package name → Malicious code on many devices | Stolen token | 10 | 5·7 | **350** high | Tokens per package, with expiry and network; new versions wait for a release with another right; notification | – | 0.3.0 | 2·3 | **60** medium |
-| U2 | A new package name captures a foreign package → A device takes the wrong package as an update | Names can be chosen freely | 10 | 4·6 | **240** high | Only the admin creates names; list of blocked names | – | 0.3.0 | 2·3 | **60** medium |
+| U1 | Foreign SPK under a known package name → Malicious code on many devices | Stolen token | 10 | 5·7 | **350** high | Tokens per package, with expiry and network; new versions wait for a release with another right; every upload is reported in the log | `a_token_is_only_good_for_what_it_says`, `an_upload_waits_until_somebody_else_releases_it`, `an_expired_token_is_worthless`, `a_token_is_only_made_if_it_makes_sense`, `a_token_is_good_only_where_when_and_for_what_it_was_made` | 0.3.0 | 2·3 | **60** medium |
+| U2 | A new package name captures a foreign package → A device takes the wrong package as an update | Names can be chosen freely | 10 | 4·6 | **240** high | Only the admin creates names; list of blocked names | `a_token_is_only_good_for_what_it_says`, `a_token_is_only_made_if_it_makes_sense` | 0.3.0 | 2·3 | **60** medium |
 | U3 | An existing version is replaced → Same version, other content | Versions are not immutable | 9 | 4·6 | **216** high | Unique in the database, file stored by SHA-256, withdrawal only | `a_version_is_never_replaced`, `releases_and_the_log_cannot_be_changed_even_directly`, `a_running_server_notices_what_is_stored_and_withdrawn` | 0.2.0 | 1·2 | **18** low |
 | U4 | An interrupted upload is offered → Installation fails | File visible before it is complete | 7 | 5·4 | **140** high | Temporary file, fsync, atomic rename, then the database entry | `an_interrupted_add_is_never_offered`, `first_the_content_then_the_name_then_the_entry`, `packages_with_errors_are_not_stored` | 0.2.0 | 2·2 | **28** low |
-| U5 | The disk fills up → Service stops | No limits | 7 | 6·4 | **168** high | Limits per token and in total, minimum free space, feed runs from memory | – | 0.3.0 | 2·2 | **28** low |
+| U5 | The disk fills up → Service stops | No limits | 7 | 6·4 | **168** high | Limits per token and in total, minimum free space, feed runs from memory | `a_full_drive_stops_uploads_and_nothing_else`, `uploads_are_limited_per_token`, `what_nobody_wants_is_thrown_away_after_some_time` | 0.3.0 | 2·2 | **28** low |
+| U6 | Something else is released than what was examined → Unchecked package on devices | File or entry changed while it was waiting | 10 | 3·7 | **210** high | Decisions name the content by its SHA-256, which is calculated again before the release; entries cannot be changed | `only_what_was_examined_is_released`, `an_interrupted_release_can_be_repeated`, `promoting_respects_what_was_released_meanwhile` | 0.3.0 | 1·2 | **20** low |
+| U7 | The server process is taken over and releases packages → Malicious code on many devices | The process for the network decides by itself | 10 | 3·7 | **210** high | The keeper looks up the token for every action; the quarantine is out of reach of the server | `the_server_cannot_reach_what_is_waiting`, `a_token_is_only_good_for_what_it_says`, `the_keeper_believes_nobody` | 0.3.0 | 2·2 | **40** low |
+| U8 | Slow, broken or simultaneous uploads disturb each other or the feed → No uploads, no updates | One connection for everything, no limits | 6 | 5·5 | **150** high | A connection of its own between the processes, limits for time, speed and number, what is given up is removed | `several_uploads_at_once_do_not_mix`, `an_interrupted_upload_leaves_nothing`, `large_packages_arrive_in_pieces_and_complete`, `packages_with_errors_are_refused_with_a_reason` | 0.3.0 | 2·2 | **24** low |
 
 ## Reading and checking packages
 
@@ -66,9 +69,13 @@ Without measures high / medium / low: 54 / 9 / 0. With measures: 0 / 5 / 58.
 
 | ID | Failure → effect | Cause | S | O·D | RPN | Measure | Tests | Since | O·D | RPN |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Z1 | Token stored or logged in plain text → Abuse after a data leak | Programming error | 9 | 3·6 | **162** high | Hash only, own type without output, recognizable prefix for secret scanners | – | 0.3.0 | 1·2 | **18** low |
+| Z1 | Token stored or logged in plain text → Abuse after a data leak | Programming error | 9 | 3·6 | **162** high | Hash only, own type without output, recognizable prefix for secret scanners | `a_token_is_shown_once_and_stored_nowhere`, `tokens_are_random_recognizable_and_have_no_output` | 0.3.0 | 1·2 | **18** low |
 | Z2 | A forged OIDC token is accepted → Foreign CI publishes | Issuer, audience or repository not bound | 10 | 3·6 | **180** high | Fixed issuers, audience, repository ID, workflow and environment; asymmetric algorithms only | – | 0.7.0 | 1·2 | **20** low |
 | Z3 | Limits are bypassed with X-Forwarded-For → Overload, network restriction bypassed | Proxy chain evaluated wrongly | 6 | 5·5 | **150** high | Header counts only from named proxies, from the right; IPv6 per /64 | `forwarded_addresses_count_only_from_trusted_proxies`, `ipv6_clients_share_the_limit_of_their_network`, `networks_and_rates_are_limited` | 0.1.0 | 2·2 | **24** low |
+| Z4 | A token is guessed → Foreign packages are uploaded or released | Short or predictable secrets, no limit | 9 | 4·6 | **216** high | 256 random bits, checksum, ten wrong attempts per minute and address | `guessing_is_stopped_early`, `asking_counts_nothing`, `tokens_are_random_recognizable_and_have_no_output` | 0.3.0 | 1·2 | **18** low |
+| Z5 | Whoever uploads also releases → No second look at a package | One secret for everything | 9 | 4·7 | **252** high | A token cannot have both rights and cannot be changed afterwards | `a_token_is_only_made_if_it_makes_sense`, `an_upload_waits_until_somebody_else_releases_it`, `tokens_and_the_quarantine_cannot_be_changed_even_directly` | 0.3.0 | 2·2 | **36** low |
+| Z6 | A token travels unencrypted → It is read and abused | Server without https | 9 | 5·6 | **270** high | Uploads are off by default and refuse to start without https; only a decision of its own changes that | `uploads_take_a_decision`, `uploads_are_off_unless_switched_on` | 0.3.0 | 2·3 | **54** low |
+| Z7 | A revoked token is valid again → Abuse after a theft that was noticed | An old backup is restored | 9 | 4·6 | **216** high | Tokens are not part of a backup, and a revocation cannot be undone | `tokens_do_not_come_back_with_a_backup`, `tokens_and_the_quarantine_cannot_be_changed_even_directly` | 0.3.0 | 1·2 | **18** low |
 
 ## MCP
 

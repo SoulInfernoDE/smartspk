@@ -34,6 +34,11 @@ use crate::{feed, i18n, t};
 /// Memory for prepared answers. Different devices are few, so this is plenty.
 const MAX_CACHED_BYTES: usize = 8 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// Uploads have limits of their own. This one is for mistakes in them.
+#[cfg(unix)]
+const UPLOAD_TIMEOUT: Duration = Duration::from_hours(48);
+/// Wrong tokens per minute and address.
+const FAILURES: u32 = 10;
 
 type CacheKey = (Device, String);
 
@@ -77,6 +82,9 @@ pub struct App {
     source: Mutex<Box<dyn Source>>,
     /// The process that knows about changes is gone.
     lost: AtomicBool,
+    pub(crate) failures: Limiter,
+    #[cfg(unix)]
+    intake: Mutex<Option<Arc<crate::intake::Intake>>>,
 }
 
 impl App {
@@ -96,8 +104,24 @@ impl App {
             places,
             source: Mutex::new(source),
             lost: AtomicBool::new(false),
+            failures: Limiter::new(FAILURES),
+            #[cfg(unix)]
+            intake: Mutex::new(None),
             config,
         })
+    }
+
+    /// Opens the way for uploads.
+    #[cfg(unix)]
+    pub fn accept_uploads(&self, intake: crate::intake::Intake) {
+        let mut place = self.intake.lock().unwrap_or_else(PoisonError::into_inner);
+        *place = Some(Arc::new(intake));
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn intake(&self) -> Option<Arc<crate::intake::Intake>> {
+        let place = self.intake.lock().unwrap_or_else(PoisonError::into_inner);
+        place.clone()
     }
 
     fn published(&self) -> Arc<Published> {
@@ -211,9 +235,14 @@ impl App {
         self.lost.store(true, Ordering::Relaxed);
         let mut source = self.source.lock().unwrap_or_else(PoisonError::into_inner);
         *source = Box::new(catalog::Direct(self.config.limits));
+        #[cfg(unix)]
+        {
+            let mut intake = self.intake.lock().unwrap_or_else(PoisonError::into_inner);
+            *intake = None;
+        }
     }
 
-    fn client(&self, peer: Peer, headers: &HeaderMap) -> IpAddr {
+    pub(crate) fn client(&self, peer: Peer, headers: &HeaderMap) -> IpAddr {
         let config = &self.config;
         client_ip(
             &config.trusted_proxies,
@@ -226,6 +255,19 @@ impl App {
     fn allowed(&self, ip: IpAddr) -> bool {
         let nets = &self.config.allow_from;
         nets.is_empty() || nets.iter().any(|net| net.contains(&ip))
+    }
+
+    /// Who may use the interface for uploads. Where the feed is as well, its
+    /// networks count in addition.
+    #[cfg(unix)]
+    fn allowed_to_upload(&self, ip: IpAddr) -> bool {
+        let uploads = &self.config.uploads;
+        let named = uploads.allow_from.iter().any(|net| net.contains(&ip));
+        match (&uploads.listen, uploads.allow_from.is_empty()) {
+            (_, true) => self.allowed(ip),
+            (Some(_), false) => named,
+            (None, false) => named && self.allowed(ip),
+        }
     }
 
     /// Address for links: the configured one, else the host the client used.
@@ -310,25 +352,50 @@ fn client_ip(trusted: &[IpNet], socket: bool, peer: Peer, headers: &HeaderMap) -
     client
 }
 
-pub fn router(app: Arc<App>) -> Router {
-    protect(
-        Router::new()
-            .route("/", get(feed).post(feed))
-            .route("/healthz", get(health))
-            .route("/dl/{sha256}/{name}", get(download))
-            .route("/icon/{sha256}/{file}", get(icon))
-            .fallback(|| async { not_found() })
-            .with_state(Arc::clone(&app)),
-        app,
-    )
+pub fn router(app: &Arc<App>) -> Router {
+    let feed = Router::new()
+        .route("/", get(feed).post(feed))
+        .route("/healthz", get(health))
+        .route("/dl/{sha256}/{name}", get(download))
+        .route("/icon/{sha256}/{file}", get(icon))
+        .fallback(|| async { not_found() })
+        .with_state(Arc::clone(app))
+        .layer(middleware::from_fn_with_state(Arc::clone(app), guard));
+    let feed = protect(feed, REQUEST_TIMEOUT);
+    #[cfg(unix)]
+    if app.config.uploads.enabled && app.config.uploads.listen.is_none() {
+        return feed.merge(uploads(app));
+    }
+    feed
+}
+
+/// The interface for uploads on an address of its own.
+#[cfg(unix)]
+pub fn upload_router(app: &Arc<App>) -> Router {
+    let other = Router::new().fallback(|| async { not_found() });
+    uploads(app).merge(protect(other, REQUEST_TIMEOUT))
+}
+
+#[cfg(unix)]
+fn uploads(app: &Arc<App>) -> Router {
+    let routes = crate::api::routes(app);
+    let routes = routes
+        .layer(DefaultBodyLimit::disable())
+        .layer(middleware::from_fn_with_state(
+            Arc::clone(app),
+            guard_uploads,
+        ));
+    wrap(routes, UPLOAD_TIMEOUT)
 }
 
 /// Wraps routes in the protections that apply to every request.
-fn protect(router: Router, app: Arc<App>) -> Router {
+fn protect(router: Router, time: Duration) -> Router {
+    wrap(router.layer(DefaultBodyLimit::max(16 * 1024)), time)
+}
+
+fn wrap(router: Router, time: Duration) -> Router {
     router
-        .layer(DefaultBodyLimit::max(16 * 1024))
-        .layer(middleware::from_fn_with_state(app, guard))
-        .layer(middleware::from_fn(isolate))
+        .layer(middleware::from_fn_with_state(time, isolate))
         .layer(middleware::from_fn(security_headers))
 }
 
@@ -355,10 +422,28 @@ async fn guard(
     next.run(request).await
 }
 
+/// The same for uploads.
+#[cfg(unix)]
+async fn guard_uploads(
+    State(app): State<Arc<App>>,
+    Extension(peer): Extension<Peer>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let ip = app.client(peer, request.headers());
+    if !app.requests.allow(ip) {
+        return too_many();
+    }
+    if !app.allowed_to_upload(ip) {
+        return not_found();
+    }
+    next.run(request).await
+}
+
 /// One failing or stuck request must not affect others.
-async fn isolate(request: Request, next: Next) -> Response {
+async fn isolate(State(time): State<Duration>, request: Request, next: Next) -> Response {
     let work = AssertUnwindSafe(next.run(request)).catch_unwind();
-    match tokio::time::timeout(REQUEST_TIMEOUT, work).await {
+    match tokio::time::timeout(time, work).await {
         Ok(Ok(response)) => response,
         Ok(Err(_)) => {
             tracing::error!("{}", t!("http-panic"));
@@ -392,7 +477,7 @@ async fn security_headers(request: Request, next: Next) -> Response {
     response
 }
 
-fn error(status: StatusCode, message: &str) -> Response {
+pub(crate) fn error(status: StatusCode, message: &str) -> Response {
     let body = serde_json::json!({ "error": t!(message) }).to_string();
     (
         status,
@@ -405,7 +490,7 @@ fn error(status: StatusCode, message: &str) -> Response {
         .into_response()
 }
 
-fn too_many() -> Response {
+pub(crate) fn too_many() -> Response {
     let mut response = error(StatusCode::TOO_MANY_REQUESTS, "http-rate-limited");
     response
         .headers_mut()
@@ -413,7 +498,7 @@ fn too_many() -> Response {
     response
 }
 
-fn not_found() -> Response {
+pub(crate) fn not_found() -> Response {
     error(StatusCode::NOT_FOUND, "http-not-found")
 }
 
@@ -777,17 +862,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_panicking_request_does_not_take_the_server_down() {
-        let app = App::new(
-            Config {
-                folder: "/nonexistent".into(),
-                ..Config::default()
-            },
-            direct(),
-        );
         let routes = Router::new()
             .route("/boom", get(|| async { panic!("deliberate") as () }))
             .route("/fine", get(|| async { "fine" }));
-        let protected = protect(routes, app);
+        let protected = protect(routes, REQUEST_TIMEOUT);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(crate::conn::serve(

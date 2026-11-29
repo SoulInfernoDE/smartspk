@@ -30,6 +30,8 @@ pub enum DbError {
     Copy(String),
     /// Another process uses the database.
     Busy,
+    /// There is a token of this name already.
+    NameTaken,
     /// The same package, version and architecture exists already.
     Taken {
         arch: String,
@@ -81,6 +83,38 @@ pub struct Release {
     pub added: i64,
 }
 
+/// What somebody may do who shows a certain secret.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Token {
+    pub name: String,
+    /// SHA-256 of the secret. The secret itself is nowhere.
+    pub hash: String,
+    pub rights: Vec<String>,
+    /// Names of packages, or `*` for all that exist already.
+    pub packages: Vec<String>,
+    /// Networks it may be used from. Empty means everywhere.
+    pub networks: Vec<String>,
+    /// Seconds since 1970.
+    pub created: i64,
+    pub expires: i64,
+    pub revoked: bool,
+}
+
+/// An uploaded package that nobody released yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Waiting {
+    pub package: String,
+    pub version: String,
+    /// In lower case and sorted.
+    pub archs: Vec<String>,
+    pub sha256: String,
+    pub size: u64,
+    /// Seconds since 1970.
+    pub uploaded: i64,
+    /// Name of the token it was uploaded with.
+    pub token: String,
+}
+
 /// Everything smartspk keeps. Every method is one transaction: it happens
 /// completely or not at all.
 pub trait Database: fmt::Debug + Send {
@@ -104,6 +138,24 @@ pub trait Database: fmt::Debug + Send {
     fn releases(&mut self) -> Result<Vec<Release>, DbError>;
     /// The details of a release as they were stored with it.
     fn record(&mut self, sha256: &str) -> Result<Option<Vec<u8>>, DbError>;
+
+    /// Adds a token. Fails with [`DbError::NameTaken`] if the name was ever used.
+    fn add_token(&mut self, token: &Token, draft: &Draft) -> Result<(), DbError>;
+    /// All tokens, oldest first.
+    fn tokens(&mut self) -> Result<Vec<Token>, DbError>;
+    fn token(&mut self, hash: &str) -> Result<Option<Token>, DbError>;
+    /// Makes a token worthless for good.
+    fn revoke_token(&mut self, name: &str, draft: &Draft) -> Result<(), DbError>;
+
+    /// Puts an uploaded package into quarantine. Fails with [`DbError::Taken`]
+    /// if the version exists, released, withdrawn or waiting.
+    fn hold(&mut self, waiting: &Waiting, record: &[u8], draft: &Draft) -> Result<(), DbError>;
+    /// Everything in quarantine, oldest first.
+    fn waiting(&mut self) -> Result<Vec<Waiting>, DbError>;
+    /// Turns what is waiting into a release, with the details it was held with.
+    fn promote(&mut self, sha256: &str, added: i64, draft: &Draft) -> Result<(), DbError>;
+    /// Takes a package out of quarantine without releasing it.
+    fn discard(&mut self, sha256: &str, draft: &Draft) -> Result<(), DbError>;
 
     /// Appends to the audit log.
     fn log(&mut self, draft: &Draft) -> Result<(), DbError>;

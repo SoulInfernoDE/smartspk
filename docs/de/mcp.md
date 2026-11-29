@@ -76,6 +76,7 @@ mit Schemas und Seiten für lange Listen.
 
 ## Was später kommt
 
-Die Verwaltung von Paketen über MCP folgt, sobald es Tokens gibt. Hochladen und
-Freigeben werden getrennte Rechte, das Freigeben braucht die Bestätigung eines
-Menschen, und der Zugang über das Netz ist ab Werk aus.
+Über Uploads zu entscheiden, geht über MCP mit Absicht nicht: Ein Assistent kann ansehen,
+was wartet (`--root /var/lib/smartspk/waiting`), und ein Mensch gibt es mit
+`smartspk approve` frei. Der Zugang über das Netz folgt mit 0.7 und wird ab Werk aus
+sein.

@@ -38,6 +38,8 @@ pub struct Config {
     /// changes. Unset, the folder is left alone until the system reports one.
     pub rescan_seconds: Option<u64>,
     pub limits: LimitsConfig,
+    /// Packages sent over the network. Off unless it is switched on.
+    pub uploads: UploadsConfig,
     /// Language of log messages (`en`, `de`).
     pub language: Option<String>,
 }
@@ -58,6 +60,7 @@ impl Default for Config {
             beta: Beta::Channel,
             rescan_seconds: None,
             limits: LimitsConfig::default(),
+            uploads: UploadsConfig::default(),
             language: None,
         }
     }
@@ -93,6 +96,49 @@ impl Default for LimitsConfig {
             connections: 256,
             max_spk_bytes: 2 * 1024 * 1024 * 1024,
             max_files: 5000,
+        }
+    }
+}
+
+/// Who may send packages, and how much of everything.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct UploadsConfig {
+    pub enabled: bool,
+    /// An address of its own. Without it, uploads arrive where the feed is.
+    #[serde(skip_serializing)]
+    pub listen: Option<Listen>,
+    /// Only from these networks, in addition to what a token says.
+    pub allow_from: Vec<IpNet>,
+    /// Accept tokens although the address in `public_url` is not HTTPS.
+    pub allow_http: bool,
+    /// Uploads at the same time.
+    pub concurrent: usize,
+    /// Uploads within an hour with the same token.
+    pub per_hour: usize,
+    /// Packages of one token that nobody released yet.
+    pub max_waiting: usize,
+    /// Packages that nobody released are thrown away after so many days.
+    pub waiting_days: u32,
+    /// Everything in the data folder together.
+    pub max_total_bytes: u64,
+    /// So much has to stay free on the drive.
+    pub min_free_bytes: u64,
+}
+
+impl Default for UploadsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            listen: None,
+            allow_from: Vec::new(),
+            allow_http: false,
+            concurrent: 4,
+            per_hour: 60,
+            max_waiting: 20,
+            waiting_days: 30,
+            max_total_bytes: 50 * 1024 * 1024 * 1024,
+            min_free_bytes: 1024 * 1024 * 1024,
         }
     }
 }
@@ -177,7 +223,9 @@ impl Config {
         if let Some(net) = self.trusted_proxies.iter().find(|n| n.prefix_len() == 0) {
             return Err(t!("config-proxy-everyone", net = net));
         }
+        self.check_uploads()?;
         let limits = &self.limits;
+        let uploads = &self.uploads;
         for (name, zero) in [
             ("rescan_seconds", self.rescan_seconds == Some(0)),
             ("requests_per_minute", limits.requests_per_minute == 0),
@@ -186,12 +234,53 @@ impl Config {
             ("connections", limits.connections == 0),
             ("max_spk_bytes", limits.max_spk_bytes == 0),
             ("max_files", limits.max_files == 0),
+            ("uploads.concurrent", uploads.concurrent == 0),
+            ("uploads.per_hour", uploads.per_hour == 0),
+            ("uploads.max_waiting", uploads.max_waiting == 0),
+            ("uploads.waiting_days", uploads.waiting_days == 0),
         ] {
             if zero {
                 return Err(t!("config-zero", name = name));
             }
         }
         Ok(())
+    }
+
+    fn check_uploads(&self) -> Result<(), String> {
+        let uploads = &self.uploads;
+        if !uploads.enabled {
+            return Ok(());
+        }
+        if self.data.is_none() {
+            return Err(t!("config-uploads-data"));
+        }
+        // A token that travels readable is a stolen token.
+        if self
+            .public_url
+            .as_deref()
+            .is_some_and(|url| !url.starts_with("https://"))
+            && !uploads.allow_http
+        {
+            return Err(t!("config-uploads-http"));
+        }
+        match &uploads.listen {
+            Some(Listen::Systemd) => Err(t!("config-uploads-systemd")),
+            Some(listen) if *listen == self.listen => {
+                Err(t!("config-uploads-same", address = listen))
+            }
+            Some(Listen::Tcp(address)) => {
+                let open = !canonical(address.ip()).is_loopback()
+                    && !self.public
+                    && self.allow_from.is_empty()
+                    && uploads.allow_from.is_empty();
+                if open {
+                    return Err(t!("config-not-public", address = address));
+                }
+                Ok(())
+            }
+            Some(Listen::Unix(_)) => crate::listen::check_users(&self.socket_users),
+            None => Ok(()),
+        }
     }
 
     /// The rules for one address, whether configured or passed by systemd.
@@ -340,6 +429,32 @@ mod tests {
     #[test]
     fn unknown_settings_are_refused() {
         assert!(toml::from_str::<Config>("folder = \"x\"\npublik = true").is_err());
+    }
+
+    #[test]
+    fn uploads_take_a_decision() {
+        let data = "data = \"/var/lib/smartspk\"\n";
+        let url = "public_url = \"https://packages.example.com\"\n";
+        let on = "[uploads]\nenabled = true\n";
+        assert!(!config("").uploads.enabled);
+        assert!(config(on).check().is_err());
+        assert!(config(&format!("{data}{on}")).check().is_ok());
+        assert!(config(&format!("{data}{url}{on}")).check().is_ok());
+        let http = "public_url = \"http://packages.example.com\"\n";
+        assert!(config(&format!("{data}{http}{on}")).check().is_err());
+        let despite = format!("{data}{http}{on}allow_http = true\n");
+        assert!(config(&despite).check().is_ok());
+        let at = |listen: &str| format!("{data}{url}{on}listen = \"{listen}\"\n");
+        assert!(config(&at("127.0.0.1:8081")).check().is_ok());
+        assert!(config(&at("127.0.0.1:8080")).check().is_err());
+        assert!(config(&at("0.0.0.0:8081")).check().is_err());
+        let network = format!("{}allow_from = [\"192.0.2.0/24\"]\n", at("0.0.0.0:8081"));
+        assert!(config(&network).check().is_ok());
+        assert!(config(&at("unix:/run/smartspk/up.sock")).check().is_ok());
+        assert!(config(&at("systemd")).check().is_err());
+        for zero in ["concurrent", "per_hour", "max_waiting", "waiting_days"] {
+            assert!(config(&format!("{data}{on}{zero} = 0\n")).check().is_err());
+        }
     }
 
     #[cfg(unix)]

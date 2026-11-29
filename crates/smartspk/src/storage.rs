@@ -4,6 +4,7 @@
 //! smartspk.db          database
 //! blobs/ab/ab12….spk   packages, named by their SHA-256
 //! incoming/            packages that are not complete yet
+//! waiting/             uploaded packages that nobody released yet
 //! smartspk.revision    replaced after every change, so that servers notice
 //! ```
 
@@ -14,7 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest as _, Sha256};
-use smartspk_db::{Database, DbError, Draft, Event, FILE, Release, Sqlite, Stamp};
+use smartspk_db::{Database, DbError, Draft, Event, FILE, Release, Sqlite, Stamp, Waiting};
 use spk_format::printable;
 
 use crate::catalog::{Outcome, Package, Reason, Rejected, blob_path, open_regular, stamp_of};
@@ -25,6 +26,7 @@ use crate::{check, i18n, record, t};
 pub const REVISION: &str = "smartspk.revision";
 const BLOBS: &str = "blobs";
 const INCOMING: &str = "incoming";
+const WAITING: &str = "waiting";
 
 /// Files in `incoming` that are older were left by an interrupted attempt.
 const ABANDONED: Duration = Duration::from_hours(24);
@@ -56,6 +58,7 @@ pub fn explain_db(data: &Path, error: &DbError) -> String {
         DbError::Copy(error) => t!("db-copy", path = path, error = printable(error)),
         DbError::Busy => t!("db-busy", path = path),
         DbError::Taken { arch } => t!("db-taken", arch = printable(arch)),
+        DbError::NameTaken => t!("token-name-taken"),
         DbError::Missing => t!("db-missing"),
         DbError::Other(error) => t!("db-other", path = path, error = printable(error)),
     }
@@ -100,7 +103,7 @@ pub fn prepare(data: &Path) -> Result<PathBuf, String> {
     }
     let data = std::fs::canonicalize(data).map_err(|error| explain(data, &error))?;
     check_folder(&data)?;
-    for name in [BLOBS, INCOMING] {
+    for name in [BLOBS, INCOMING, WAITING] {
         let folder = data.join(name);
         match std::fs::create_dir(&folder) {
             Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
@@ -251,6 +254,117 @@ impl Drop for Incoming {
     }
 }
 
+/// A file in `incoming` that was examined and may become a release.
+struct Complete {
+    package: Arc<Package>,
+    temporary: Incoming,
+}
+
+impl Complete {
+    fn release(&self) -> Release {
+        let spk = &self.package.spk;
+        let mut archs = spk.archs();
+        archs.sort();
+        archs.dedup();
+        Release {
+            package: spk.package().to_owned(),
+            version: spk.version().to_owned(),
+            archs,
+            sha256: spk.sha256.clone(),
+            size: spk.size,
+            withdrawn: false,
+            added: now(),
+        }
+    }
+}
+
+/// A package that arrives piece by piece. Dropped, nothing of it is left.
+pub struct Upload {
+    file: File,
+    temporary: Incoming,
+    hash: Sha256,
+    size: u64,
+    expected: u64,
+}
+
+impl std::fmt::Debug for Upload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Upload({} of {})", self.size, self.expected)
+    }
+}
+
+impl Upload {
+    /// Never more than what was announced.
+    pub fn write(&mut self, part: &[u8]) -> std::io::Result<()> {
+        let size = self.size.saturating_add(part.len() as u64);
+        if size > self.expected {
+            return Err(std::io::ErrorKind::FileTooLarge.into());
+        }
+        self.file.write_all(part)?;
+        self.hash.update(part);
+        self.size = size;
+        Ok(())
+    }
+
+    /// What is still to come.
+    pub fn missing(&self) -> u64 {
+        self.expected.saturating_sub(self.size)
+    }
+}
+
+/// How an upload ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Held {
+    New(Waiting),
+    /// Exactly this file is waiting already.
+    Known(Waiting),
+    /// The version exists, with another content or released already.
+    Exists(String),
+    /// The token does not cover this package.
+    Forbidden,
+    Refused(String),
+}
+
+/// How a token appears in the audit log.
+pub fn actor_of(token: &str) -> String {
+    format!("token {token}")
+}
+
+fn local_actor() -> String {
+    uid().map_or_else(|| "?".to_owned(), |uid| format!("uid {uid}"))
+}
+
+fn subject(release: &Release) -> String {
+    format!(
+        "{} {} ({})",
+        release.package,
+        release.version,
+        release.archs.join(" ")
+    )
+}
+
+/// What a waiting package becomes.
+fn release_of(held: &Waiting) -> Release {
+    Release {
+        package: held.package.clone(),
+        version: held.version.clone(),
+        archs: held.archs.clone(),
+        sha256: held.sha256.clone(),
+        size: held.size,
+        withdrawn: false,
+        added: now(),
+    }
+}
+
+/// The architecture for which the same version exists already.
+fn taken(known: &[Release], release: &Release) -> Option<String> {
+    known.iter().find_map(|other| {
+        let same = other.package == release.package && other.version == release.version;
+        let mut both = other.archs.iter().filter(|a| release.archs.contains(a));
+        if same { both.next().cloned() } else { None }
+    })
+}
+
 impl Storage {
     /// Opens a prepared data folder.
     pub fn open(data: &Path) -> Result<Self, String> {
@@ -272,7 +386,10 @@ impl Storage {
     }
 
     pub fn draft(action: &str, subject: String, detail: String) -> Draft {
-        let actor = uid().map_or_else(|| "?".to_owned(), |uid| format!("uid {uid}"));
+        Self::draft_by(local_actor(), action, subject, detail)
+    }
+
+    pub fn draft_by(actor: String, action: &str, subject: String, detail: String) -> Draft {
         Draft {
             time: now(),
             actor,
@@ -298,69 +415,41 @@ impl Storage {
         added: i64,
         withdrawn: bool,
     ) -> Result<Added, String> {
-        self.clean_incoming();
-        let incoming = self.data.join(INCOMING);
-        let failed = |error: &std::io::Error| explain(&incoming, error);
-        let (mut file, mut temporary) = self.new_incoming()?;
+        let (mut file, temporary) = self.new_incoming()?;
         let copied = copy(source, &mut file, limits.max_spk_bytes);
         let (size, sha256) = match copied {
             Ok(result) => result,
             Err(error) if error.kind() == std::io::ErrorKind::FileTooLarge => {
                 return Ok(Added::Refused(t!("archive-too-large")));
             }
-            Err(error) => return Err(failed(&error)),
+            Err(error) => return Err(explain(&self.data.join(INCOMING), &error)),
         };
-        make_read_only(&file).map_err(|e| failed(&e))?;
-        file.sync_all().map_err(|e| failed(&e))?;
-        // From here on only our own copy counts.
-        let (file, stamp) = open_regular(&temporary.path).map_err(|e| failed(&e))?;
-        let package = match check::check(&self.program, file, &temporary.path, stamp, limits) {
-            Outcome::Offered(package) => package,
-            Outcome::Refused(reason) => {
-                let path = temporary.path.clone();
-                let rejected = Rejected { path, reason };
-                return Ok(Added::Refused(rejected.describe(i18n::language())));
-            }
+        let mut complete = match self.complete(file, temporary, size, &sha256, limits)? {
+            Ok(complete) => complete,
+            Err(refused) => return Ok(Added::Refused(refused)),
         };
-        // The process that examined it is not believed blindly.
-        if package.spk.sha256 != sha256 || package.spk.size != size {
-            return Ok(Added::Refused(t!("reject-crashed")));
-        }
-        let mut archs = package.spk.archs();
-        archs.sort();
-        archs.dedup();
         let release = Release {
-            package: package.spk.package().to_owned(),
-            version: package.spk.version().to_owned(),
-            archs,
-            sha256,
-            size,
             withdrawn,
             added,
+            ..complete.release()
         };
+        let package = Arc::clone(&complete.package);
         let known = self.db.releases().map_err(|e| self.explain(&e))?;
         if known.iter().any(|r| r.sha256 == release.sha256) {
             return Ok(Added::Known(package));
         }
-        let taken = known.iter().find_map(|other| {
-            let same = other.package == release.package && other.version == release.version;
-            let mut both = other.archs.iter().filter(|a| release.archs.contains(a));
-            if same { both.next() } else { None }
-        });
-        if let Some(arch) = taken {
-            return Ok(Added::Refused(already_there(&release, arch)));
+        if let Some(arch) = taken(&known, &release) {
+            return Ok(Added::Refused(already_there(&release, &arch)));
         }
         // First the file, then the entry: what is listed is there.
         let blob = blob_path(&self.blobs(), &release.sha256);
-        self.keep(&mut temporary, &blob)
+        self.keep(&mut complete.temporary, &blob)
             .map_err(|error| explain(&blob, &error))?;
-        let subject = format!(
-            "{} {} ({})",
-            release.package,
-            release.version,
-            release.archs.join(" ")
+        let draft = Self::draft(
+            action,
+            subject(&release),
+            format!("sha256 {}", release.sha256),
         );
-        let draft = Self::draft(action, subject, format!("sha256 {}", release.sha256));
         let bytes = record::encode(&Outcome::Offered(Arc::clone(&package)));
         match self.db.add(&release, &bytes, &draft) {
             Ok(()) => {}
@@ -375,7 +464,186 @@ impl Storage {
         Ok(Added::New(package))
     }
 
+    /// Examines a file in `incoming` that was written completely. The inner
+    /// error says why the package is refused.
+    fn complete(
+        &self,
+        file: File,
+        temporary: Incoming,
+        size: u64,
+        sha256: &str,
+        limits: &LimitsConfig,
+    ) -> Result<Result<Complete, String>, String> {
+        let incoming = self.data.join(INCOMING);
+        let failed = |error: &std::io::Error| explain(&incoming, error);
+        make_read_only(&file).map_err(|e| failed(&e))?;
+        file.sync_all().map_err(|e| failed(&e))?;
+        drop(file);
+        // From here on only our own copy counts.
+        let (file, stamp) = open_regular(&temporary.path).map_err(|e| failed(&e))?;
+        let package = match check::check(&self.program, file, &temporary.path, stamp, limits) {
+            Outcome::Offered(package) => package,
+            Outcome::Refused(reason) => {
+                let path = temporary.path.clone();
+                let rejected = Rejected { path, reason };
+                return Ok(Err(rejected.describe(i18n::language())));
+            }
+        };
+        // The process that examined it is not believed blindly.
+        if package.spk.sha256 != sha256 || package.spk.size != size {
+            return Ok(Err(t!("reject-crashed")));
+        }
+        Ok(Ok(Complete { package, temporary }))
+    }
+
+    /// Where a package is that nobody released yet.
+    pub fn waiting_path(&self, sha256: &str) -> PathBuf {
+        self.data.join(WAITING).join(format!("{sha256}.spk"))
+    }
+
+    /// Starts to take a package over piece by piece.
+    pub fn begin_upload(&self, size: u64) -> Result<Upload, String> {
+        let (file, temporary) = self.new_incoming()?;
+        Ok(Upload {
+            file,
+            temporary,
+            hash: Sha256::new(),
+            size: 0,
+            expected: size,
+        })
+    }
+
+    /// Examines an upload and puts it into quarantine. `allowed` says whether
+    /// this package may be uploaded, and whether its name is known already.
+    pub fn finish_upload(
+        &mut self,
+        upload: Upload,
+        limits: &LimitsConfig,
+        token: &str,
+        allowed: impl FnOnce(&str, bool) -> bool,
+    ) -> Result<Held, String> {
+        if upload.size != upload.expected {
+            return Ok(Held::Refused(t!("archive-truncated")));
+        }
+        let sha256 = hex(&upload.hash.finalize());
+        let done = self.complete(upload.file, upload.temporary, upload.size, &sha256, limits)?;
+        let mut complete = match done {
+            Ok(complete) => complete,
+            Err(refused) => return Ok(Held::Refused(refused)),
+        };
+        let release = complete.release();
+        let known = self.db.releases().map_err(|e| self.explain(&e))?;
+        let exists = known.iter().any(|r| r.package == release.package);
+        if !allowed(&release.package, exists) {
+            return Ok(Held::Forbidden);
+        }
+        // Names that differ only in case are a mistake or a trap.
+        let twin = known.iter().find(|r| {
+            r.package != release.package && r.package.eq_ignore_ascii_case(&release.package)
+        });
+        if let Some(twin) = twin {
+            let other = printable(&twin.package);
+            return Ok(Held::Refused(t!("upload-twin", package = other)));
+        }
+        let waiting = self.db.waiting().map_err(|e| self.explain(&e))?;
+        if let Some(same) = waiting.iter().find(|w| w.sha256 == release.sha256) {
+            return Ok(Held::Known(same.clone()));
+        }
+        if let Some(arch) = taken(&known, &release) {
+            return Ok(Held::Exists(already_there(&release, &arch)));
+        }
+        let held = Waiting {
+            package: release.package.clone(),
+            version: release.version.clone(),
+            archs: release.archs.clone(),
+            sha256: release.sha256.clone(),
+            size: release.size,
+            uploaded: now(),
+            token: token.to_owned(),
+        };
+        let path = self.waiting_path(&held.sha256);
+        self.move_to(&mut complete.temporary, &path)
+            .map_err(|error| explain(&path, &error))?;
+        let bytes = record::encode(&Outcome::Offered(Arc::clone(&complete.package)));
+        let detail = format!("sha256 {}", held.sha256);
+        let draft = Self::draft_by(actor_of(token), "upload", subject(&release), detail);
+        match self.db.hold(&held, &bytes, &draft) {
+            Ok(()) => Ok(Held::New(held)),
+            Err(DbError::Taken { arch }) => Ok(Held::Exists(already_there(&release, &arch))),
+            Err(error) => Err(self.explain(&error)),
+        }
+    }
+
+    /// What is waiting under this number.
+    pub fn held(&mut self, sha256: &str) -> Result<Option<Waiting>, String> {
+        let all = self.db.waiting().map_err(|e| self.explain(&e))?;
+        Ok(all.into_iter().find(|w| w.sha256 == sha256))
+    }
+
+    /// Releases a package that is waiting. What was examined is exactly what is
+    /// released: its content is compared once more.
+    pub fn approve(&mut self, held: &Waiting, actor: Option<String>) -> Result<(), String> {
+        let release = release_of(held);
+        let known = self.db.releases().map_err(|e| self.explain(&e))?;
+        if let Some(arch) = taken(&known, &release) {
+            return Err(already_there(&release, &arch));
+        }
+        let expected = (held.size, held.sha256.clone());
+        let blob = blob_path(&self.blobs(), &held.sha256);
+        let path = self.waiting_path(&held.sha256);
+        let sound = |path: &Path| hash(path).is_ok_and(|found| found == expected);
+        if sound(&path) {
+            let mut file = Incoming {
+                path: path.clone(),
+                kept: true,
+            };
+            self.keep(&mut file, &blob)
+                .map_err(|error| explain(&blob, &error))?;
+        // An interrupted attempt has moved it already.
+        } else if !sound(&blob) {
+            let file = spk_format::printable_path(&path);
+            return Err(t!("verify-changed", file = file));
+        }
+        let actor = actor.unwrap_or_else(local_actor);
+        let detail = format!("sha256 {}", held.sha256);
+        let draft = Self::draft_by(actor, "release", subject(&release), detail);
+        self.db
+            .promote(&held.sha256, now(), &draft)
+            .map_err(|e| self.explain(&e))?;
+        self.announce()
+    }
+
+    /// Throws away a package that is waiting. It was never offered to anybody,
+    /// so its version is free again.
+    pub fn discard(
+        &mut self,
+        held: &Waiting,
+        action: &str,
+        actor: Option<String>,
+    ) -> Result<(), String> {
+        let actor = actor.unwrap_or_else(local_actor);
+        let detail = format!("sha256 {}", held.sha256);
+        let draft = Self::draft_by(actor, action, subject(&release_of(held)), detail);
+        self.db
+            .discard(&held.sha256, &draft)
+            .map_err(|e| self.explain(&e))?;
+        // The entry decides. A file without one is harmless.
+        let _ = std::fs::remove_file(self.waiting_path(&held.sha256));
+        Ok(())
+    }
+
+    /// Bytes that are free on the drive of the data folder.
+    pub fn free_bytes(&self) -> u64 {
+        #[cfg(unix)]
+        {
+            rustix::fs::statvfs(&self.data).map_or(0, |fs| fs.f_bavail.saturating_mul(fs.f_frsize))
+        }
+        #[cfg(not(unix))]
+        u64::MAX
+    }
+
     fn new_incoming(&self) -> Result<(File, Incoming), String> {
+        self.clean_incoming();
         let folder = self.data.join(INCOMING);
         for attempt in 0..100u32 {
             let path = folder.join(format!("{}-{attempt}.part", std::process::id()));
@@ -406,18 +674,22 @@ impl Storage {
         }
     }
 
-    /// Moves a complete file to its place and makes that permanent.
+    /// Moves a complete file into the storage and makes that permanent.
     fn keep(&self, temporary: &mut Incoming, blob: &Path) -> std::io::Result<()> {
         let folder = blob.parent().unwrap_or(&self.data);
         match std::fs::create_dir(folder) {
             Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => return Err(error),
             _ => {}
         }
-        // Replaces at most a file of the same content, or what is left of one.
-        std::fs::rename(&temporary.path, blob)?;
-        temporary.kept = true;
-        sync_folder(folder)?;
+        self.move_to(temporary, blob)?;
         sync_folder(&self.blobs())
+    }
+
+    fn move_to(&self, temporary: &mut Incoming, place: &Path) -> std::io::Result<()> {
+        // Replaces at most a file of the same content, or what is left of one.
+        std::fs::rename(&temporary.path, place)?;
+        temporary.kept = true;
+        sync_folder(place.parent().unwrap_or(&self.data))
     }
 
     /// Tells running servers that something changed.
@@ -448,15 +720,16 @@ impl Storage {
     }
 
     /// Withdraws a release or takes that back. The file stays either way.
-    pub fn set_withdrawn(&mut self, release: &Release, withdrawn: bool) -> Result<(), String> {
+    pub fn set_withdrawn(
+        &mut self,
+        release: &Release,
+        withdrawn: bool,
+        actor: Option<String>,
+    ) -> Result<(), String> {
         let action = if withdrawn { "yank" } else { "unyank" };
-        let subject = format!(
-            "{} {} ({})",
-            release.package,
-            release.version,
-            release.archs.join(" ")
-        );
-        let draft = Self::draft(action, subject, format!("sha256 {}", release.sha256));
+        let actor = actor.unwrap_or_else(local_actor);
+        let detail = format!("sha256 {}", release.sha256);
+        let draft = Self::draft_by(actor, action, subject(release), detail);
         self.db
             .set_withdrawn(&release.sha256, withdrawn, &draft)
             .map_err(|e| self.explain(&e))?;
@@ -499,6 +772,38 @@ impl Storage {
                 Err(_) => problems.push(Problem::Missing(name)),
             }
             known.insert(path);
+        }
+        for held in self.db.waiting().map_err(|e| self.explain(&e))? {
+            let path = self.waiting_path(&held.sha256);
+            let name = printable(&format!(
+                "{} {} ({})",
+                held.package,
+                held.version,
+                path.display()
+            ));
+            let expected = (held.size, held.sha256.clone());
+            match hash(&path) {
+                Ok(found) if found == expected => {}
+                Ok(_) => problems.push(Problem::Changed(name)),
+                Err(_) => {
+                    // An interrupted release has moved it already.
+                    let blob = blob_path(&blobs, &held.sha256);
+                    if hash(&blob).is_ok_and(|found| found == expected) {
+                        known.insert(blob);
+                    } else {
+                        problems.push(Problem::Missing(name));
+                    }
+                }
+            }
+            known.insert(path);
+        }
+        let waiting = std::fs::read_dir(self.data.join(WAITING))
+            .into_iter()
+            .flatten();
+        for path in waiting.flatten().map(|file| file.path()) {
+            if !known.contains(&path) {
+                problems.push(Problem::Orphan(spk_format::printable_path(&path)));
+            }
         }
         for folder in std::fs::read_dir(&blobs)
             .map_err(|error| explain(&blobs, &error))?
@@ -557,6 +862,7 @@ mod tests {
     use crate::catalog::read_package;
     use crate::catalog::tests::{info, write};
     use crate::check::tests::impostor;
+    use smartspk_db::Token;
 
     fn opened(dir: &Path) -> Storage {
         use std::os::unix::fs::DirBuilderExt;
@@ -565,7 +871,7 @@ mod tests {
             .mode(0o700)
             .create(&data)
             .unwrap();
-        for name in [BLOBS, INCOMING] {
+        for name in [BLOBS, INCOMING, WAITING] {
             std::fs::DirBuilder::new()
                 .mode(0o700)
                 .create(data.join(name))
@@ -626,6 +932,7 @@ mod tests {
     struct Witness {
         inner: Box<dyn Database>,
         blobs: PathBuf,
+        waiting: PathBuf,
         fails: bool,
     }
 
@@ -665,6 +972,48 @@ mod tests {
 
         fn record(&mut self, sha256: &str) -> Result<Option<Vec<u8>>, DbError> {
             self.inner.record(sha256)
+        }
+
+        fn add_token(&mut self, token: &Token, draft: &Draft) -> Result<(), DbError> {
+            self.inner.add_token(token, draft)
+        }
+
+        fn tokens(&mut self) -> Result<Vec<Token>, DbError> {
+            self.inner.tokens()
+        }
+
+        fn token(&mut self, hash: &str) -> Result<Option<Token>, DbError> {
+            self.inner.token(hash)
+        }
+
+        fn revoke_token(&mut self, name: &str, draft: &Draft) -> Result<(), DbError> {
+            self.inner.revoke_token(name, draft)
+        }
+
+        fn hold(&mut self, held: &Waiting, record: &[u8], draft: &Draft) -> Result<(), DbError> {
+            let path = self.waiting.join(format!("{}.spk", held.sha256));
+            let found = hash(&path).unwrap();
+            assert_eq!(found, (held.size, held.sha256.clone()));
+            if self.fails {
+                return Err(DbError::Busy);
+            }
+            self.inner.hold(held, record, draft)
+        }
+
+        fn waiting(&mut self) -> Result<Vec<Waiting>, DbError> {
+            self.inner.waiting()
+        }
+
+        fn promote(&mut self, sha256: &str, added: i64, draft: &Draft) -> Result<(), DbError> {
+            hash(&blob_path(&self.blobs, sha256)).unwrap();
+            if self.fails {
+                return Err(DbError::Busy);
+            }
+            self.inner.promote(sha256, added, draft)
+        }
+
+        fn discard(&mut self, sha256: &str, draft: &Draft) -> Result<(), DbError> {
+            self.inner.discard(sha256, draft)
         }
 
         fn log(&mut self, draft: &Draft) -> Result<(), DbError> {
@@ -711,6 +1060,7 @@ mod tests {
             program: impostor(dir.path(), &script),
             db: Box::new(Witness {
                 blobs: storage.blobs(),
+                waiting: storage.data.join(WAITING),
                 inner: storage.db,
                 fails: true,
             }),
@@ -727,12 +1077,49 @@ mod tests {
         let inner = Sqlite::open(&storage.data).unwrap();
         storage.db = Box::new(Witness {
             blobs: storage.blobs(),
+            waiting: storage.data.join(WAITING),
             inner: Box::new(inner),
             fails: false,
         });
         let added = storage.add(&path, &limits).unwrap();
         assert!(matches!(added, Added::New(_)), "{added:?}");
         assert_eq!(storage.verify().unwrap(), []);
+    }
+
+    /// A sound package that is shorter than what was announced: somebody lost a
+    /// part of something else.
+    #[test]
+    fn an_upload_has_exactly_the_announced_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let limits = LimitsConfig::default();
+        let path = write(dir.path(), "a.spk", &info("demo", "1.0-1", ""));
+        let outcome = Outcome::of(read_package(&path, &limits));
+        std::fs::write(dir.path().join("answer"), record::encode(&outcome)).unwrap();
+        let mut storage = opened(dir.path());
+        let script = format!("cat {}/answer", dir.path().display());
+        storage.program = impostor(dir.path(), &script);
+        let wish = crate::token::Wish {
+            name: "ci".into(),
+            rights: vec![crate::token::UPLOAD.into()],
+            packages: vec!["demo".into()],
+            days: 1,
+            ..crate::token::Wish::default()
+        };
+        let secret = crate::token::Secret::generate().unwrap();
+        let draft = Storage::draft("token-create", String::new(), String::new());
+        let token = wish.grant(&secret).unwrap();
+        storage.db.add_token(&token, &draft).unwrap();
+        let content = std::fs::read(&path).unwrap();
+        let mut try_with = |announced: u64| {
+            let mut upload = storage.begin_upload(announced).unwrap();
+            upload.write(&content).unwrap();
+            assert_eq!(upload.missing(), announced - content.len() as u64);
+            let held = storage.finish_upload(upload, &limits, "ci", |_, _| true);
+            held.unwrap()
+        };
+        let size = content.len() as u64;
+        assert!(matches!(try_with(size + 1), Held::Refused(_)));
+        assert!(matches!(try_with(size), Held::New(_)));
     }
 
     #[test]

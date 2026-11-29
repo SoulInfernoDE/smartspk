@@ -33,6 +33,9 @@ pub fn examine(config: &Config) -> Vec<(Mark, String)> {
     if let Some(data) = &config.data {
         storage(data, &mut out);
     }
+    if config.uploads.enabled {
+        uploads(config, &mut out);
+    }
     out
 }
 
@@ -58,10 +61,35 @@ fn storage(data: &Path, out: &mut Vec<(Mark, String)>) {
             withdrawn = withdrawn
         );
         out.push((Mark::Good, text));
+        let waiting = storage.db.waiting().map_err(|e| storage.explain(&e))?;
+        if !waiting.is_empty() {
+            let count = waiting.len();
+            out.push((Mark::Note, t!("doctor-waiting", count = count)));
+        }
+        let now = storage::now();
+        let tokens = storage.db.tokens().map_err(|e| storage.explain(&e))?;
+        let soon = now.saturating_add(14 * crate::token::DAY);
+        for token in tokens.iter().filter(|t| !t.revoked && t.expires > now) {
+            let name = spk_format::printable(&token.name);
+            if token.expires < soon {
+                out.push((Mark::Note, t!("doctor-token-expires", name = name)));
+            }
+        }
         Ok(())
     };
     if let Err(error) = look() {
         out.push((Mark::Bad, error));
+    }
+}
+
+fn uploads(config: &Config, out: &mut Vec<(Mark, String)>) {
+    let uploads = &config.uploads;
+    out.push((Mark::Good, t!("doctor-uploads")));
+    if uploads.allow_http {
+        out.push((Mark::Bad, t!("doctor-uploads-http")));
+    }
+    if uploads.allow_from.is_empty() {
+        out.push((Mark::Note, t!("doctor-uploads-everywhere")));
     }
 }
 

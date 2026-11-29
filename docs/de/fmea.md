@@ -10,17 +10,20 @@ Priorität ist *hoch*, wenn S ≥ 9 und (A ≥ 3 oder E ≥ 5), oder wenn RPZ �
 
 **Alle Bewertungen sind Schätzungen.** Sie ordnen die Arbeit und beweisen nichts. Sie werden vor jeder Minor-Version und nach jedem Vorfall überprüft.
 
-Ohne Maßnahmen hoch / mittel / niedrig: 54 / 9 / 0. Mit Maßnahmen: 0 / 5 / 58.
+Ohne Maßnahmen hoch / mittel / niedrig: 61 / 9 / 0. Mit Maßnahmen: 0 / 5 / 65.
 
 ## Upload
 
 | ID | Fehler → Folge | Ursache | S | A·E | RPZ | Maßnahme | Tests | Ab | A·E | RPZ |
 |---|---|---|---|---|---|---|---|---|---|---|
-| U1 | Fremdes SPK unter bekanntem Paketnamen → Schadcode auf vielen Geräten | Gestohlener Token | 10 | 5·7 | **350** hoch | Token je Paket, mit Ablauf und Netz; neue Versionen warten auf Freigabe mit anderem Recht; Meldung | – | 0.3.0 | 2·3 | **60** mittel |
-| U2 | Neuer Paketname kapert ein fremdes Paket → Gerät nimmt das falsche Paket als Aktualisierung | Namen frei wählbar | 10 | 4·6 | **240** hoch | Namen legt nur der Admin an; Sperrliste | – | 0.3.0 | 2·3 | **60** mittel |
+| U1 | Fremdes SPK unter bekanntem Paketnamen → Schadcode auf vielen Geräten | Gestohlener Token | 10 | 5·7 | **350** hoch | Token je Paket, mit Ablauf und Netz; neue Versionen warten auf Freigabe mit anderem Recht; jeder Upload steht im Log | `a_token_is_only_good_for_what_it_says`, `an_upload_waits_until_somebody_else_releases_it`, `an_expired_token_is_worthless`, `a_token_is_only_made_if_it_makes_sense`, `a_token_is_good_only_where_when_and_for_what_it_was_made` | 0.3.0 | 2·3 | **60** mittel |
+| U2 | Neuer Paketname kapert ein fremdes Paket → Gerät nimmt das falsche Paket als Aktualisierung | Namen frei wählbar | 10 | 4·6 | **240** hoch | Namen legt nur der Admin an; Sperrliste | `a_token_is_only_good_for_what_it_says`, `a_token_is_only_made_if_it_makes_sense` | 0.3.0 | 2·3 | **60** mittel |
 | U3 | Vorhandene Version wird ersetzt → Gleiche Version, anderer Inhalt | Fehlende Unveränderlichkeit | 9 | 4·6 | **216** hoch | Eindeutig in der Datenbank, Datei nach SHA-256, nur Zurückziehen | `a_version_is_never_replaced`, `releases_and_the_log_cannot_be_changed_even_directly`, `a_running_server_notices_what_is_stored_and_withdrawn` | 0.2.0 | 1·2 | **18** niedrig |
 | U4 | Abgebrochener Upload wird angeboten → Installation schlägt fehl | Datei vor Abschluss sichtbar | 7 | 5·4 | **140** hoch | Temporäre Datei, fsync, atomares Umbenennen, dann Datenbankeintrag | `an_interrupted_add_is_never_offered`, `first_the_content_then_the_name_then_the_entry`, `packages_with_errors_are_not_stored` | 0.2.0 | 2·2 | **28** niedrig |
-| U5 | Platte läuft voll → Dienst steht | Keine Grenzen | 7 | 6·4 | **168** hoch | Grenzen je Token und gesamt, Mindestplatz, Feed läuft aus dem RAM | – | 0.3.0 | 2·2 | **28** niedrig |
+| U5 | Platte läuft voll → Dienst steht | Keine Grenzen | 7 | 6·4 | **168** hoch | Grenzen je Token und gesamt, Mindestplatz, Feed läuft aus dem RAM | `a_full_drive_stops_uploads_and_nothing_else`, `uploads_are_limited_per_token`, `what_nobody_wants_is_thrown_away_after_some_time` | 0.3.0 | 2·2 | **28** niedrig |
+| U6 | Freigegeben wird etwas anderes als das Geprüfte → Ungeprüftes Paket auf Geräten | Datei oder Eintrag in der Wartezeit verändert | 10 | 3·7 | **210** hoch | Entscheidungen nennen den Inhalt mit SHA-256, die vor der Freigabe neu berechnet wird; Einträge sind unveränderlich | `only_what_was_examined_is_released`, `an_interrupted_release_can_be_repeated`, `promoting_respects_what_was_released_meanwhile` | 0.3.0 | 1·2 | **20** niedrig |
+| U7 | Der Serverprozess wird übernommen und gibt Pakete frei → Schadcode auf vielen Geräten | Der Prozess am Netz entscheidet selbst | 10 | 3·7 | **210** hoch | Der Keeper schlägt den Token bei jeder Handlung nach; die Quarantäne ist für den Server unerreichbar | `the_server_cannot_reach_what_is_waiting`, `a_token_is_only_good_for_what_it_says`, `the_keeper_believes_nobody` | 0.3.0 | 2·2 | **40** niedrig |
+| U8 | Langsame, abgebrochene oder gleichzeitige Uploads stören einander oder den Feed → Keine Uploads, keine Aktualisierungen | Eine Verbindung für alles, keine Grenzen | 6 | 5·5 | **150** hoch | Eigene Verbindung zwischen den Prozessen, Grenzen für Zeit, Tempo und Anzahl, Aufgegebenes wird entfernt | `several_uploads_at_once_do_not_mix`, `an_interrupted_upload_leaves_nothing`, `large_packages_arrive_in_pieces_and_complete`, `packages_with_errors_are_refused_with_a_reason` | 0.3.0 | 2·2 | **24** niedrig |
 
 ## Pakete lesen und prüfen
 
@@ -66,9 +69,13 @@ Ohne Maßnahmen hoch / mittel / niedrig: 54 / 9 / 0. Mit Maßnahmen: 0 / 5 / 58.
 
 | ID | Fehler → Folge | Ursache | S | A·E | RPZ | Maßnahme | Tests | Ab | A·E | RPZ |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Z1 | Token im Klartext gespeichert oder protokolliert → Missbrauch nach Datenleck | Programmierfehler | 9 | 3·6 | **162** hoch | Nur Hash, eigener Typ ohne Ausgabe, erkennbares Präfix für Secret-Scanner | – | 0.3.0 | 1·2 | **18** niedrig |
+| Z1 | Token im Klartext gespeichert oder protokolliert → Missbrauch nach Datenleck | Programmierfehler | 9 | 3·6 | **162** hoch | Nur Hash, eigener Typ ohne Ausgabe, erkennbares Präfix für Secret-Scanner | `a_token_is_shown_once_and_stored_nowhere`, `tokens_are_random_recognizable_and_have_no_output` | 0.3.0 | 1·2 | **18** niedrig |
 | Z2 | Gefälschtes OIDC-Token akzeptiert → Fremde CI veröffentlicht | Aussteller, Empfänger oder Repository nicht gebunden | 10 | 3·6 | **180** hoch | Feste Aussteller, Empfänger, Repository-ID, Workflow, Umgebung; nur asymmetrische Verfahren | – | 0.7.0 | 1·2 | **20** niedrig |
 | Z3 | Grenzen werden über X-Forwarded-For umgangen → Überlast, Netzbeschränkung umgangen | Proxy-Kette falsch ausgewertet | 6 | 5·5 | **150** hoch | Kopfzeile zählt nur von genannten Proxys, von rechts; IPv6 je /64 | `forwarded_addresses_count_only_from_trusted_proxies`, `ipv6_clients_share_the_limit_of_their_network`, `networks_and_rates_are_limited` | 0.1.0 | 2·2 | **24** niedrig |
+| Z4 | Ein Token wird erraten → Fremde Pakete werden hochgeladen oder freigegeben | Kurze oder vorhersagbare Geheimnisse, keine Grenze | 9 | 4·6 | **216** hoch | 256 zufällige Bits, Prüfsumme, zehn Fehlversuche je Minute und Adresse | `guessing_is_stopped_early`, `asking_counts_nothing`, `tokens_are_random_recognizable_and_have_no_output` | 0.3.0 | 1·2 | **18** niedrig |
+| Z5 | Wer hochlädt, gibt auch frei → Kein zweiter Blick auf ein Paket | Ein Geheimnis für alles | 9 | 4·7 | **252** hoch | Ein Token kann nicht beide Rechte haben und ist nachträglich nicht änderbar | `a_token_is_only_made_if_it_makes_sense`, `an_upload_waits_until_somebody_else_releases_it`, `tokens_and_the_quarantine_cannot_be_changed_even_directly` | 0.3.0 | 2·2 | **36** niedrig |
+| Z6 | Ein Token reist unverschlüsselt → Er wird gelesen und missbraucht | Server ohne https | 9 | 5·6 | **270** hoch | Uploads sind ab Werk aus und starten ohne https nicht; nur eine eigene Entscheidung ändert das | `uploads_take_a_decision`, `uploads_are_off_unless_switched_on` | 0.3.0 | 2·3 | **54** niedrig |
+| Z7 | Ein widerrufener Token gilt wieder → Missbrauch nach einem bemerkten Diebstahl | Ein altes Backup wird eingespielt | 9 | 4·6 | **216** hoch | Tokens sind nicht Teil eines Backups, und ein Widerruf ist endgültig | `tokens_do_not_come_back_with_a_backup`, `tokens_and_the_quarantine_cannot_be_changed_even_directly` | 0.3.0 | 1·2 | **18** niedrig |
 
 ## MCP
 

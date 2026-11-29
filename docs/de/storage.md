@@ -22,6 +22,8 @@ verweigert smartspk.
 | `smartspk add DATEI…` | Prüft Pakete und übernimmt eine Kopie |
 | `smartspk list` | Zeigt, was abgelegt ist |
 | `smartspk yank PAKET VERSION` | Zieht eine Version zurück; `unyank` hebt das auf |
+| `smartspk waiting` | Zeigt Uploads; `approve` und `reject` entscheiden, siehe [Uploads](uploads.md) |
+| `smartspk token` | Verwaltet Tokens für Uploads |
 | `smartspk audit` | Zeigt, wer wann was getan hat |
 | `smartspk verify` | Untersucht die Datenbank und liest jedes abgelegte Paket |
 | `smartspk backup ORDNER` | Schreibt ein Backup und liest es zurück |
@@ -89,6 +91,8 @@ smartspk verify --data ./probe
 smartspk list --data ./probe
 ```
 
+Tokens und was noch niemand freigegeben hat, gehören nicht zum Backup.
+
 Jedes Paket wird beim Einspielen erneut geprüft. Eine einzelne Backup-Datei statt
 des Ordners stellt einen älteren Stand her.
 
@@ -96,8 +100,8 @@ des Ordners stellt einen älteren Stand her.
 
 | Prozess | Darf | Darf nicht |
 |---|---|---|
-| Server | mit dem Netz sprechen, Pakete lesen | schreiben, Programme starten, die Datenbank lesen |
-| Keeper | im Datenordner schreiben, Pakete im Ordner lesen | das Netz benutzen, alles andere |
+| Server | mit dem Netz sprechen, freigegebene Pakete lesen | schreiben, Programme starten, Datenbank oder Quarantäne lesen |
+| Keeper | im Datenordner schreiben, Pakete im Ordner lesen, Tokens prüfen | das Netz benutzen, alles andere |
 | Prüfung, je Paket einer | die eine geöffnete Datei lesen | etwas öffnen, schreiben, das Netz benutzen |
 
 Der Server fragt den Keeper, und keiner glaubt dem anderen blind. Geht der Keeper

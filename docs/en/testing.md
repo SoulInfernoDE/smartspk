@@ -22,6 +22,11 @@ of the database and every byte of a backup file is damaged, the time stamp of a
 changed package is reset, and the process that examines packages hangs, fails and
 lies.
 
+Uploads are tried with wrong, expired, revoked and foreign tokens, in many and few
+pieces, interrupted at several places and by killing the server, with a full drive,
+with files that change while they wait, and with messages a server that was taken over
+could send. The same happens with the `.deb` on four distributions and with the image.
+
 ## Tried by hand
 
 - **Package Center of Virtual DSM 7.4.1:** list, icons and filtering by platform,
@@ -50,6 +55,8 @@ lies.
   read-only, without capabilities, as an ordinary user, with and without a
   configuration and a data folder. A package of 1 GB is checked and stored within a
   limit of 128 MB. 0.1.0 was published without that and did not start without one.
+- **A large upload:** 1 GB takes 5.5 s over loopback; the server then needs 11 MB of
+  memory and the keeper 9 MB.
 - **The files of release 0.1.0:** checksums and attestations are valid, and a
   changed file is noticed.
 - **Disk access:** in the idle state, and while lists are requested, the kernel
@@ -60,6 +67,7 @@ lies.
 ## Not tested yet
 
 - Clicking through Package Center; the tests called the interfaces behind it.
+- Uploads with a real build of spksrc; what it sends was rebuilt from its source.
 - Power failures and faulty disks; only killed processes and damaged files.
 - Real Synology devices and other DSM versions; arm64 beyond the automatic tests.
 - The compose file and reverse proxies, including nginx with a Unix socket.

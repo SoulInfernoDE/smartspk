@@ -13,9 +13,9 @@ since = "0.3.0"
 severity = 10
 before = { occurrence = 5, detection = 7 }
 after = { occurrence = 2, detection = 3 }
-tests = []
-en = { failure = "Foreign SPK under a known package name", effect = "Malicious code on many devices", cause = "Stolen token", measure = "Tokens per package, with expiry and network; new versions wait for a release with another right; notification" }
-de = { failure = "Fremdes SPK unter bekanntem Paketnamen", effect = "Schadcode auf vielen Geräten", cause = "Gestohlener Token", measure = "Token je Paket, mit Ablauf und Netz; neue Versionen warten auf Freigabe mit anderem Recht; Meldung" }
+tests = ["crates/smartspk/tests/uploads.rs::a_token_is_only_good_for_what_it_says", "crates/smartspk/tests/uploads.rs::an_upload_waits_until_somebody_else_releases_it", "crates/smartspk/tests/uploads.rs::an_expired_token_is_worthless", "crates/smartspk/src/token.rs::a_token_is_only_made_if_it_makes_sense", "crates/smartspk/src/token.rs::a_token_is_good_only_where_when_and_for_what_it_was_made"]
+en = { failure = "Foreign SPK under a known package name", effect = "Malicious code on many devices", cause = "Stolen token", measure = "Tokens per package, with expiry and network; new versions wait for a release with another right; every upload is reported in the log" }
+de = { failure = "Fremdes SPK unter bekanntem Paketnamen", effect = "Schadcode auf vielen Geräten", cause = "Gestohlener Token", measure = "Token je Paket, mit Ablauf und Netz; neue Versionen warten auf Freigabe mit anderem Recht; jeder Upload steht im Log" }
 
 [[area.row]]
 id = "U2"
@@ -23,7 +23,7 @@ since = "0.3.0"
 severity = 10
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 2, detection = 3 }
-tests = []
+tests = ["crates/smartspk/tests/uploads.rs::a_token_is_only_good_for_what_it_says", "crates/smartspk/src/token.rs::a_token_is_only_made_if_it_makes_sense"]
 en = { failure = "A new package name captures a foreign package", effect = "A device takes the wrong package as an update", cause = "Names can be chosen freely", measure = "Only the admin creates names; list of blocked names" }
 de = { failure = "Neuer Paketname kapert ein fremdes Paket", effect = "Gerät nimmt das falsche Paket als Aktualisierung", cause = "Namen frei wählbar", measure = "Namen legt nur der Admin an; Sperrliste" }
 
@@ -53,9 +53,39 @@ since = "0.3.0"
 severity = 7
 before = { occurrence = 6, detection = 4 }
 after = { occurrence = 2, detection = 2 }
-tests = []
+tests = ["crates/smartspk/tests/uploads.rs::a_full_drive_stops_uploads_and_nothing_else", "crates/smartspk/tests/uploads.rs::uploads_are_limited_per_token", "crates/smartspk/tests/uploads.rs::what_nobody_wants_is_thrown_away_after_some_time"]
 en = { failure = "The disk fills up", effect = "Service stops", cause = "No limits", measure = "Limits per token and in total, minimum free space, feed runs from memory" }
 de = { failure = "Platte läuft voll", effect = "Dienst steht", cause = "Keine Grenzen", measure = "Grenzen je Token und gesamt, Mindestplatz, Feed läuft aus dem RAM" }
+
+[[area.row]]
+id = "U6"
+since = "0.3.0"
+severity = 10
+before = { occurrence = 3, detection = 7 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/uploads.rs::only_what_was_examined_is_released", "crates/smartspk/tests/uploads.rs::an_interrupted_release_can_be_repeated", "crates/smartspk-db/src/sqlite/tests.rs::promoting_respects_what_was_released_meanwhile"]
+en = { failure = "Something else is released than what was examined", effect = "Unchecked package on devices", cause = "File or entry changed while it was waiting", measure = "Decisions name the content by its SHA-256, which is calculated again before the release; entries cannot be changed" }
+de = { failure = "Freigegeben wird etwas anderes als das Geprüfte", effect = "Ungeprüftes Paket auf Geräten", cause = "Datei oder Eintrag in der Wartezeit verändert", measure = "Entscheidungen nennen den Inhalt mit SHA-256, die vor der Freigabe neu berechnet wird; Einträge sind unveränderlich" }
+
+[[area.row]]
+id = "U7"
+since = "0.3.0"
+severity = 10
+before = { occurrence = 3, detection = 7 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk/tests/uploads.rs::the_server_cannot_reach_what_is_waiting", "crates/smartspk/tests/uploads.rs::a_token_is_only_good_for_what_it_says", "crates/smartspk/src/intake.rs::the_keeper_believes_nobody"]
+en = { failure = "The server process is taken over and releases packages", effect = "Malicious code on many devices", cause = "The process for the network decides by itself", measure = "The keeper looks up the token for every action; the quarantine is out of reach of the server" }
+de = { failure = "Der Serverprozess wird übernommen und gibt Pakete frei", effect = "Schadcode auf vielen Geräten", cause = "Der Prozess am Netz entscheidet selbst", measure = "Der Keeper schlägt den Token bei jeder Handlung nach; die Quarantäne ist für den Server unerreichbar" }
+
+[[area.row]]
+id = "U8"
+since = "0.3.0"
+severity = 6
+before = { occurrence = 5, detection = 5 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk/tests/uploads.rs::several_uploads_at_once_do_not_mix", "crates/smartspk/tests/uploads.rs::an_interrupted_upload_leaves_nothing", "crates/smartspk/tests/uploads.rs::large_packages_arrive_in_pieces_and_complete", "crates/smartspk/tests/uploads.rs::packages_with_errors_are_refused_with_a_reason"]
+en = { failure = "Slow, broken or simultaneous uploads disturb each other or the feed", effect = "No uploads, no updates", cause = "One connection for everything, no limits", measure = "A connection of its own between the processes, limits for time, speed and number, what is given up is removed" }
+de = { failure = "Langsame, abgebrochene oder gleichzeitige Uploads stören einander oder den Feed", effect = "Keine Uploads, keine Aktualisierungen", cause = "Eine Verbindung für alles, keine Grenzen", measure = "Eigene Verbindung zwischen den Prozessen, Grenzen für Zeit, Tempo und Anzahl, Aufgegebenes wird entfernt" }
 
 [[area]]
 en = "Reading and checking packages"
@@ -329,7 +359,7 @@ since = "0.3.0"
 severity = 9
 before = { occurrence = 3, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = []
+tests = ["crates/smartspk/tests/uploads.rs::a_token_is_shown_once_and_stored_nowhere", "crates/smartspk/src/token.rs::tokens_are_random_recognizable_and_have_no_output"]
 en = { failure = "Token stored or logged in plain text", effect = "Abuse after a data leak", cause = "Programming error", measure = "Hash only, own type without output, recognizable prefix for secret scanners" }
 de = { failure = "Token im Klartext gespeichert oder protokolliert", effect = "Missbrauch nach Datenleck", cause = "Programmierfehler", measure = "Nur Hash, eigener Typ ohne Ausgabe, erkennbares Präfix für Secret-Scanner" }
 
@@ -352,6 +382,46 @@ after = { occurrence = 2, detection = 2 }
 tests = ["crates/smartspk/src/server.rs::forwarded_addresses_count_only_from_trusted_proxies", "crates/smartspk/src/limiter.rs::ipv6_clients_share_the_limit_of_their_network", "crates/smartspk/tests/program.rs::networks_and_rates_are_limited"]
 en = { failure = "Limits are bypassed with X-Forwarded-For", effect = "Overload, network restriction bypassed", cause = "Proxy chain evaluated wrongly", measure = "Header counts only from named proxies, from the right; IPv6 per /64" }
 de = { failure = "Grenzen werden über X-Forwarded-For umgangen", effect = "Überlast, Netzbeschränkung umgangen", cause = "Proxy-Kette falsch ausgewertet", measure = "Kopfzeile zählt nur von genannten Proxys, von rechts; IPv6 je /64" }
+
+[[area.row]]
+id = "Z4"
+since = "0.3.0"
+severity = 9
+before = { occurrence = 4, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/uploads.rs::guessing_is_stopped_early", "crates/smartspk/src/limiter.rs::asking_counts_nothing", "crates/smartspk/src/token.rs::tokens_are_random_recognizable_and_have_no_output"]
+en = { failure = "A token is guessed", effect = "Foreign packages are uploaded or released", cause = "Short or predictable secrets, no limit", measure = "256 random bits, checksum, ten wrong attempts per minute and address" }
+de = { failure = "Ein Token wird erraten", effect = "Fremde Pakete werden hochgeladen oder freigegeben", cause = "Kurze oder vorhersagbare Geheimnisse, keine Grenze", measure = "256 zufällige Bits, Prüfsumme, zehn Fehlversuche je Minute und Adresse" }
+
+[[area.row]]
+id = "Z5"
+since = "0.3.0"
+severity = 9
+before = { occurrence = 4, detection = 7 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk/src/token.rs::a_token_is_only_made_if_it_makes_sense", "crates/smartspk/tests/uploads.rs::an_upload_waits_until_somebody_else_releases_it", "crates/smartspk-db/src/sqlite/tests.rs::tokens_and_the_quarantine_cannot_be_changed_even_directly"]
+en = { failure = "Whoever uploads also releases", effect = "No second look at a package", cause = "One secret for everything", measure = "A token cannot have both rights and cannot be changed afterwards" }
+de = { failure = "Wer hochlädt, gibt auch frei", effect = "Kein zweiter Blick auf ein Paket", cause = "Ein Geheimnis für alles", measure = "Ein Token kann nicht beide Rechte haben und ist nachträglich nicht änderbar" }
+
+[[area.row]]
+id = "Z6"
+since = "0.3.0"
+severity = 9
+before = { occurrence = 5, detection = 6 }
+after = { occurrence = 2, detection = 3 }
+tests = ["crates/smartspk/src/config.rs::uploads_take_a_decision", "crates/smartspk/tests/uploads.rs::uploads_are_off_unless_switched_on"]
+en = { failure = "A token travels unencrypted", effect = "It is read and abused", cause = "Server without https", measure = "Uploads are off by default and refuse to start without https; only a decision of its own changes that" }
+de = { failure = "Ein Token reist unverschlüsselt", effect = "Er wird gelesen und missbraucht", cause = "Server ohne https", measure = "Uploads sind ab Werk aus und starten ohne https nicht; nur eine eigene Entscheidung ändert das" }
+
+[[area.row]]
+id = "Z7"
+since = "0.3.0"
+severity = 9
+before = { occurrence = 4, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/uploads.rs::tokens_do_not_come_back_with_a_backup", "crates/smartspk-db/src/sqlite/tests.rs::tokens_and_the_quarantine_cannot_be_changed_even_directly"]
+en = { failure = "A revoked token is valid again", effect = "Abuse after a theft that was noticed", cause = "An old backup is restored", measure = "Tokens are not part of a backup, and a revocation cannot be undone" }
+de = { failure = "Ein widerrufener Token gilt wieder", effect = "Missbrauch nach einem bemerkten Diebstahl", cause = "Ein altes Backup wird eingespielt", measure = "Tokens sind nicht Teil eines Backups, und ein Widerruf ist endgültig" }
 
 [[area]]
 en = "MCP"

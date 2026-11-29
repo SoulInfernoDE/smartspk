@@ -3,7 +3,7 @@
 [Deutsch](../de/threat-model.md)
 
 What smartspk protects, against whom, and where the protection ends. Failures
-without an attacker are in the [FMEA](fmea.md). Written for version 0.2; it is
+without an attacker are in the [FMEA](fmea.md). Written for version 0.3; it is
 reviewed before every minor version.
 
 ## What is worth protecting
@@ -35,6 +35,9 @@ whoever may write to the folder or, as its owner, to the data folder.
 | Tampering | Stored package or log changed afterwards | Hash in the name, checksum from the database, chained log, `verify` |
 | Repudiation | Nobody knows who stored or withdrew what | Audit log, every entry contains the hash of the one before |
 | Repudiation | Nobody knows what was delivered or asked | Downloads and MCP calls are logged |
+| Spoofing | Stolen or guessed token | 256 random bits, hash only, rights per package, expiry, networks, limits for attempts; whoever uploads cannot release |
+| Tampering | Something else is released than what was examined | Decisions name the content, which is hashed again before the release |
+| Elevation of privilege | Upload under the name of a foreign package | Names only from whoever runs the server, names of Synology refused |
 | Information disclosure | Files outside of the folder | No links, no paths from requests, file sandbox |
 | Spoofing | Foreign user on a Unix socket | Access rights from the start, the kernel names the user, nobody stands for strangers |
 | Information disclosure | Assistant reads foreign files | Released folders only, uniform answers |
@@ -57,8 +60,10 @@ whoever may write to the folder or, as its owner, to the data folder.
 - **Other package sources on the same device.** DSM takes the highest version of
   a package from any source. A foreign source can therefore offer an update for
   a package that came from yours. Add only sources you trust.
-- **Who may write to the folder** decides what is offered, as long as there are
-  no uploads with rights of their own.
+- **Who may write to the folder** decides what is offered from it. Uploads need a token
+  and a release.
+- **A server that was taken over** sees tokens that pass through it and can use them.
+  It gets nothing from the quarantine, and nothing without a token.
 - **Assistants** can be influenced by texts in packages, see [MCP](mcp.md).
 - **The sandbox** depends on the kernel. Reading outside of the folder is only
   prevented where Landlock is active. The system call filter forbids known calls

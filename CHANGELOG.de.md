@@ -7,6 +7,16 @@ Patch-Versionen bringen nur Korrekturen.
 
 ## Unveröffentlicht
 
+## 0.3.0
+
+- Uploads über HTTP, ab Werk aus: `POST /api/packages`, auch aus spksrc mit
+  `make publish`, und als Action für GitHub.
+- Tokens je Paket, mit Rechten, Ablauf und Netzen: `token create`, `list`, `revoke`.
+  Ein Token kann nicht hochladen und freigeben.
+- Quarantäne: `waiting`, `approve`, `reject`, und dasselbe über HTTP.
+- Grenzen für Uploads, Speicherplatz und falsche Tokens.
+- Die Datenbank wird beim ersten Start aktualisiert; vorher entsteht eine Kopie.
+
 ## 0.2.0
 
 - Ablage: `add`, `list`, `yank`, `unyank`, `audit`, `verify`, `backup`, `restore`.

@@ -50,3 +50,29 @@ concurrent_downloads = 16
 connections = 256
 max_spk_bytes = 2147483648
 max_files = 5000
+
+# Packages sent over the network. They need a data folder and, unless only this
+# machine can connect, an https address in public_url. See docs/en/uploads.md.
+[uploads]
+enabled = false
+
+# An address of their own. Without it, uploads arrive where the feed is.
+# listen = "127.0.0.1:8081"
+
+# Only from these networks, in addition to what a token says.
+# allow_from = ["192.0.2.0/24"]
+
+# Uploads at the same time, per hour and token, and how much of one token may wait.
+concurrent = 4
+per_hour = 60
+max_waiting = 20
+
+# What nobody releases is thrown away after so many days.
+waiting_days = 30
+
+# Everything stored together, and what has to stay free on the drive.
+max_total_bytes = 53687091200
+min_free_bytes = 1073741824
+
+# Accept tokens although public_url is not https. They can then be read on the way.
+# allow_http = false

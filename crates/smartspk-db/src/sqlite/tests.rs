@@ -70,11 +70,147 @@ fn suite(db: &mut dyn Database) {
     let missing = db.set_withdrawn("unknown", true, &draft("yank"));
     assert!(matches!(missing, Err(DbError::Missing)));
 
+    suite_of_tokens(db);
+    suite_of_waiting(db);
     db.log(&draft("backup")).unwrap();
     let events = db.events(0, 100).unwrap();
     let actions: Vec<_> = events.iter().map(|e| e.draft.action.as_str()).collect();
-    assert_eq!(actions, ["add", "add", "yank", "backup"]);
+    let expected = "add add yank token-create token-create token-revoke \
+                    upload upload release reject upload backup";
+    assert_eq!(actions.join(" "), expected);
     assert_eq!(db.events(2, 1).unwrap()[0].seq, 3);
+    db.examine().unwrap();
+}
+
+fn token(name: &str, number: u8) -> Token {
+    Token {
+        name: name.into(),
+        hash: format!("{number:02x}").repeat(32),
+        rights: vec!["upload".into(), "yank".into()],
+        packages: vec!["demo".into(), "other".into()],
+        networks: vec!["192.0.2.0/24".into()],
+        created: 1_800_000_000,
+        expires: 1_800_000_001,
+        revoked: false,
+    }
+}
+
+fn suite_of_tokens(db: &mut dyn Database) {
+    let ci = token("ci", 1);
+    db.add_token(&ci, &draft("token-create")).unwrap();
+    let open = Token {
+        networks: Vec::new(),
+        ..token("open", 2)
+    };
+    db.add_token(&open, &draft("token-create")).unwrap();
+    assert_eq!(db.tokens().unwrap(), [ci.clone(), open.clone()]);
+    assert_eq!(db.token(&ci.hash).unwrap(), Some(ci.clone()));
+    assert_eq!(db.token("unknown").unwrap(), None);
+    let again = db.add_token(&token("ci", 3), &draft("token-create"));
+    assert!(matches!(again, Err(DbError::NameTaken)));
+    db.revoke_token("ci", &draft("token-revoke")).unwrap();
+    assert!(db.token(&ci.hash).unwrap().unwrap().revoked);
+    assert!(!db.token(&open.hash).unwrap().unwrap().revoked);
+    // A name is never free again, so the log stays unambiguous.
+    let again = db.add_token(&token("ci", 3), &draft("token-create"));
+    assert!(matches!(again, Err(DbError::NameTaken)));
+    let missing = db.revoke_token("unknown", &draft("token-revoke"));
+    assert!(matches!(missing, Err(DbError::Missing)));
+}
+
+fn waiting(version: &str, archs: &[&str], number: u8) -> Waiting {
+    let release = release(version, archs, number);
+    Waiting {
+        package: release.package,
+        version: release.version,
+        archs: release.archs,
+        sha256: release.sha256,
+        size: release.size,
+        uploaded: 1_800_000_000,
+        token: "open".into(),
+    }
+}
+
+fn suite_of_waiting(db: &mut dyn Database) {
+    let held = waiting("2.0-1", &["aarch64", "x86_64"], 20);
+    db.hold(&held, b"held", &draft("upload")).unwrap();
+    assert_eq!(db.waiting().unwrap(), std::slice::from_ref(&held));
+    // Neither beside another waiting one nor beside a release.
+    for (version, number) in [("2.0-1", 21), ("1.0-1", 22)] {
+        let other = waiting(version, &["i686", "x86_64"], number);
+        let refused = db.hold(&other, b"", &draft("upload"));
+        assert!(matches!(refused, Err(DbError::Taken { arch }) if !arch.is_empty()));
+    }
+    let unwanted = waiting("2.0-1", &["i686"], 23);
+    db.hold(&unwanted, b"", &draft("upload")).unwrap();
+    // Waiting is not offered.
+    assert_eq!(db.releases().unwrap().len(), 2);
+    assert_eq!(db.record(&held.sha256).unwrap(), None);
+    db.promote(&held.sha256, 1_900_000_000, &draft("release"))
+        .unwrap();
+    let last = db.releases().unwrap().pop().unwrap();
+    assert_eq!(last.sha256, held.sha256);
+    assert_eq!((last.archs, last.withdrawn), (held.archs, false));
+    assert_eq!(last.added, 1_900_000_000);
+    assert_eq!(db.record(&held.sha256).unwrap().unwrap(), b"held");
+    db.discard(&unwanted.sha256, &draft("reject")).unwrap();
+    assert_eq!(db.waiting().unwrap(), []);
+    for missing in [&unwanted.sha256, &last.sha256] {
+        let promoted = db.promote(missing, 0, &draft("release"));
+        assert!(matches!(promoted, Err(DbError::Missing)));
+        let discarded = db.discard(missing, &draft("reject"));
+        assert!(matches!(discarded, Err(DbError::Missing)));
+    }
+    // What was thrown away was never offered, so its version is free.
+    db.hold(&waiting("2.0-1", &["i686"], 24), b"", &draft("upload"))
+        .unwrap();
+}
+
+/// A release that came between must not be replaced, and then nothing happens.
+#[test]
+fn promoting_respects_what_was_released_meanwhile() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Sqlite::open(dir.path()).unwrap();
+    db.add_token(&token("open", 2), &draft("token-create"))
+        .unwrap();
+    let held = waiting("1.0-1", &["noarch"], 1);
+    db.hold(&held, b"", &draft("upload")).unwrap();
+    db.add(&release("1.0-1", &["noarch"], 2), b"", &draft("add"))
+        .unwrap();
+    let refused = db.promote(&held.sha256, 0, &draft("release"));
+    assert!(matches!(refused, Err(DbError::Taken { .. })));
+    assert_eq!(db.waiting().unwrap(), [held]);
+    assert_eq!(db.releases().unwrap().len(), 1);
+    assert_eq!(db.events(0, 10).unwrap().len(), 3);
+}
+
+#[test]
+fn tokens_and_the_quarantine_cannot_be_changed_even_directly() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Sqlite::open(dir.path()).unwrap();
+    db.add_token(&token("open", 2), &draft("token-create"))
+        .unwrap();
+    db.revoke_token("open", &draft("token-revoke")).unwrap();
+    let held = waiting("1.0-1", &["noarch"], 1);
+    db.hold(&held, b"", &draft("upload")).unwrap();
+    for attempt in [
+        "UPDATE token SET revoked = 0",
+        "UPDATE token SET rights = 'release'",
+        "UPDATE token SET packages = '*'",
+        "UPDATE token SET networks = ''",
+        "UPDATE token SET hash = replace(hash, '0', '1')",
+        "UPDATE token SET expires = expires + 1",
+        "DELETE FROM token",
+        "INSERT INTO token VALUES (9, 'x', 'short', 'upload', 'a', '', 1, 2, 0)",
+        "UPDATE waiting SET package = 'other'",
+        "UPDATE waiting SET sha256 = replace(sha256, '0', '2')",
+        "UPDATE waiting SET record = x'00'",
+        "UPDATE waiting SET token = 'other'",
+        "UPDATE waiting_arch SET arch = 'x86_64'",
+        "INSERT INTO waiting_arch VALUES (99, 'demo', '3', 'noarch')",
+    ] {
+        assert!(db.db.execute_batch(attempt).is_err(), "{attempt}");
+    }
     db.examine().unwrap();
 }
 
@@ -84,7 +220,7 @@ fn sqlite_passes_the_suite() {
     suite(&mut Sqlite::open(dir.path()).unwrap());
     // Everything is still there after opening it again.
     let mut db = Sqlite::open(dir.path()).unwrap();
-    assert_eq!(db.releases().unwrap().len(), 2);
+    assert_eq!(db.releases().unwrap().len(), 3);
     db.examine().unwrap();
 }
 
@@ -300,13 +436,14 @@ fn every_earlier_schema_is_brought_up_to_date() {
 #[test]
 fn a_failed_migration_changes_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let mut db = Sqlite::open(dir.path()).unwrap();
+    let first = || Sqlite::open_with(dir.path(), &STEPS[..1]);
+    let mut db = first().unwrap();
     db.add(&release("1.0-1", &["noarch"], 1), b"", &draft("add"))
         .unwrap();
     drop(db);
     let broken = [STEPS[0], SECOND, "this is not SQL"];
     assert!(Sqlite::open_with(dir.path(), &broken).is_err());
-    let mut db = Sqlite::open(dir.path()).unwrap();
+    let mut db = first().unwrap();
     assert_eq!(db.releases().unwrap().len(), 1);
     assert_eq!(db.pragma("user_version").unwrap(), 1);
     let left: i64 = db
@@ -324,7 +461,7 @@ fn a_failed_migration_changes_nothing() {
     std::fs::create_dir(dir.path().join(format!("{FILE}.before-2.part"))).unwrap();
     let refused = Sqlite::open_with(dir.path(), &[STEPS[0], SECOND]);
     assert!(matches!(refused, Err(DbError::Copy(_))));
-    assert!(Sqlite::open(dir.path()).is_ok());
+    assert!(first().is_ok());
 }
 
 /// Somebody changes an entry and calculates its hash again. The next entry
@@ -393,5 +530,38 @@ fn writes_until_killed() {
         let mut one = release(&format!("1.0-{number}"), &["noarch", "x86_64"], 0);
         one.sha256 = format!("{number:064x}");
         db.add(&one, &[7; 5000], &draft("add")).unwrap();
+    }
+}
+
+/// What version 0.2 wrote becomes what this version expects.
+#[test]
+fn every_published_schema_leads_to_the_current_one() {
+    let schema = |dir: &Path| -> Vec<String> {
+        let db = Connection::open(dir.join(FILE)).unwrap();
+        let mut query = db
+            .prepare("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL ORDER BY name")
+            .unwrap();
+        let rows = query.query_map([], |row| row.get(0)).unwrap();
+        rows.map(Result::unwrap).collect()
+    };
+    let new = tempfile::tempdir().unwrap();
+    drop(Sqlite::open(new.path()).unwrap());
+    for start in 1..=STEPS.len() {
+        let old = tempfile::tempdir().unwrap();
+        let mut db = Sqlite::open_with(old.path(), &STEPS[..start]).unwrap();
+        db.db
+            .execute_batch(
+                "INSERT INTO release (id, package, version, sha256, size, withdrawn, added, record)
+                 VALUES (1, 'demo', '1.0-1', printf('%064d', 1), 1, 0, 0, x'00');
+                 INSERT INTO release_arch VALUES (1, 'demo', '1.0-1', 'noarch')",
+            )
+            .unwrap();
+        db.log(&draft("add")).unwrap();
+        drop(db);
+        let mut db = Sqlite::open(old.path()).unwrap();
+        assert_eq!(db.releases().unwrap().len(), 1);
+        db.examine().unwrap();
+        drop(db);
+        assert_eq!(schema(old.path()), schema(new.path()), "{start}");
     }
 }

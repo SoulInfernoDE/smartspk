@@ -22,6 +22,12 @@ jede Seite der Datenbank und jedes Byte einer Backup-Datei beschädigt, der
 Zeitstempel eines veränderten Pakets zurückgesetzt, und der Prozess, der Pakete
 prüft, hängt, scheitert und lügt.
 
+Uploads werden mit falschen, abgelaufenen, widerrufenen und fremden Tokens ausprobiert,
+in vielen und wenigen Stücken, an mehreren Stellen und durch Beenden des Servers
+unterbrochen, mit voller Platte, mit Dateien, die sich beim Warten ändern, und mit
+Nachrichten, die ein übernommener Server schicken könnte. Dasselbe geschieht mit dem
+`.deb` auf vier Distributionen und mit dem Image.
+
 ## Von Hand ausprobiert
 
 - **Das Paket-Zentrum von Virtual DSM 7.4.1:** Liste, Symbole und Filter nach
@@ -53,6 +59,8 @@ prüft, hängt, scheitert und lügt.
   ausprobiert: nur lesbar, ohne Capabilities, als gewöhnlicher Benutzer, mit und
   ohne Konfiguration und Datenordner. Ein 1 GB großes Paket wird innerhalb von 128 MB
   Speicher geprüft und abgelegt. 0.1.0 erschien ohne das und startete nicht ohne eine.
+- **Ein großer Upload:** 1 GB dauert über Loopback 5,5 s; der Server braucht danach
+  11 MB Speicher und der Keeper 9 MB.
 - **Die Dateien von Release 0.1.0:** Prüfsummen und Attestierungen sind gültig, und
   eine veränderte Datei fällt auf.
 - **Plattenzugriffe:** Im Leerlauf und während Listen abgefragt werden, meldet der
@@ -64,6 +72,8 @@ prüft, hängt, scheitert und lügt.
 ## Noch nicht getestet
 
 - Das Klicken im Paket-Zentrum; die Tests riefen die Schnittstellen dahinter auf.
+- Uploads mit einem echten spksrc-Bau; was es schickt, wurde nach dem Quelltext
+  nachgebildet.
 - Stromausfälle und defekte Platten; nur beendete Prozesse und beschädigte Dateien.
 - Echte Synology-Geräte und andere DSM-Versionen; arm64 über die automatischen
   Tests hinaus.

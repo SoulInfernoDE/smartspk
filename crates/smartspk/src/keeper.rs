@@ -23,7 +23,8 @@ use serde::{Deserialize, Serialize};
 use smartspk_db::{Release, Seen, Stamp};
 
 use crate::catalog::{Outcome, Reason, Source, is_spk, open_regular};
-use crate::config::{LimitsConfig, explain};
+use crate::config::{LimitsConfig, UploadsConfig, explain};
+use crate::intake::{Desk, Intake};
 use crate::sandbox::Sandbox;
 use crate::storage::{self, Storage};
 use crate::{check, i18n, record, sandbox, t};
@@ -43,6 +44,8 @@ enum Request {
         folder: Option<String>,
         data: Option<String>,
         limits: LimitsConfig,
+        /// Whether the second connection is used, and how.
+        uploads: Option<UploadsConfig>,
         language: String,
     },
     Read {
@@ -86,7 +89,7 @@ fn to_path(text: &str) -> Option<PathBuf> {
     Some(OsString::from_vec(bytes).into())
 }
 
-fn send(stream: &mut UnixStream, message: &impl Serialize) -> std::io::Result<()> {
+pub(crate) fn send(stream: &mut UnixStream, message: &impl Serialize) -> std::io::Result<()> {
     let bytes = serde_json::to_vec(message)?;
     let length = u32::try_from(bytes.len())
         .ok()
@@ -98,7 +101,7 @@ fn send(stream: &mut UnixStream, message: &impl Serialize) -> std::io::Result<()
 }
 
 /// The next message, or `None` if the other side is gone.
-fn receive<T: DeserializeOwned>(stream: &mut UnixStream) -> std::io::Result<Option<T>> {
+pub(crate) fn receive<T: DeserializeOwned>(stream: &mut UnixStream) -> std::io::Result<Option<T>> {
     let mut length = [0u8; 4];
     match stream.read_exact(&mut length) {
         Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
@@ -136,7 +139,8 @@ impl Keeper {
         folder: Option<&Path>,
         data: Option<&Path>,
         limits: &LimitsConfig,
-    ) -> Result<(Self, Process), String> {
+        uploads: Option<&UploadsConfig>,
+    ) -> Result<(Self, Process, Option<Intake>), String> {
         let program = check::this_program();
         let failed = |error: &std::io::Error| explain(&program, error);
         let (ours, theirs) = UnixStream::pair().map_err(|e| failed(&e))?;
@@ -144,6 +148,16 @@ impl Keeper {
         command.arg0("smartspk").arg("keeper").env_clear();
         if let Some(level) = std::env::var_os("SMARTSPK_LOG") {
             command.env("SMARTSPK_LOG", level);
+        }
+        // Uploads have a connection of their own, so that a slow one does not
+        // hold up everything else. It takes the place of standard output, which
+        // nobody needs here.
+        let mut intake = None;
+        command.stdout(Stdio::null());
+        if uploads.is_some() {
+            let (ours, theirs) = UnixStream::pair().map_err(|e| failed(&e))?;
+            command.stdout(Stdio::from(OwnedFd::from(theirs)));
+            intake = Some(Intake::new(ours));
         }
         let child = command
             .stdin(Stdio::from(OwnedFd::from(theirs)))
@@ -156,6 +170,7 @@ impl Keeper {
             folder: folder.map(to_text),
             data: data.map(to_text),
             limits: *limits,
+            uploads: uploads.cloned(),
             language: i18n::language().to_owned(),
         });
         match answer {
@@ -163,7 +178,7 @@ impl Keeper {
                 if !files && !calls {
                     tracing::warn!("{}", t!("keeper-unconfined"));
                 }
-                Ok((this, Process(child)))
+                Ok((this, Process(child), intake))
             }
             Ok(_) => Err(t!("keeper-lost")),
             Err(message) => Err(message),
@@ -262,6 +277,7 @@ pub fn run() -> ExitCode {
         folder,
         data,
         limits,
+        uploads,
         language,
     })) = receive(&mut stream)
     else {
@@ -277,6 +293,21 @@ pub fn run() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let mut desk = None;
+    if let (Some(uploads), Some(data)) = (uploads, &data) {
+        let stdout = std::io::stdout().as_fd().try_clone_to_owned();
+        match (stdout, Storage::open(data)) {
+            (Ok(stream), Ok(storage)) => {
+                let one = Desk::new(storage, limits, uploads);
+                desk = Some((one, UnixStream::from(stream)));
+            }
+            (_, Err(message)) => {
+                let _ = send(&mut stream, &Answer::Failed(message));
+                return ExitCode::FAILURE;
+            }
+            (Err(_), _) => return ExitCode::FAILURE,
+        }
+    }
     let ready = Answer::Ready {
         files: sandbox.files != sandbox::Files::None,
         calls: sandbox.calls,
@@ -284,6 +315,8 @@ pub fn run() -> ExitCode {
     if send(&mut stream, &ready).is_err() {
         return ExitCode::FAILURE;
     }
+    // Threads inherit the sandbox.
+    let desk = desk.map(|(desk, stream)| std::thread::spawn(move || desk.run(stream)));
     while let Ok(Some(request)) = receive(&mut stream) {
         let answer = work.answer(&request).unwrap_or_else(Answer::Failed);
         if send(&mut stream, &answer).is_err() {
@@ -291,6 +324,10 @@ pub fn run() -> ExitCode {
         }
     }
     let _ = work.write();
+    // An upload that is complete is examined to the end.
+    if let Some(desk) = desk {
+        let _ = desk.join();
+    }
     ExitCode::SUCCESS
 }
 

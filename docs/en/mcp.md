@@ -72,6 +72,7 @@ results with schemas, and pages for long lists.
 
 ## What comes later
 
-Managing packages through MCP follows once there are tokens. Uploading and
-releasing will be separate rights, releasing will need a person's confirmation,
-and access over the network will be off by default.
+Deciding about uploads through MCP is not possible on purpose: an assistant can look
+at what is waiting (`--root /var/lib/smartspk/waiting`), and a person releases it with
+`smartspk approve`. Access over the network follows with 0.7 and will be off by
+default.
