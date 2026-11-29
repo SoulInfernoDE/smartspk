@@ -41,6 +41,18 @@ pub struct Icon {
     pub height: u32,
 }
 
+impl Icon {
+    /// Checks the picture. `None` if it is not a PNG that may be shown.
+    pub fn parse(data: Vec<u8>) -> Option<Self> {
+        let (width, height) = png::dimensions(&data).ok()?;
+        Some(Self {
+            data,
+            width,
+            height,
+        })
+    }
+}
+
 /// What is known about an SPK.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Spk {
@@ -217,16 +229,11 @@ fn icon(
     let Some(data) = bounded(entry, content, limits.max_icon_bytes, findings)? else {
         return Ok(None);
     };
-    if let Ok((width, height)) = png::dimensions(&data) {
-        Ok(Some(Icon {
-            data,
-            width,
-            height,
-        }))
-    } else {
+    let icon = Icon::parse(data);
+    if icon.is_none() {
         findings.push(Finding::error("icon-not-png", &[("path", &entry.path)]));
-        Ok(None)
     }
+    Ok(icon)
 }
 
 fn hex(bytes: &[u8]) -> String {

@@ -10,7 +10,7 @@ Priorität ist *hoch*, wenn S ≥ 9 und (A ≥ 3 oder E ≥ 5), oder wenn RPZ �
 
 **Alle Bewertungen sind Schätzungen.** Sie ordnen die Arbeit und beweisen nichts. Sie werden vor jeder Minor-Version und nach jedem Vorfall überprüft.
 
-Ohne Maßnahmen hoch / mittel / niedrig: 46 / 9 / 0. Mit Maßnahmen: 0 / 5 / 50.
+Ohne Maßnahmen hoch / mittel / niedrig: 53 / 9 / 0. Mit Maßnahmen: 0 / 5 / 57.
 
 ## Upload
 
@@ -18,19 +18,20 @@ Ohne Maßnahmen hoch / mittel / niedrig: 46 / 9 / 0. Mit Maßnahmen: 0 / 5 / 50.
 |---|---|---|---|---|---|---|---|---|---|---|
 | U1 | Fremdes SPK unter bekanntem Paketnamen → Schadcode auf vielen Geräten | Gestohlener Token | 10 | 5·7 | **350** hoch | Token je Paket, mit Ablauf und Netz; neue Versionen warten auf Freigabe mit anderem Recht; Meldung | – | 0.3.0 | 2·3 | **60** mittel |
 | U2 | Neuer Paketname kapert ein fremdes Paket → Gerät nimmt das falsche Paket als Aktualisierung | Namen frei wählbar | 10 | 4·6 | **240** hoch | Namen legt nur der Admin an; Sperrliste | – | 0.3.0 | 2·3 | **60** mittel |
-| U3 | Vorhandene Version wird ersetzt → Gleiche Version, anderer Inhalt | Fehlende Unveränderlichkeit | 9 | 4·6 | **216** hoch | Eindeutig in der Datenbank, Datei nach SHA-256, nur Zurückziehen | – | 0.2.0 | 1·2 | **18** niedrig |
-| U4 | Abgebrochener Upload wird angeboten → Installation schlägt fehl | Datei vor Abschluss sichtbar | 7 | 5·4 | **140** hoch | Temporäre Datei, fsync, atomares Umbenennen, dann Datenbankeintrag | – | 0.2.0 | 2·2 | **28** niedrig |
+| U3 | Vorhandene Version wird ersetzt → Gleiche Version, anderer Inhalt | Fehlende Unveränderlichkeit | 9 | 4·6 | **216** hoch | Eindeutig in der Datenbank, Datei nach SHA-256, nur Zurückziehen | `a_version_is_never_replaced`, `releases_and_the_log_cannot_be_changed_even_directly`, `a_running_server_notices_what_is_stored_and_withdrawn` | 0.2.0 | 1·2 | **18** niedrig |
+| U4 | Abgebrochener Upload wird angeboten → Installation schlägt fehl | Datei vor Abschluss sichtbar | 7 | 5·4 | **140** hoch | Temporäre Datei, fsync, atomares Umbenennen, dann Datenbankeintrag | `an_interrupted_add_is_never_offered`, `packages_with_errors_are_not_stored` | 0.2.0 | 2·2 | **28** niedrig |
 | U5 | Platte läuft voll → Dienst steht | Keine Grenzen | 7 | 6·4 | **168** hoch | Grenzen je Token und gesamt, Mindestplatz, Feed läuft aus dem RAM | – | 0.3.0 | 2·2 | **28** niedrig |
 
 ## Pakete lesen und prüfen
 
 | ID | Fehler → Folge | Ursache | S | A·E | RPZ | Maßnahme | Tests | Ab | A·E | RPZ |
 |---|---|---|---|---|---|---|---|---|---|---|
-| P1 | Parser stürzt ab oder hängt → Prüfungen stehen | Manipuliertes Archiv | 6 | 6·4 | **144** hoch | Eigener strenger Parser mit Grenzen, kein Entpacken, Property-Tests; eigener Prozess ab 0.2 | `damaged_packages_never_panic`, `random_bytes_never_panic`, `limits_hold`, `many_entries_are_read_in_reasonable_time` | 0.1.0 | 3·2 | **36** niedrig |
+| P1 | Parser stürzt ab oder hängt → Prüfungen stehen | Manipuliertes Archiv | 6 | 6·4 | **144** hoch | Eigener strenger Parser mit Grenzen, kein Entpacken, Property-Tests; eigener Prozess mit Grenzen für Speicher und Zeit | `damaged_packages_never_panic`, `random_bytes_never_panic`, `limits_hold`, `many_entries_are_read_in_reasonable_time`, `a_process_that_fails_hangs_or_lies_is_not_believed` | 0.1.0 | 3·2 | **36** niedrig |
 | P2 | Parser führt zu Codeausführung → Server übernommen | Fehler in einer Bibliothek | 10 | 3·7 | **210** hoch | Kein eigenes unsafe, kein C-Parser, Sandbox ohne Schreiben, Programme und Netz | `the_call_filter_forbids_writing_programs_and_connections`, `the_file_sandbox_leaves_only_the_folder`, `the_mcp_server_speaks_only_the_protocol_and_ends_with_its_client` | 0.1.0 | 1·4 | **40** niedrig |
 | P3 | Paket wird anders gelesen als von DSM → Falsches Paket für ein Gerät, Filter umgangen | Doppelter oder mehrdeutiger Inhalt | 8 | 5·7 | **280** hoch | Alles Mehrdeutige ist ein Fehler; neutraler Testkorpus; Vergleich mit einer üblichen tar-Bibliothek | `every_corpus_case_gives_exactly_the_expected_findings`, `accepted_packages_look_the_same_to_a_common_tar_library`, `reports_everything_ambiguous` | 0.1.0 | 2·3 | **48** niedrig |
 | P4 | Linter übersieht Schadcode → Nutzer vertrauen zu Unrecht | Der Linter ist kein Virenscanner | 9 | 5·8 | **360** hoch | Klare Worte in Katalog und Doku, gezeigte Herkunft, optionaler externer Scanner | – | 0.6.0 | 2·4 | **72** mittel |
 | P5 | Texte aus einem Paket steuern Terminal oder CI → Irreführende Ausgabe, eingeschleuste Befehle | Steuerzeichen, Workflow-Befehle | 6 | 5·5 | **150** hoch | Jeder Text aus einem Paket wird vor der Ausgabe entschärft | `values_from_packages_cannot_disturb_a_terminal`, `a_package_cannot_inject_workflow_commands` | 0.1.0 | 1·2 | **12** niedrig |
+| P6 | Ein Paket übernimmt den Prozess, der es prüft → Zugriff auf Dateien, Netz und andere Pakete | Fehler im Leser oder in einer Bibliothek | 10 | 3·7 | **210** hoch | Prozess ohne jedes Recht, seine Antwort wird erneut geprüft, die Prüfsumme abgelegter Pakete unabhängig berechnet | `the_check_process_can_open_nothing`, `manipulated_records_are_refused`, `both_processes_are_confined`, `the_check_process_has_no_rights_and_little_of_everything`, `a_lying_check_process_stores_nothing` | 0.2.0 | 1·3 | **30** niedrig |
 
 ## Feed und Auslieferung
 
@@ -51,11 +52,15 @@ Ohne Maßnahmen hoch / mittel / niedrig: 46 / 9 / 0. Mit Maßnahmen: 0 / 5 / 50.
 
 | ID | Fehler → Folge | Ursache | S | A·E | RPZ | Maßnahme | Tests | Ab | A·E | RPZ |
 |---|---|---|---|---|---|---|---|---|---|---|
-| D1 | Datenbank beschädigt → Tokens, Audit, Kanäle verloren | Absturz, Netzlaufwerk, SQLite-Fehler | 8 | 3·5 | **120** mittel | SQLite ab 3.51.3 erzwungen, WAL nur lokal, synchronous=FULL, Prüfung beim Start, Online-Backup | – | 0.2.0 | 2·2 | **32** niedrig |
-| D2 | Schema-Migration misslingt → Dienst startet nicht | Versionssprung, Abbruch | 8 | 4·4 | **128** hoch | Backup vor der Migration, jede Vorversion getestet | – | 0.2.0 | 2·2 | **32** niedrig |
+| D1 | Datenbank beschädigt → Tokens, Audit, Kanäle verloren | Absturz, Netzlaufwerk, SQLite-Fehler | 8 | 3·5 | **120** mittel | SQLite ab 3.51.3 erzwungen, durchgeschriebenes Rollback-Journal (synchronous=EXTRA), Prüfung bei jedem Start, Warnung bei Netzlaufwerken, Backup | `old_libraries_are_refused`, `the_connection_is_hardened`, `damage_is_noticed_at_the_start`, `a_killed_process_leaves_a_sound_database`, `a_damaged_database_is_not_used` | 0.2.0 | 2·2 | **32** niedrig |
+| D2 | Schema-Migration misslingt → Dienst startet nicht | Versionssprung, Abbruch | 8 | 4·4 | **128** hoch | Geprüfte Kopie vor der Migration, alle Schritte in einer Transaktion, jedes frühere Schema getestet | `every_earlier_schema_is_brought_up_to_date`, `a_failed_migration_changes_nothing`, `files_of_other_programs_and_newer_versions_are_left_alone` | 0.2.0 | 2·2 | **32** niedrig |
 | D3 | Datenbanken verhalten sich verschieden → Rechte oder Eindeutigkeit anders | Kollation, Groß/Klein, Transaktionen | 9 | 5·7 | **315** hoch | Feste binäre Kollation, serialisierte kritische Schritte, gleiche Testsuite für alle | – | 0.8.0 | 2·2 | **36** niedrig |
 | D4 | Unverschlüsselte Verbindung zur Datenbank → Zugangsdaten mitlesbar | TLS optional | 8 | 4·6 | **192** hoch | Geprüftes TLS Pflicht außer Loopback und Unix-Socket; Passwort nur aus Datei | – | 0.8.0 | 1·2 | **16** niedrig |
-| D5 | Backup nicht wiederherstellbar → Totalverlust | Backup nie geprüft | 9 | 5·7 | **315** hoch | Backup liest das Ergebnis zurück; neutrales Format; dokumentierte Übung | – | 0.2.0 | 2·2 | **36** niedrig |
+| D5 | Backup nicht wiederherstellbar → Totalverlust | Backup nie geprüft | 9 | 5·7 | **315** hoch | Backup liest das Ergebnis zurück; neutrales Format; dokumentierte Übung | `a_backup_brings_everything_back`, `damaged_backups_are_noticed`, `damaged_backups_are_refused` | 0.2.0 | 2·2 | **36** niedrig |
+| D6 | Der Index beschreibt einen früheren Stand einer Datei → Verändertes Paket ungeprüft angeboten | Datei geändert, während der Server aus war | 8 | 5·6 | **240** hoch | Größe, beide Zeiten, Gerät und Inode; was sich eben erst geändert hat, wird nicht gemerkt; andere Regeln, anderer Index | `a_restart_opens_no_unchanged_package`, `files_that_just_changed_are_not_remembered` | 0.2.0 | 2·2 | **32** niedrig |
+| D7 | Abgelegte Pakete oder das Protokoll werden nachträglich geändert → Anderer Inhalt, fehlende Nachweise | Plattenfehler, Person mit Zugriff | 8 | 4·5 | **160** hoch | Dateien nur lesbar und nach Prüfsumme benannt, verkettetes Protokoll, `verify`; Geräte erhalten die Prüfsumme des Originals | `verify_finds_every_changed_file`, `a_manipulated_log_is_noticed`, `a_recalculated_entry_is_noticed` | 0.2.0 | 1·2 | **16** niedrig |
+| D8 | Andere können den Datenordner lesen oder ändern → Fremde Pakete, später gestohlene Tokens | Falsche Rechte oder falscher Besitzer | 8 | 4·5 | **160** hoch | Verweigert, wenn er nicht dem Benutzer allein gehört; nie innerhalb des Paketordners | `the_data_folder_has_to_be_private` | 0.2.0 | 1·2 | **16** niedrig |
+| D9 | Die Datenbank hält Laufwerke wach → Verschleiß, Lärm, Strom | Schreiben ohne Anlass | 6 | 5·6 | **180** hoch | Listen berühren die Datenbank nie, ohne Änderung wird nichts geschrieben, kein Write-Ahead-Log | `an_idle_server_with_a_database_leaves_the_disk_alone`, `reading_leaves_the_disk_alone` | 0.2.0 | 2·2 | **24** niedrig |
 
 ## Zugang und Verwaltung
 
@@ -106,6 +111,8 @@ Ohne Maßnahmen hoch / mittel / niedrig: 46 / 9 / 0. Mit Maßnahmen: 0 / 5 / 50.
 | B6 | Beenden oder Überwachen misslingt → Abgebrochene Downloads, hängender Container | Signale unbehandelt | 5 | 4·5 | **100** mittel | Sauberes Ende bei SIGTERM, Zustandsprüfung ohne Zusatzprogramme | `the_server_shuts_down_cleanly`, `the_health_check_follows_the_server` | 0.1.0 | 1·2 | **10** niedrig |
 | B7 | Die Platte wird gelesen oder beschrieben, obwohl sich nichts ändert → Platten können nicht schlafen, Verschleiß, Lärm, Strom | Regelmäßiges Nachsehen, Zugriffszeiten, Zustandsprüfung im Container | 5 | 9·7 | **315** hoch | Das System meldet Änderungen, Listen und Symbole kommen aus dem RAM, Lesen hinterlässt keine Zugriffszeit, keine Zustandsprüfung im Image | `an_idle_server_leaves_the_disk_alone`, `only_changes_that_matter_are_reported` | 0.1.0 | 1·2 | **10** niedrig |
 | B8 | Eine Änderung im Ordner bleibt unbemerkt → Neues Paket fehlt, entferntes wird noch angeboten | Wettlauf mit neuen Ordnern, Netzlaufwerk, Grenze des Systems | 7 | 5·6 | **210** hoch | Erst beobachten, dann lesen; neue Ordner nochmals lesen; Warnung bei Netzlaufwerken; regelmäßiges Lesen oder SIGHUP als Ausweg; Downloads prüfen die Datei in jedem Fall | `files_that_fall_into_the_gap_are_found`, `folders_that_appear_later_are_noticed`, `a_folder_can_also_be_read_regularly`, `new_folders_are_followed_and_old_ones_forgotten` | 0.1.0 | 2·3 | **42** niedrig |
+| B9 | Der Prozess, der die Datenbank führt, geht verloren → Änderungen werden nicht mehr bemerkt | Absturz, Speichermangel | 6 | 4·6 | **144** hoch | Bekanntes wird weiter angeboten; Fehler im Protokoll, Zustandsprüfung schlägt fehl | `the_server_goes_on_without_its_keeper`, `the_keeper_ends_with_its_server`, `the_server_waits_for_its_keeper_when_it_stops` | 0.2.0 | 2·2 | **24** niedrig |
+| B10 | Ein Angreifer übernimmt den Serverprozess → Fremde Pakete abgelegt, Dateien gelesen | Fehler im HTTP-Teil | 9 | 3·6 | **162** hoch | Der Server kann nichts schreiben und nichts starten; der Keeper liest nur Pakete im Ordner und hat kein Netz | `the_keeper_writes_only_in_the_data_folder`, `the_keeper_reads_only_packages_in_the_folder`, `sockets_passed_by_systemd_are_used` | 0.2.0 | 1·3 | **27** niedrig |
 
 ## Lieferkette und Projekt
 

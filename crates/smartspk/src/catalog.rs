@@ -1,12 +1,12 @@
 //! Reads a folder of SPK files into memory. The catalog is replaced as a whole,
 //! so a request always sees one consistent state.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{File, Metadata};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
 
+use smartspk_db::{Release, Stamp};
 use spk_format::{Device, Finding, Limits, Severity, Spk, lint, newer, printable, suits};
 
 use crate::config::{Beta, LimitsConfig, explain};
@@ -14,26 +14,33 @@ use crate::config::{Beta, LimitsConfig, explain};
 const MAX_DEPTH: usize = 4;
 
 /// Identifies the content of a file without reading it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Stamp {
-    size: u64,
-    modified: Option<SystemTime>,
-    inode: (u64, u64),
-}
-
-impl Stamp {
-    pub fn of(meta: &Metadata) -> Self {
-        #[cfg(unix)]
-        let inode = {
-            use std::os::unix::fs::MetadataExt;
-            (meta.dev(), meta.ino())
-        };
-        #[cfg(not(unix))]
-        let inode = (0, 0);
-        Self {
+pub fn stamp_of(meta: &Metadata) -> Stamp {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let nanoseconds =
+            |seconds: i64, rest: i64| seconds.saturating_mul(1_000_000_000).saturating_add(rest);
+        Stamp {
             size: meta.len(),
-            modified: meta.modified().ok(),
-            inode,
+            modified: nanoseconds(meta.mtime(), meta.mtime_nsec()),
+            changed: nanoseconds(meta.ctime(), meta.ctime_nsec()),
+            device: meta.dev(),
+            inode: meta.ino(),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let modified = meta
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .and_then(|time| i64::try_from(time.as_nanos()).ok());
+        Stamp {
+            size: meta.len(),
+            modified: modified.unwrap_or_default(),
+            changed: 0,
+            device: 0,
+            inode: 0,
         }
     }
 }
@@ -47,6 +54,8 @@ pub struct Package {
     pub spk: Spk,
     pub findings: Vec<Finding>,
     pub beta: bool,
+    /// Comes from the immutable storage, not from the folder.
+    pub stored: bool,
 }
 
 /// Why a file in the folder is not offered.
@@ -60,6 +69,14 @@ pub enum Reason {
     Conflict(String),
     /// The file could not be opened. Carries a readable message.
     Unreadable(String),
+    /// The process that examined the file crashed or took too long.
+    Crashed,
+    /// The storage has this version already.
+    Stored,
+    /// This version was withdrawn from the storage.
+    Withdrawn,
+    /// The storage says one thing and the file another.
+    Altered,
 }
 
 #[derive(Clone, Debug)]
@@ -79,10 +96,81 @@ pub struct Catalog {
     read: HashMap<PathBuf, (Stamp, Outcome)>,
 }
 
+/// What a file was found to be.
 #[derive(Clone, Debug)]
-enum Outcome {
+pub enum Outcome {
     Offered(Arc<Package>),
     Refused(Reason),
+}
+
+impl Outcome {
+    /// Packages with errors are not offered.
+    pub fn of(result: Result<Package, Reason>) -> Self {
+        match result {
+            Ok(package) => {
+                let errors: Vec<_> = package
+                    .findings
+                    .iter()
+                    .filter(|f| f.severity == Severity::Error)
+                    .cloned()
+                    .collect();
+                if errors.is_empty() {
+                    Self::Offered(Arc::new(package))
+                } else {
+                    Self::Refused(Reason::Findings(errors))
+                }
+            }
+            Err(reason) => Self::Refused(reason),
+        }
+    }
+}
+
+/// Where a catalog gets its knowledge from.
+pub trait Source: std::fmt::Debug + Send {
+    /// Examines a file of the folder.
+    fn read(&mut self, path: &Path) -> Result<Outcome, String>;
+    /// What is in the storage.
+    fn releases(&mut self) -> Result<Vec<Release>, String>;
+    /// The details of a release. `stamp` belongs to its file.
+    fn release(&mut self, sha256: &str, path: &Path, stamp: Stamp) -> Result<Outcome, String>;
+    /// The folder was read completely. `gone` are files that were there before.
+    fn finish(&mut self, gone: &[PathBuf]) -> Result<(), String>;
+}
+
+/// Reads files in this process, without storage.
+#[derive(Debug)]
+pub struct Direct(pub LimitsConfig);
+
+impl Source for Direct {
+    fn read(&mut self, path: &Path) -> Result<Outcome, String> {
+        Ok(Outcome::of(read_package(path, &self.0)))
+    }
+
+    fn releases(&mut self) -> Result<Vec<Release>, String> {
+        Ok(Vec::new())
+    }
+
+    fn release(&mut self, _: &str, _: &Path, _: Stamp) -> Result<Outcome, String> {
+        Ok(Outcome::Refused(Reason::Altered))
+    }
+
+    fn finish(&mut self, _gone: &[PathBuf]) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// What a catalog is made of.
+#[derive(Clone, Debug, Default)]
+pub struct Places {
+    pub folder: Option<PathBuf>,
+    /// Folder of the storage that holds the packages.
+    pub blobs: Option<PathBuf>,
+}
+
+/// Where the storage keeps a package.
+pub fn blob_path(blobs: &Path, sha256: &str) -> PathBuf {
+    let first = sha256.get(..2).unwrap_or("00");
+    blobs.join(first).join(format!("{sha256}.spk"))
 }
 
 /// Opens a file for reading without leaving a trace: no new access time, which
@@ -117,95 +205,214 @@ pub fn open_regular(path: &Path) -> std::io::Result<(File, Stamp)> {
     }
     let file = open_quietly(path)?;
     let actual = file.metadata()?;
-    if !actual.is_file() || Stamp::of(&actual).inode != Stamp::of(&expected).inode {
+    if !actual.is_file() || {
+        let (a, b) = (stamp_of(&actual), stamp_of(&expected));
+        (a.device, a.inode) != (b.device, b.inode)
+    } {
         return Err(std::io::Error::other("file was replaced"));
     }
-    Ok((file, Stamp::of(&actual)))
+    Ok((file, stamp_of(&actual)))
 }
 
 /// Reads and lints one file.
 pub fn read_package(path: &Path, limits: &LimitsConfig) -> Result<Package, Reason> {
-    let unreadable = |error: &std::io::Error| Reason::Unreadable(explain(path, error));
-    let (file, stamp) = open_regular(path).map_err(|e| unreadable(&e))?;
+    let (file, stamp) =
+        open_regular(path).map_err(|error| Reason::Unreadable(explain(path, &error)))?;
+    let reader = std::io::BufReader::with_capacity(64 * 1024, file);
+    examine(reader, path, stamp, limits)
+}
+
+/// Reads and lints the content of a file.
+pub fn examine(
+    reader: impl std::io::Read,
+    path: &Path,
+    stamp: Stamp,
+    limits: &LimitsConfig,
+) -> Result<Package, Reason> {
     let bounds = Limits {
         max_spk_bytes: limits.max_spk_bytes,
         ..Limits::default()
     };
-    let reader = std::io::BufReader::with_capacity(64 * 1024, file);
     let spk = spk_format::read(reader, &bounds).map_err(|error| match error {
-        spk_format::ArchiveError::Io(inner) => unreadable(&inner),
+        spk_format::ArchiveError::Io(inner) => Reason::Unreadable(explain(path, &inner)),
         other => Reason::Archive(other.code()),
     })?;
     let findings = lint(&spk);
-    Ok(Package {
-        path: path.to_owned(),
-        file_name: path
-            .file_name()
-            .map_or_default(|n| n.to_string_lossy().into_owned()),
-        stamp,
-        beta: spk.info.flag("beta") == Some(true),
-        spk,
-        findings,
-    })
+    Ok(Package::new(path, stamp, spk, findings))
+}
+
+impl Package {
+    pub fn new(path: &Path, stamp: Stamp, spk: Spk, findings: Vec<Finding>) -> Self {
+        Self {
+            path: path.to_owned(),
+            file_name: path
+                .file_name()
+                .map_or_default(|n| n.to_string_lossy().into_owned()),
+            stamp,
+            beta: spk.info.flag("beta") == Some(true),
+            spk,
+            findings,
+            stored: false,
+        }
+    }
 }
 
 impl Catalog {
-    /// Reads the folder. Files that did not change are taken from `previous`.
-    pub fn scan(folder: &Path, limits: &LimitsConfig, previous: &Self) -> Result<Self, String> {
-        let mut files = Vec::new();
-        let mut folders = Vec::new();
-        let complete = collect(folder, 0, limits.max_files, &mut files, &mut folders)
-            .map_err(|error| explain(folder, &error))?;
-        let mut catalog = Self {
-            incomplete: !complete,
-            folders,
-            ..Self::default()
+    /// Reads a folder in this process.
+    pub fn of_folder(
+        folder: &Path,
+        limits: &LimitsConfig,
+        previous: &Self,
+    ) -> Result<Self, String> {
+        let places = Places {
+            folder: Some(folder.to_owned()),
+            blobs: None,
         };
+        Self::scan(&places, limits, previous, &mut Direct(*limits))
+    }
+
+    /// Reads the folder and the storage. Files that did not change are taken
+    /// from `previous`.
+    pub fn scan(
+        places: &Places,
+        limits: &LimitsConfig,
+        previous: &Self,
+        source: &mut dyn Source,
+    ) -> Result<Self, String> {
+        let mut catalog = Self::default();
+        let mut withdrawn = HashSet::new();
+        if let Some(blobs) = &places.blobs {
+            catalog.add_stored(blobs, previous, source, &mut withdrawn)?;
+        }
+        if let Some(folder) = &places.folder {
+            catalog.add_folder(folder, limits, previous, source)?;
+            let gone: Vec<PathBuf> = previous
+                .read
+                .keys()
+                .filter(|path| !catalog.read.contains_key(*path))
+                .cloned()
+                .collect();
+            source.finish(&gone)?;
+        }
+        catalog.refuse_withdrawn(&withdrawn);
+        catalog.refuse_conflicts();
+        Ok(catalog)
+    }
+
+    /// The answer of `source` about a file, unless it is known already.
+    fn outcome(
+        &mut self,
+        path: PathBuf,
+        stamp: Stamp,
+        previous: &Self,
+        ask: impl FnOnce(&Path) -> Result<Outcome, String>,
+    ) -> Result<(), String> {
+        let known = previous.read.get(&path).filter(|(old, outcome)| {
+            // Permissions can change without changing the stamp.
+            *old == stamp && !matches!(outcome, Outcome::Refused(Reason::Unreadable(_)))
+        });
+        let outcome = match known {
+            Some((_, outcome)) => outcome.clone(),
+            None => ask(&path)?,
+        };
+        match &outcome {
+            Outcome::Offered(package) => self.packages.push(Arc::clone(package)),
+            Outcome::Refused(reason) => self.rejected.push(Rejected {
+                path: path.clone(),
+                reason: reason.clone(),
+            }),
+        }
+        self.read.insert(path, (stamp, outcome));
+        Ok(())
+    }
+
+    fn add_folder(
+        &mut self,
+        folder: &Path,
+        limits: &LimitsConfig,
+        previous: &Self,
+        source: &mut dyn Source,
+    ) -> Result<(), String> {
+        let mut files = Vec::new();
+        let complete = collect(folder, 0, limits.max_files, &mut files, &mut self.folders)
+            .map_err(|error| explain(folder, &error))?;
+        self.incomplete = !complete;
         files.sort();
         for path in files {
             // The file may be gone again.
             let Ok(meta) = std::fs::symlink_metadata(&path) else {
                 continue;
             };
-            let stamp = Stamp::of(&meta);
-            let known = previous.read.get(&path).filter(|(old, outcome)| {
-                // Permissions can change without changing the stamp.
-                *old == stamp && !matches!(outcome, Outcome::Refused(Reason::Unreadable(_)))
-            });
-            let outcome = match known {
-                Some((_, outcome)) => outcome.clone(),
-                None => match read_package(&path, limits) {
-                    Ok(package) => {
-                        let errors: Vec<_> = package
-                            .findings
-                            .iter()
-                            .filter(|f| f.severity == Severity::Error)
-                            .cloned()
-                            .collect();
-                        if errors.is_empty() {
-                            Outcome::Offered(Arc::new(package))
-                        } else {
-                            Outcome::Refused(Reason::Findings(errors))
-                        }
-                    }
-                    Err(reason) => Outcome::Refused(reason),
-                },
-            };
-            match &outcome {
-                Outcome::Offered(package) => catalog.packages.push(Arc::clone(package)),
-                Outcome::Refused(reason) => catalog.rejected.push(Rejected {
-                    path: path.clone(),
-                    reason: reason.clone(),
-                }),
-            }
-            catalog.read.insert(path, (stamp, outcome));
+            let stamp = stamp_of(&meta);
+            self.outcome(path, stamp, previous, |path| source.read(path))?;
         }
-        catalog.refuse_conflicts();
-        Ok(catalog)
+        Ok(())
+    }
+
+    fn add_stored(
+        &mut self,
+        blobs: &Path,
+        previous: &Self,
+        source: &mut dyn Source,
+        withdrawn: &mut HashSet<(String, String, String)>,
+    ) -> Result<(), String> {
+        for release in source.releases()? {
+            if release.withdrawn {
+                for arch in release.archs {
+                    withdrawn.insert((release.package.clone(), release.version.clone(), arch));
+                }
+                continue;
+            }
+            let path = blob_path(blobs, &release.sha256);
+            match std::fs::symlink_metadata(&path) {
+                Ok(meta) if meta.is_file() && meta.len() == release.size => {
+                    let stamp = stamp_of(&meta);
+                    self.outcome(path, stamp, previous, |path| {
+                        source.release(&release.sha256, path, stamp)
+                    })?;
+                }
+                Ok(_) => self.rejected.push(Rejected {
+                    path,
+                    reason: Reason::Altered,
+                }),
+                Err(error) => {
+                    let reason = Reason::Unreadable(explain(&path, &error));
+                    self.rejected.push(Rejected { path, reason });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// What was withdrawn must not come back through the folder.
+    fn refuse_withdrawn(&mut self, withdrawn: &HashSet<(String, String, String)>) {
+        if withdrawn.is_empty() {
+            return;
+        }
+        let (refused, kept) =
+            std::mem::take(&mut self.packages)
+                .into_iter()
+                .partition(|package: &Arc<Package>| {
+                    package.spk.archs().into_iter().any(|arch| {
+                        let spk = &package.spk;
+                        withdrawn.contains(&(
+                            spk.package().to_owned(),
+                            spk.version().to_owned(),
+                            arch,
+                        ))
+                    })
+                });
+        self.packages = kept;
+        self.rejected
+            .extend(refused.into_iter().map(|package: Arc<Package>| Rejected {
+                path: package.path.clone(),
+                reason: Reason::Withdrawn,
+            }));
     }
 
     /// Two different files for the same package, version and architecture: one
-    /// of them was replaced or is a mistake, so neither is offered.
+    /// of them was replaced or is a mistake, so neither is offered. Only the
+    /// storage can be relied on, so what it holds stays.
     fn refuse_conflicts(&mut self) {
         let mut groups: BTreeMap<(String, String, String), Vec<usize>> = BTreeMap::new();
         for (index, package) in self.packages.iter().enumerate() {
@@ -220,21 +427,29 @@ impl Catalog {
                     .push(index);
             }
         }
-        let mut conflicting: BTreeMap<usize, String> = BTreeMap::new();
+        let mut conflicting: BTreeMap<usize, Reason> = BTreeMap::new();
         for members in groups.values().filter(|m| m.len() > 1) {
+            let stored = |index: usize| self.packages.get(index).is_some_and(|p| p.stored);
+            let has_stored = members.iter().any(|index| stored(*index));
             for (index, other) in members.iter().zip(members.iter().cycle().skip(1)) {
-                let Some(other) = self.packages.get(*other) else {
+                if stored(*index) {
                     continue;
+                }
+                let reason = if has_stored {
+                    Reason::Stored
+                } else {
+                    let other = self.packages.get(*other);
+                    Reason::Conflict(other.map_or_default(|p| p.file_name.clone()))
                 };
-                conflicting.insert(*index, other.file_name.clone());
+                conflicting.insert(*index, reason);
             }
         }
         let mut kept = Vec::new();
         for (index, package) in std::mem::take(&mut self.packages).into_iter().enumerate() {
             match conflicting.remove(&index) {
-                Some(other) => self.rejected.push(Rejected {
+                Some(reason) => self.rejected.push(Rejected {
                     path: package.path.clone(),
-                    reason: Reason::Conflict(other),
+                    reason,
                 }),
                 None => kept.push(package),
             }
@@ -345,6 +560,10 @@ impl Rejected {
                 crate::i18n::tr_in(language, "reject-conflict", &[("file", printable(other))])
             }
             Reason::Unreadable(message) => message.clone(),
+            Reason::Stored => crate::i18n::tr_in(language, "reject-stored", &[]),
+            Reason::Crashed => crate::i18n::tr_in(language, "reject-crashed", &[]),
+            Reason::Withdrawn => crate::i18n::tr_in(language, "reject-withdrawn", &[]),
+            Reason::Altered => crate::i18n::tr_in(language, "reject-altered", &[]),
         }
     }
 }
@@ -368,7 +587,7 @@ pub(crate) mod tests {
     }
 
     fn scan(folder: &Path) -> Catalog {
-        Catalog::scan(folder, &LimitsConfig::default(), &Catalog::default()).unwrap()
+        Catalog::of_folder(folder, &LimitsConfig::default(), &Catalog::default()).unwrap()
     }
 
     #[test]
@@ -443,15 +662,15 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = write(dir.path(), "a.spk", &info("demo", "1.0-1", ""));
         let first = scan(dir.path());
-        let second = Catalog::scan(dir.path(), &LimitsConfig::default(), &first).unwrap();
+        let second = Catalog::of_folder(dir.path(), &LimitsConfig::default(), &first).unwrap();
         assert!(Arc::ptr_eq(&first.packages[0], &second.packages[0]));
         assert!(first.same_packages(&second));
         write(dir.path(), "a.spk", &info("demo", "1.0-2", ""));
-        let third = Catalog::scan(dir.path(), &LimitsConfig::default(), &second).unwrap();
+        let third = Catalog::of_folder(dir.path(), &LimitsConfig::default(), &second).unwrap();
         assert_eq!(third.packages[0].spk.version(), "1.0-2");
         assert!(!second.same_packages(&third));
         std::fs::remove_file(path).unwrap();
-        let fourth = Catalog::scan(dir.path(), &LimitsConfig::default(), &third).unwrap();
+        let fourth = Catalog::of_folder(dir.path(), &LimitsConfig::default(), &third).unwrap();
         assert!(fourth.packages.is_empty());
     }
 
@@ -501,7 +720,7 @@ pub(crate) mod tests {
             max_files: 3,
             ..LimitsConfig::default()
         };
-        let catalog = Catalog::scan(dir.path(), &limits, &Catalog::default()).unwrap();
+        let catalog = Catalog::of_folder(dir.path(), &limits, &Catalog::default()).unwrap();
         assert_eq!(catalog.packages.len(), 3);
         assert!(catalog.incomplete);
     }

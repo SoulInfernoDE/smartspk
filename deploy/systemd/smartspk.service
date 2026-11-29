@@ -9,8 +9,15 @@ ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=5s
 
-# A throw-away user. The folder with the packages has to be readable for everyone.
-DynamicUser=yes
+# The folder with the packages has to be readable for this user, the data folder
+# belongs to it: runuser -u smartspk -- smartspk add --data /var/lib/smartspk FILE
+User=smartspk
+Group=smartspk
+StateDirectory=smartspk
+StateDirectoryMode=0700
+Environment=SMARTSPK_DATA=/var/lib/smartspk
+# The server ends its other process itself.
+KillMode=mixed
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

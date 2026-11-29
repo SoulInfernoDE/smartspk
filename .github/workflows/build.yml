@@ -26,10 +26,14 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
+      # SQLite is C and is compiled in.
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends musl-tools
       - name: Build
         env:
           TARGET: ${{ matrix.target }}
         run: |
+          export "CC_$(echo "$TARGET" | tr - _)=musl-gcc"
+          export CFLAGS="-ffile-prefix-map=$PWD=/src -ffile-prefix-map=$HOME=/build"
           export RUSTFLAGS="--remap-path-prefix=$PWD=/src --remap-path-prefix=$HOME=/build"
           cargo build --release --locked --target "$TARGET" -p smartspk
       - name: Package

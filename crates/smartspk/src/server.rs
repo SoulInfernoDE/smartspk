@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::net::{IpAddr, Ipv4Addr};
 use std::panic::AssertUnwindSafe;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
@@ -22,10 +23,11 @@ use spk_format::{Device, DeviceError, DeviceQuery, Limits};
 use tokio::sync::Semaphore;
 use tokio_util::io::ReaderStream;
 
-use crate::catalog::{self, Catalog, Stamp};
+use crate::catalog::{self, Catalog, Places, Source, stamp_of};
 use crate::config::{Config, canonical};
 use crate::conn::Peer;
 use crate::limiter::Limiter;
+use crate::storage;
 use crate::watch::Watcher;
 use crate::{feed, i18n, t};
 
@@ -71,16 +73,29 @@ pub struct App {
     downloads: Limiter,
     slots: Arc<Semaphore>,
     rescan: tokio::sync::Notify,
+    places: Places,
+    source: Mutex<Box<dyn Source>>,
+    /// The process that knows about changes is gone.
+    lost: AtomicBool,
 }
 
 impl App {
-    pub fn new(config: Config) -> Arc<Self> {
+    /// `config` names the folder and the data folder as absolute paths.
+    pub fn new(config: Config, source: Box<dyn Source>) -> Arc<Self> {
+        let folder = Some(&config.folder).filter(|folder| !folder.as_os_str().is_empty());
+        let places = Places {
+            folder: folder.cloned(),
+            blobs: config.data.as_deref().map(storage::blobs),
+        };
         Arc::new(Self {
             requests: Limiter::new(config.limits.requests_per_minute),
             downloads: Limiter::new(config.limits.downloads_per_minute),
             slots: Arc::new(Semaphore::new(config.limits.concurrent_downloads)),
             published: RwLock::default(),
             rescan: tokio::sync::Notify::new(),
+            places,
+            source: Mutex::new(source),
+            lost: AtomicBool::new(false),
             config,
         })
     }
@@ -98,7 +113,15 @@ impl App {
     /// catalog stays.
     pub fn refresh(&self) -> Result<(), String> {
         let current = self.published();
-        let next = Catalog::scan(&self.config.folder, &self.config.limits, &current.catalog)?;
+        let next = {
+            let mut source = self.source.lock().unwrap_or_else(PoisonError::into_inner);
+            Catalog::scan(
+                &self.places,
+                &self.config.limits,
+                &current.catalog,
+                source.as_mut(),
+            )?
+        };
         if !current.ready || !next.same_packages(&current.catalog) {
             tracing::info!(
                 "{}",
@@ -120,7 +143,7 @@ impl App {
                     "{}",
                     t!(
                         "catalog-rejected",
-                        file = spk_format::printable(&rejected.path.display().to_string()),
+                        file = spk_format::printable_path(&rejected.path),
                         reason = rejected.describe(i18n::language())
                     )
                 );
@@ -152,7 +175,8 @@ impl App {
         let poll = self.config.rescan_seconds.map(Duration::from_secs);
         let mut reload = Reload::new();
         loop {
-            let folders = self.published().catalog.folders.clone();
+            let mut folders = self.published().catalog.folders.clone();
+            folders.extend(self.config.data.clone());
             // Folders that appeared before they were watched may hold files already.
             let missed = watcher.follow(&folders);
             if !missed {
@@ -173,6 +197,20 @@ impl App {
             // Not more often than once a second, however often it is requested.
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
+    }
+
+    /// Called when the keeper ended. What is known is still offered.
+    pub fn keeper_lost(&self) {
+        if !self.lost.swap(true, Ordering::Relaxed) {
+            tracing::error!("{}", t!("keeper-lost"));
+        }
+    }
+
+    /// Lets go of the keeper, which then ends in order.
+    pub fn close(&self) {
+        self.lost.store(true, Ordering::Relaxed);
+        let mut source = self.source.lock().unwrap_or_else(PoisonError::into_inner);
+        *source = Box::new(catalog::Direct(self.config.limits));
     }
 
     fn client(&self, peer: Peer, headers: &HeaderMap) -> IpAddr {
@@ -380,7 +418,7 @@ fn not_found() -> Response {
 }
 
 async fn health(State(app): State<Arc<App>>) -> Response {
-    if app.published().ready {
+    if app.published().ready && !app.lost.load(Ordering::Relaxed) {
         (StatusCode::OK, [(header::CACHE_CONTROL, "no-store")], "ok").into_response()
     } else {
         StatusCode::SERVICE_UNAVAILABLE.into_response()
@@ -554,14 +592,14 @@ async fn download(
         }
     };
     tracing::info!("{}", t!("http-download", file = name));
-    let expected = package.stamp.clone();
+    let expected = package.stamp;
     let probe = file.try_clone();
     let content = ReaderStream::with_capacity(tokio::fs::File::from_std(file), 64 * 1024);
     let checked = content.map(move |chunk| {
         let _held = &permit;
         // Aborts the transfer if somebody writes to the file meanwhile.
         match probe.as_ref().map(std::fs::File::metadata) {
-            Ok(Ok(meta)) if Stamp::of(&meta) == expected => chunk,
+            Ok(Ok(meta)) if stamp_of(&meta) == expected => chunk,
             _ => Err(std::io::Error::other("file changed")),
         }
     });
@@ -602,6 +640,10 @@ async fn icon(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn direct() -> Box<dyn Source> {
+        Box::new(catalog::Direct(crate::config::LimitsConfig::default()))
+    }
 
     fn headers(values: &[&str]) -> HeaderMap {
         let mut map = HeaderMap::new();
@@ -709,10 +751,13 @@ mod tests {
         let root = std::fs::canonicalize(dir.path()).unwrap();
         let sub = root.join("sub");
         std::fs::create_dir(&sub).unwrap();
-        let app = App::new(Config {
-            folder: root.clone(),
-            ..Config::default()
-        });
+        let app = App::new(
+            Config {
+                folder: root.clone(),
+                ..Config::default()
+            },
+            direct(),
+        );
         let mut watcher = Watcher::new(&root, false);
         watcher.follow(std::slice::from_ref(&root));
         app.refresh().unwrap();
@@ -732,10 +777,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_panicking_request_does_not_take_the_server_down() {
-        let app = App::new(Config {
-            folder: "/nonexistent".into(),
-            ..Config::default()
-        });
+        let app = App::new(
+            Config {
+                folder: "/nonexistent".into(),
+                ..Config::default()
+            },
+            direct(),
+        );
         let routes = Router::new()
             .route("/boom", get(|| async { panic!("deliberate") as () }))
             .route("/fine", get(|| async { "fine" }));

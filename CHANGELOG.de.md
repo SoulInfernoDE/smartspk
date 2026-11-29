@@ -7,6 +7,19 @@ Patch-Versionen bringen nur Korrekturen.
 
 ## Unveröffentlicht
 
+### 0.2.0
+
+- Ablage: `add`, `list`, `yank`, `unyank`, `audit`, `verify`, `backup`, `restore`.
+  Eine Version kann nie ersetzt werden. Freiwillig; ohne `data` wird nichts geschrieben.
+- SQLite 3.54.1 ist eingebaut und gehärtet. Das Bauen aus dem Quelltext braucht einen
+  C-Compiler.
+- Nach einem Neustart werden nur geänderte Pakete geöffnet.
+- Getrennte Prozesse: für das Netz, für die Datenbank und für jedes Paket, das geprüft
+  wird, jeder mit eigener Sandbox.
+- Meldungen zeigen Pfade vollständig.
+- `.deb`: Der Dienst läuft als Benutzer `smartspk` statt als Wegwerf-Benutzer und hat
+  einen Datenordner.
+
 ## 0.1.1
 
 - Behoben: Das Container-Image startete nicht ohne Konfigurationsdatei. Jetzt

@@ -3,7 +3,7 @@
 [English](../en/threat-model.md)
 
 Was smartspk schützt, vor wem, und wo der Schutz endet. Fehler ohne Angreifer
-stehen in der [FMEA](fmea.md). Geschrieben für Version 0.1; es wird vor jeder
+stehen in der [FMEA](fmea.md). Geschrieben für Version 0.2; es wird vor jeder
 Minor-Version überprüft.
 
 ## Was schützenswert ist
@@ -22,7 +22,7 @@ Minor-Version überprüft.
 - Jemand, der die Konten des Projekts oder eine Abhängigkeit übernimmt.
 
 Vertraut wird dem Betreiber, der Administration des Rechners und jedem, der in
-den Ordner schreiben darf.
+den Ordner oder, als dessen Besitzer, in den Datenordner schreiben darf.
 
 ## Angriffe und Antworten (STRIDE)
 
@@ -32,18 +32,26 @@ den Ordner schreiben darf.
 | Vortäuschung | Gefälschte Paketliste auf dem Weg zum Gerät | HTTPS über einen Proxy; `doctor` warnt vor http |
 | Manipulation | Datei zwischen Prüfung und Auslieferung verändert | Identität bei jedem Download und währenddessen geprüft |
 | Manipulation | Paket wird anders gelesen als von DSM | Strenger Leser, alles Mehrdeutige ist ein Fehler |
-| Manipulation | Zwei Dateien für dieselbe Version | Keine wird angeboten |
+| Manipulation | Zwei Dateien für dieselbe Version | Keine wird angeboten; ein abgelegtes Paket bleibt und ist nicht ersetzbar |
+| Manipulation | Abgelegtes Paket oder Protokoll nachträglich verändert | Prüfsumme im Namen, Prüfsumme aus der Datenbank, verkettetes Protokoll, `verify` |
+| Abstreitbarkeit | Niemand weiß, wer was abgelegt oder zurückgezogen hat | Protokoll, jeder Eintrag enthält die Prüfsumme des vorigen |
 | Abstreitbarkeit | Niemand weiß, was ausgeliefert oder gefragt wurde | Downloads und MCP-Aufrufe werden protokolliert |
 | Offenlegung | Dateien außerhalb des Ordners | Keine Verknüpfungen, keine Pfade aus Anfragen, Datei-Sandbox |
 | Vortäuschung | Fremder Benutzer an einem Unix-Socket | Rechte von Anfang an, der Kernel nennt den Benutzer, niemand steht für Fremde |
 | Offenlegung | Assistent liest fremde Dateien | Nur freigegebene Ordner, einheitliche Antworten |
 | Überlastung | Riesige oder endlose Archive, langsame Clients, Fluten | Grenzen für Größe, Einträge, Zeit, Verbindungen, Anfragen, Speicher |
-| Rechteausweitung | Paket greift den Leser an | Kein `unsafe`, kein C-Parser, nichts wird entpackt, Sandbox |
+| Rechteausweitung | Paket greift den Leser an | Kein `unsafe`, kein C-Parser, nichts wird entpackt, eigener Prozess ohne Rechte, seine Antwort wird geprüft |
+| Rechteausweitung | Anfrage übernimmt den Server | Er kann nichts schreiben und nichts starten; der Keeper, der es kann, hat kein Netz und liest nur Pakete im Ordner |
+| Rechteausweitung | Paket oder Datei greift SQLite an | Nur geprüfte Werte gelangen dorthin, kein SQL von außen, Defensivmodus, kein ladbarer Code |
 | Rechteausweitung | Paket greift Browser, Terminal, CI oder Assistent an | Maskierung, CSP ohne Skripte, entschärfte Ausgabe, Daten als Daten gekennzeichnet |
 | Rechteausweitung | Veröffentlichtes Programm wurde manipuliert | Bau nur auf GitHub, Attestierung, festgelegte Actions und Abhängigkeiten |
 
 ## Wo der Schutz endet
 
+- **SQLite ist C-Code.** Es ist der einzige Teil ohne Speichersicherheit. Es sieht nur
+  Werte, die vorher geprüft wurden, und seine eigene Datei.
+- **Wem der Datenordner gehört,** der kann alles darin ändern, auch das Protokoll. Nur
+  ein anderswo aufbewahrtes Backup verrät das.
 - **Bösartige, aber wohlgeformte Pakete.** smartspk kann sie nicht erkennen.
 - **Was DSM tut.** DSM vergleicht Downloads mit der MD5-Summe in der Liste. Das
   erkennt Schäden, schützt aber nicht vor Angreifern.

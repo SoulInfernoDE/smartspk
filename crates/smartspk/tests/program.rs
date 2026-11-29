@@ -7,149 +7,17 @@
     clippy::arithmetic_side_effects
 )]
 
+mod common;
+
+use common::*;
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use spk_format::testing;
-
-const PROGRAM: &str = env!("CARGO_BIN_EXE_smartspk");
-const DEVICE: &str = "/?package_update_channel=stable&unique=synology_kvmx64_virtualdsm&build=90080&language=ger&major=7&micro=1&arch=kvmx64&minor=4&timezone=Amsterdam&nano=0";
-
-fn spk(folder: &Path, name: &str, package: &str, version: &str, extra: &str) -> PathBuf {
-    let info = testing::INFO
-        .replace("\"demo\"", &format!("\"{package}\""))
-        .replace("1.0.0-1", version)
-        + extra;
-    let path = folder.join(name);
-    std::fs::write(&path, testing::build(&testing::complete(&info))).unwrap();
-    path
-}
-
-fn program(args: &[&str]) -> Command {
-    let mut command = Command::new(PROGRAM);
-    command
-        .args(args)
-        .env_clear()
-        .env("SMARTSPK_LANGUAGE", "en");
-    command
-}
-
-fn run(args: &[&str]) -> Output {
-    program(args).output().unwrap()
-}
-
-fn out(output: &Output) -> String {
-    String::from_utf8(output.stdout.clone()).unwrap()
-}
-
-/// The kernel confirms for every thread that it has one more filter than we do.
-#[cfg(target_os = "linux")]
-fn assert_confined(child: &Child) {
-    let filters = |path: String| -> u32 {
-        let status = std::fs::read_to_string(path).unwrap();
-        let line = status.lines().find(|l| l.starts_with("Seccomp_filters:"));
-        line.unwrap()
-            .split_whitespace()
-            .nth(1)
-            .unwrap()
-            .parse()
-            .unwrap()
-    };
-    let ours = filters("/proc/self/status".into());
-    let mut threads = 0;
-    for task in std::fs::read_dir(format!("/proc/{}/task", child.id())).unwrap() {
-        let path = task.unwrap().path().join("status");
-        assert!(filters(path.display().to_string()) > ours);
-        threads += 1;
-    }
-    assert!(threads > 1);
-}
-
-struct Server {
-    child: Child,
-    address: SocketAddr,
-}
-
-impl Server {
-    fn start(folder: &Path, config: &str) -> Self {
-        let address = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap();
-        let file = tempfile::NamedTempFile::new().unwrap();
-        std::fs::write(file.path(), format!("listen = \"{address}\"\n{config}")).unwrap();
-        let mut child = program(&[
-            "serve",
-            folder.to_str().unwrap(),
-            "--config",
-            file.path().to_str().unwrap(),
-        ])
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(20);
-        while TcpStream::connect(address).is_err()
-            || !get(address, "/healthz", "").0.contains(" 200 ")
-        {
-            assert!(Instant::now() < deadline, "the server did not start");
-            assert!(child.try_wait().unwrap().is_none(), "the server stopped");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        Self { child, address }
-    }
-
-    fn get(&self, path: &str) -> (String, Vec<u8>) {
-        get(self.address, path, "")
-    }
-
-    fn packages(&self, path: &str) -> Vec<Value> {
-        let (head, body) = self.get(path);
-        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
-        let value: Value = serde_json::from_slice(&body).unwrap();
-        value["packages"].as_array().unwrap().clone()
-    }
-
-    /// Path and query of an absolute link to this server.
-    fn path_of(&self, link: &Value) -> String {
-        let base = format!("http://{}", self.address);
-        link.as_str().unwrap().strip_prefix(&base).unwrap().into()
-    }
-}
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-
-fn get(address: SocketAddr, path: &str, headers: &str) -> (String, Vec<u8>) {
-    request(
-        address,
-        &format!("GET {path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n{headers}\r\n"),
-    )
-}
-
-fn request(address: SocketAddr, text: &str) -> (String, Vec<u8>) {
-    let mut stream = TcpStream::connect(address).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(20)))
-        .unwrap();
-    stream.write_all(text.as_bytes()).unwrap();
-    let mut answer = Vec::new();
-    let _ = stream.read_to_end(&mut answer);
-    let Some(end) = answer.windows(4).position(|w| w == b"\r\n\r\n") else {
-        return (String::from_utf8_lossy(&answer).into_owned(), Vec::new());
-    };
-    (
-        String::from_utf8_lossy(&answer[..end]).into_owned(),
-        answer[end + 4..].to_vec(),
-    )
-}
 
 #[test]
 fn lint_tells_good_from_bad_by_its_exit_code() {
@@ -370,7 +238,8 @@ fn an_unreadable_folder_is_explained() {
     if std::fs::read_dir(&locked).is_ok() {
         return; // Running as root, nothing is unreadable.
     }
-    let output = run(&["serve", locked.to_str().unwrap()]);
+    let folder = locked.to_str().unwrap();
+    let output = run(&["serve", folder, "--listen", "127.0.0.1:0"]);
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o700)).unwrap();
     let text = String::from_utf8(output.stderr).unwrap();
     let owner = std::fs::metadata(&locked).unwrap().uid().to_string();
@@ -682,6 +551,8 @@ mod sockets {
         wait("it answers", || {
             ask(&socket, DEVICE, "").is_ok_and(|a| a.contains("demo"))
         });
+        // The process without network must not inherit the socket.
+        assert_eq!(sockets(keeper(running.0.id())), 1);
         drop(running);
         // A socket the network can reach needs the same decision as ever. The
         // program refuses and ends, so nobody answers.

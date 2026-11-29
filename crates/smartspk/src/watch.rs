@@ -10,7 +10,12 @@ use crate::t;
 const FALLBACK: Duration = Duration::from_mins(15);
 
 #[cfg(target_os = "linux")]
-pub use linux::Watcher;
+pub use linux::{Watcher, is_network_drive};
+
+#[cfg(not(target_os = "linux"))]
+pub fn is_network_drive(_folder: &Path) -> bool {
+    false
+}
 
 #[cfg(not(target_os = "linux"))]
 #[derive(Debug)]
@@ -90,7 +95,7 @@ mod linux {
             };
             if inotify.is_some() && !polling {
                 if is_network_drive(folder) {
-                    let path = spk_format::printable(&folder.display().to_string());
+                    let path = spk_format::printable_path(folder);
                     tracing::warn!("{}", t!("watch-network", path = path));
                 } else {
                     tracing::info!("{}", t!("watch-active"));
@@ -243,6 +248,10 @@ mod linux {
         if what.contains(ReadFlags::ISDIR) {
             return !is_hidden(name);
         }
+        // The storage has something new.
+        if name == crate::storage::REVISION {
+            return what.contains(ReadFlags::MOVED_TO);
+        }
         // A file that was only created is still empty; closing it is reported.
         is_spk(Path::new(name)) && what != ReadFlags::CREATE
     }
@@ -256,7 +265,7 @@ mod linux {
     }
 
     /// Drives whose files other machines can change without this one noticing.
-    fn is_network_drive(folder: &Path) -> bool {
+    pub fn is_network_drive(folder: &Path) -> bool {
         const NFS: i128 = 0x6969;
         const SMB: i128 = 0x517b;
         const CIFS: i128 = 0xff53_4d42;

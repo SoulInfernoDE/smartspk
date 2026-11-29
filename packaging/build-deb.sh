@@ -18,6 +18,7 @@ install -Dm0755 "$bin" "$work/usr/bin/smartspk"
 for unit in smartspk.service smartspk.socket smartspk-mcp.service smartspk-mcp.socket; do
     install -Dm0644 "$root/deploy/systemd/$unit" "$work/usr/lib/systemd/system/$unit"
 done
+install -Dm0644 "$root/deploy/systemd/smartspk.sysusers" "$work/usr/lib/sysusers.d/smartspk.conf"
 install -Dm0644 "$root/smartspk.example.toml" "$doc/smartspk.example.toml"
 install -Dm0644 "$root/README.md" "$doc/README.md"
 install -Dm0644 "$root/README.de.md" "$doc/README.de.md"
@@ -43,6 +44,7 @@ Architecture: $arch
 Maintainer: SoulInfernoDE <3682343+SoulInfernoDE@users.noreply.github.com>
 Homepage: https://github.com/SoulInfernoDE/smartspk
 Section: net
+Depends: systemd
 Priority: optional
 Description: package registry for Synology Package Center
  Checks SPK packages, previews what a device would be offered, serves a folder
@@ -51,6 +53,7 @@ CONTROL
 cat > "$work/DEBIAN/postinst" <<'POSTINST'
 #!/bin/sh
 set -e
+systemd-sysusers smartspk.conf
 if [ -d /run/systemd/system ]; then
     systemctl daemon-reload || true
     if systemctl is-active --quiet smartspk; then systemctl restart smartspk || true; fi

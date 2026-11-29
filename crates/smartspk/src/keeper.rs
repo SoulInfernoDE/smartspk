@@ -1,0 +1,533 @@
+//! A second process that does what the server must not: it writes the database,
+//! opens files of the folder and starts the processes that examine them. The
+//! server talks to it over a pair of sockets nobody else can reach, and it
+//! believes nothing it is told: paths outside the folder are refused.
+//!
+//! If it is lost, the server goes on with what it knows.
+
+use std::collections::HashSet;
+use std::ffi::OsString;
+use std::io::{Read, Write};
+use std::os::fd::{AsFd as _, OwnedFd};
+use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt as _;
+use std::path::{Component, Path, PathBuf};
+use std::process::{Child, Command, ExitCode, Stdio};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use smartspk_db::{Release, Seen, Stamp};
+
+use crate::catalog::{Outcome, Reason, Source, is_spk, open_regular};
+use crate::config::{LimitsConfig, explain};
+use crate::sandbox::Sandbox;
+use crate::storage::{self, Storage};
+use crate::{check, i18n, record, sandbox, t};
+
+const MAX_MESSAGE: usize = 16 * 1024 * 1024;
+
+/// So many results are written at once while a folder is read the first time.
+const BATCH: usize = 200;
+
+/// A file that changed just now could change again without getting another
+/// time stamp. Such results are not remembered beyond this process.
+const FRESH: Duration = Duration::from_secs(2);
+
+#[derive(Debug, Serialize, Deserialize)]
+enum Request {
+    Hello {
+        folder: Option<String>,
+        data: Option<String>,
+        limits: LimitsConfig,
+        language: String,
+    },
+    Read {
+        path: String,
+    },
+    Finish {
+        gone: Vec<String>,
+    },
+    Releases,
+    Release {
+        sha256: String,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+enum Answer {
+    Ready { files: bool, calls: bool },
+    Record(String),
+    Releases(Vec<ReleaseRecord>),
+    Done,
+    Failed(String),
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ReleaseRecord {
+    package: String,
+    version: String,
+    archs: Vec<String>,
+    sha256: String,
+    size: u64,
+    withdrawn: bool,
+    added: i64,
+}
+
+fn to_text(path: &Path) -> String {
+    STANDARD.encode(path.as_os_str().as_bytes())
+}
+
+fn to_path(text: &str) -> Option<PathBuf> {
+    let bytes = STANDARD.decode(text).ok()?;
+    Some(OsString::from_vec(bytes).into())
+}
+
+fn send(stream: &mut UnixStream, message: &impl Serialize) -> std::io::Result<()> {
+    let bytes = serde_json::to_vec(message)?;
+    let length = u32::try_from(bytes.len())
+        .ok()
+        .filter(|_| bytes.len() <= MAX_MESSAGE)
+        .ok_or(std::io::ErrorKind::FileTooLarge)?;
+    let mut packet = length.to_be_bytes().to_vec();
+    packet.extend(bytes);
+    stream.write_all(&packet)
+}
+
+/// The next message, or `None` if the other side is gone.
+fn receive<T: DeserializeOwned>(stream: &mut UnixStream) -> std::io::Result<Option<T>> {
+    let mut length = [0u8; 4];
+    match stream.read_exact(&mut length) {
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(None),
+        other => other?,
+    }
+    let length = usize::try_from(u32::from_be_bytes(length)).unwrap_or(usize::MAX);
+    if length > MAX_MESSAGE {
+        return Err(std::io::ErrorKind::FileTooLarge.into());
+    }
+    let mut bytes = vec![0u8; length];
+    stream.read_exact(&mut bytes)?;
+    Ok(Some(serde_json::from_slice(&bytes)?))
+}
+
+/// The server's side.
+#[derive(Debug)]
+pub struct Keeper {
+    stream: UnixStream,
+}
+
+/// The process, to learn about its end.
+#[derive(Debug)]
+pub struct Process(Child);
+
+impl Process {
+    /// Waits until the keeper ended.
+    pub fn wait(mut self) {
+        let _ = self.0.wait();
+    }
+}
+
+impl Keeper {
+    /// Starts the process. Has to happen before the sandbox is entered.
+    pub fn start(
+        folder: Option<&Path>,
+        data: Option<&Path>,
+        limits: &LimitsConfig,
+    ) -> Result<(Self, Process), String> {
+        let program = check::this_program();
+        let failed = |error: &std::io::Error| explain(&program, error);
+        let (ours, theirs) = UnixStream::pair().map_err(|e| failed(&e))?;
+        let mut command = Command::new(&program);
+        command.arg0("smartspk").arg("keeper").env_clear();
+        if let Some(level) = std::env::var_os("SMARTSPK_LOG") {
+            command.env("SMARTSPK_LOG", level);
+        }
+        let child = command
+            .stdin(Stdio::from(OwnedFd::from(theirs)))
+            // Ctrl+C is for the server, which then ends the keeper in order.
+            .process_group(0)
+            .spawn()
+            .map_err(|e| failed(&e))?;
+        let mut this = Self { stream: ours };
+        let answer = this.ask(&Request::Hello {
+            folder: folder.map(to_text),
+            data: data.map(to_text),
+            limits: *limits,
+            language: i18n::language().to_owned(),
+        });
+        match answer {
+            Ok(Answer::Ready { files, calls }) => {
+                if !files && !calls {
+                    tracing::warn!("{}", t!("keeper-unconfined"));
+                }
+                Ok((this, Process(child)))
+            }
+            Ok(_) => Err(t!("keeper-lost")),
+            Err(message) => Err(message),
+        }
+    }
+
+    fn ask(&mut self, request: &Request) -> Result<Answer, String> {
+        let exchange = |stream: &mut UnixStream| -> std::io::Result<Option<Answer>> {
+            send(stream, request)?;
+            receive(stream)
+        };
+        match exchange(&mut self.stream) {
+            Ok(Some(Answer::Failed(message))) => Err(message),
+            Ok(Some(answer)) => Ok(answer),
+            Ok(None) | Err(_) => Err(t!("keeper-lost")),
+        }
+    }
+
+    fn ask_record(&mut self, request: &Request) -> Result<Vec<u8>, String> {
+        match self.ask(request)? {
+            Answer::Record(text) => STANDARD.decode(text).map_err(|_| t!("keeper-lost")),
+            _ => Err(t!("keeper-lost")),
+        }
+    }
+}
+
+impl Source for Keeper {
+    fn read(&mut self, path: &Path) -> Result<Outcome, String> {
+        // The stamp of now. If the file changes meanwhile, the next look at the
+        // folder will find out.
+        let stamp = match storage::stamp(path) {
+            Ok(stamp) => stamp,
+            Err(error) => {
+                return Ok(Outcome::Refused(Reason::Unreadable(explain(path, &error))));
+            }
+        };
+        let path_text = to_text(path);
+        let bytes = self.ask_record(&Request::Read { path: path_text })?;
+        Ok(record::decode(&bytes, path, stamp).unwrap_or(Outcome::Refused(Reason::Crashed)))
+    }
+
+    fn releases(&mut self) -> Result<Vec<Release>, String> {
+        let Answer::Releases(all) = self.ask(&Request::Releases)? else {
+            return Err(t!("keeper-lost"));
+        };
+        Ok(all
+            .into_iter()
+            .map(|r| Release {
+                package: r.package,
+                version: r.version,
+                archs: r.archs,
+                sha256: r.sha256,
+                size: r.size,
+                withdrawn: r.withdrawn,
+                added: r.added,
+            })
+            .collect())
+    }
+
+    fn release(&mut self, sha256: &str, path: &Path, stamp: Stamp) -> Result<Outcome, String> {
+        let sha = sha256.to_owned();
+        let bytes = self.ask_record(&Request::Release { sha256: sha })?;
+        Ok(storage::stored(&bytes, sha256, path, stamp))
+    }
+
+    fn finish(&mut self, gone: &[PathBuf]) -> Result<(), String> {
+        let gone = gone.iter().map(|path| to_text(path)).collect();
+        match self.ask(&Request::Finish { gone })? {
+            Answer::Done => Ok(()),
+            _ => Err(t!("keeper-lost")),
+        }
+    }
+}
+
+/// The process's side.
+#[derive(Debug)]
+struct Work {
+    folder: Option<PathBuf>,
+    storage: Option<Storage>,
+    limits: LimitsConfig,
+    rules: String,
+    /// Results that are not in the database yet.
+    fresh: Vec<Seen>,
+    /// Files the server asked for, until it has read the folder once.
+    asked: Option<HashSet<Vec<u8>>>,
+}
+
+/// Runs in the process until the server is gone.
+pub fn run() -> ExitCode {
+    check::name_process(c"smartspk-keeper");
+    let stdin = std::io::stdin().as_fd().try_clone_to_owned();
+    let Ok(mut stream) = stdin.map(UnixStream::from) else {
+        return ExitCode::FAILURE;
+    };
+    let Ok(Some(Request::Hello {
+        folder,
+        data,
+        limits,
+        language,
+    })) = receive(&mut stream)
+    else {
+        return ExitCode::FAILURE;
+    };
+    i18n::set_language(&language);
+    let folder = folder.as_deref().and_then(to_path);
+    let data = data.as_deref().and_then(to_path);
+    let (mut work, sandbox) = match Work::start(folder, data.as_deref(), limits) {
+        Ok(started) => started,
+        Err(message) => {
+            let _ = send(&mut stream, &Answer::Failed(message));
+            return ExitCode::FAILURE;
+        }
+    };
+    let ready = Answer::Ready {
+        files: sandbox.files != sandbox::Files::None,
+        calls: sandbox.calls,
+    };
+    if send(&mut stream, &ready).is_err() {
+        return ExitCode::FAILURE;
+    }
+    while let Ok(Some(request)) = receive(&mut stream) {
+        let answer = work.answer(&request).unwrap_or_else(Answer::Failed);
+        if send(&mut stream, &answer).is_err() {
+            break;
+        }
+    }
+    let _ = work.write();
+    ExitCode::SUCCESS
+}
+
+impl Work {
+    fn start(
+        folder: Option<PathBuf>,
+        data: Option<&Path>,
+        limits: LimitsConfig,
+    ) -> Result<(Self, Sandbox), String> {
+        let sandbox = {
+            let data: Vec<PathBuf> = data.iter().map(|data| data.to_path_buf()).collect();
+            sandbox::enter_keeper(folder.as_slice(), &data)
+        };
+        let storage = data.map(Storage::open).transpose()?;
+        let work = Self {
+            folder,
+            storage,
+            limits,
+            rules: format!("{} {}", env!("CARGO_PKG_VERSION"), limits.max_spk_bytes),
+            fresh: Vec::new(),
+            asked: Some(HashSet::new()),
+        };
+        Ok((work, sandbox))
+    }
+
+    fn answer(&mut self, request: &Request) -> Result<Answer, String> {
+        match request {
+            Request::Hello { .. } => Err(t!("keeper-lost")),
+            Request::Read { path } => {
+                let path = to_path(path).filter(|path| self.inside(path));
+                let Some(path) = path else {
+                    return Err(t!("keeper-outside"));
+                };
+                Ok(Answer::Record(STANDARD.encode(self.read(&path)?)))
+            }
+            Request::Finish { gone } => {
+                self.finish(gone)?;
+                Ok(Answer::Done)
+            }
+            Request::Releases => {
+                let Some(storage) = &mut self.storage else {
+                    return Ok(Answer::Releases(Vec::new()));
+                };
+                let all = storage.db.releases().map_err(|e| storage.explain(&e))?;
+                let all = all.into_iter().map(|r| ReleaseRecord {
+                    package: r.package,
+                    version: r.version,
+                    archs: r.archs,
+                    sha256: r.sha256,
+                    size: r.size,
+                    withdrawn: r.withdrawn,
+                    added: r.added,
+                });
+                Ok(Answer::Releases(all.collect()))
+            }
+            Request::Release { sha256 } => {
+                let Some(storage) = &mut self.storage else {
+                    return Err(t!("db-missing"));
+                };
+                match storage.db.record(sha256).map_err(|e| storage.explain(&e))? {
+                    Some(bytes) => Ok(Answer::Record(STANDARD.encode(bytes))),
+                    None => Err(t!("db-missing")),
+                }
+            }
+        }
+    }
+
+    /// Whether a path leads to a package in the folder. Landlock says the same,
+    /// but not every kernel has it.
+    fn inside(&self, path: &Path) -> bool {
+        self.folder.as_ref().is_some_and(|folder| {
+            path.starts_with(folder)
+                && path
+                    .components()
+                    .all(|c| matches!(c, Component::Normal(_) | Component::RootDir))
+                && is_spk(path)
+        })
+    }
+
+    fn read(&mut self, path: &Path) -> Result<Vec<u8>, String> {
+        let key = path.as_os_str().as_bytes().to_owned();
+        if let Some(asked) = &mut self.asked {
+            asked.insert(key.clone());
+        }
+        let refused = |error: &std::io::Error| {
+            let reason = Reason::Unreadable(explain(path, error));
+            record::encode(&Outcome::Refused(reason))
+        };
+        let stamp = match storage::stamp(path) {
+            Ok(stamp) => stamp,
+            Err(error) => return Ok(refused(&error)),
+        };
+        if let Some(storage) = &mut self.storage {
+            let seen = storage.db.seen(&key).map_err(|e| storage.explain(&e))?;
+            if let Some(seen) = seen
+                && seen.stamp == stamp
+                && seen.rules == self.rules
+                && record::decode(&seen.record, path, stamp).is_some()
+            {
+                return Ok(seen.record);
+            }
+        }
+        let (file, stamp) = match open_regular(path) {
+            Ok(opened) => opened,
+            Err(error) => return Ok(refused(&error)),
+        };
+        let outcome = check::check(&check::this_program(), file, path, stamp, &self.limits);
+        let bytes = record::encode(&outcome);
+        let lasting = !matches!(
+            outcome,
+            Outcome::Refused(Reason::Unreadable(_) | Reason::Crashed)
+        );
+        if self.storage.is_some()
+            && lasting
+            && settled(stamp, SystemTime::now())
+            && storage::stamp(path).is_ok_and(|now| now == stamp)
+        {
+            self.fresh.push(Seen {
+                path: key,
+                stamp,
+                rules: self.rules.clone(),
+                record: bytes.clone(),
+            });
+            if self.fresh.len() >= BATCH {
+                self.write()?;
+            }
+        }
+        Ok(bytes)
+    }
+
+    /// The folder was read. What is not there any more is forgotten.
+    fn finish(&mut self, gone: &[String]) -> Result<(), String> {
+        let Some(storage) = &mut self.storage else {
+            return Ok(());
+        };
+        let mut gone: Vec<Vec<u8>> = gone
+            .iter()
+            .filter_map(|text| STANDARD.decode(text).ok())
+            .collect();
+        if let Some(asked) = self.asked.take() {
+            let known = storage.db.seen_paths().map_err(|e| storage.explain(&e))?;
+            gone.extend(known.into_iter().filter(|path| !asked.contains(path)));
+        }
+        let fresh = std::mem::take(&mut self.fresh);
+        storage
+            .db
+            .remember(&fresh, &gone)
+            .map_err(|e| storage.explain(&e))
+    }
+
+    fn write(&mut self) -> Result<(), String> {
+        let Some(storage) = &mut self.storage else {
+            return Ok(());
+        };
+        let fresh = std::mem::take(&mut self.fresh);
+        storage
+            .db
+            .remember(&fresh, &[])
+            .map_err(|e| storage.explain(&e))
+    }
+}
+
+/// Whether the last change of a file is long enough ago.
+fn settled(stamp: Stamp, now: SystemTime) -> bool {
+    let now = now
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|time| i64::try_from(time.as_nanos()).ok())
+        .unwrap_or_default();
+    let fresh = i64::try_from(FRESH.as_nanos()).unwrap_or(i64::MAX);
+    let last = stamp.modified.max(stamp.changed);
+    now.checked_sub(last).is_some_and(|age| age > fresh)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    #[test]
+    fn the_keeper_reads_only_packages_in_the_folder() {
+        let work = Work {
+            folder: Some("/srv/spk".into()),
+            storage: None,
+            limits: LimitsConfig::default(),
+            rules: String::new(),
+            fresh: Vec::new(),
+            asked: None,
+        };
+        assert!(work.inside(Path::new("/srv/spk/a.spk")));
+        assert!(work.inside(Path::new("/srv/spk/sub/a.SPK")));
+        for outside in [
+            "/srv/spk/../secret.spk",
+            "/srv/spk/sub/../../secret.spk",
+            "/srv/spkx/a.spk",
+            "/etc/passwd",
+            "/srv/spk/a.txt",
+            "a.spk",
+            "",
+        ] {
+            assert!(!work.inside(Path::new(outside)), "{outside}");
+        }
+        let no_folder = Work {
+            folder: None,
+            ..work
+        };
+        assert!(!no_folder.inside(Path::new("/srv/spk/a.spk")));
+    }
+
+    #[test]
+    fn files_that_just_changed_are_not_remembered() {
+        let at = |seconds: i64| seconds * 1_000_000_000;
+        let stamp = |modified: i64, changed: i64| Stamp {
+            modified: at(modified),
+            changed: at(changed),
+            ..Stamp::default()
+        };
+        let now = UNIX_EPOCH + Duration::from_secs(100);
+        assert!(settled(stamp(90, 97), now));
+        assert!(!settled(stamp(90, 99), now));
+        assert!(!settled(stamp(99, 90), now));
+        // A clock that was set back must not make a file look settled.
+        assert!(!settled(stamp(90, 200), now));
+    }
+
+    #[test]
+    fn messages_have_a_limit_and_an_end() {
+        let (mut a, mut b) = UnixStream::pair().unwrap();
+        send(&mut a, &Request::Releases).unwrap();
+        assert!(matches!(receive(&mut b), Ok(Some(Request::Releases))));
+        a.write_all(&u32::MAX.to_be_bytes()).unwrap();
+        assert!(receive::<Request>(&mut b).is_err());
+        let (a, mut b) = UnixStream::pair().unwrap();
+        drop(a);
+        assert!(matches!(receive::<Request>(&mut b), Ok(None)));
+        assert_eq!(to_path(&to_text(Path::new("/x/ä"))), Some("/x/ä".into()));
+        let odd = OsStr::from_bytes(b"/x/\xff");
+        assert_eq!(to_path(&to_text(Path::new(odd))), Some(odd.into()));
+    }
+}

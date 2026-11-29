@@ -1,0 +1,514 @@
+//! SQLite, hardened.
+//!
+//! The journal is a rollback journal and not WAL: smartspk writes rarely, and
+//! this way opening, reading and closing leave the disk untouched.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use rusqlite::config::DbConfig;
+use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension as _, TransactionBehavior};
+
+use crate::{Database, DbError, Draft, Event, Release, Seen, Stamp};
+
+/// Name of the file in the data folder.
+pub const FILE: &str = "smartspk.db";
+
+/// Older versions can damage a database (WAL reset bug), and nobody should
+/// build with one by accident.
+pub const MIN_SQLITE: i32 = 3_051_003;
+
+/// Marks the file as ours.
+const APPLICATION: i64 = 0x5350_4b31;
+
+/// Every step leads from one schema version to the next. Steps are never
+/// changed once they were published.
+const STEPS: &[&str] = &["
+    CREATE TABLE seen (
+        path BLOB PRIMARY KEY,
+        size INTEGER NOT NULL,
+        modified INTEGER NOT NULL,
+        changed INTEGER NOT NULL,
+        device INTEGER NOT NULL,
+        inode INTEGER NOT NULL,
+        rules TEXT NOT NULL,
+        record BLOB NOT NULL
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE release (
+        id INTEGER PRIMARY KEY,
+        package TEXT NOT NULL CHECK (package <> ''),
+        version TEXT NOT NULL CHECK (version <> ''),
+        sha256 TEXT NOT NULL UNIQUE CHECK (length(sha256) = 64),
+        size INTEGER NOT NULL CHECK (size >= 0),
+        withdrawn INTEGER NOT NULL CHECK (withdrawn IN (0, 1)),
+        added INTEGER NOT NULL,
+        record BLOB NOT NULL,
+        UNIQUE (id, package, version)
+    ) STRICT;
+    CREATE TABLE release_arch (
+        release INTEGER NOT NULL,
+        package TEXT NOT NULL,
+        version TEXT NOT NULL,
+        arch TEXT NOT NULL CHECK (arch <> ''),
+        PRIMARY KEY (package, version, arch),
+        FOREIGN KEY (release, package, version) REFERENCES release (id, package, version)
+    ) STRICT, WITHOUT ROWID;
+    CREATE INDEX release_arch_release ON release_arch (release);
+    CREATE TABLE event (
+        seq INTEGER PRIMARY KEY,
+        time INTEGER NOT NULL,
+        actor TEXT NOT NULL,
+        action TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        detail TEXT NOT NULL,
+        hash TEXT NOT NULL CHECK (length(hash) = 64)
+    ) STRICT;
+    CREATE TRIGGER release_stays BEFORE DELETE ON release
+        BEGIN SELECT RAISE(ABORT, 'releases are never deleted'); END;
+    CREATE TRIGGER release_is_fixed
+        BEFORE UPDATE OF id, package, version, sha256, size, added, record ON release
+        BEGIN SELECT RAISE(ABORT, 'releases are never changed'); END;
+    CREATE TRIGGER release_arch_stays BEFORE DELETE ON release_arch
+        BEGIN SELECT RAISE(ABORT, 'releases are never deleted'); END;
+    CREATE TRIGGER release_arch_is_fixed BEFORE UPDATE ON release_arch
+        BEGIN SELECT RAISE(ABORT, 'releases are never changed'); END;
+    CREATE TRIGGER event_stays BEFORE DELETE ON event
+        BEGIN SELECT RAISE(ABORT, 'the audit log only grows'); END;
+    CREATE TRIGGER event_is_fixed BEFORE UPDATE ON event
+        BEGIN SELECT RAISE(ABORT, 'the audit log only grows'); END;
+"];
+
+/// Version of the SQLite library in this program.
+pub fn sqlite_version() -> &'static str {
+    rusqlite::version()
+}
+
+#[derive(Debug)]
+pub struct Sqlite {
+    db: Connection,
+}
+
+impl From<rusqlite::Error> for DbError {
+    fn from(error: rusqlite::Error) -> Self {
+        match error.sqlite_error_code() {
+            Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => Self::Busy,
+            Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => {
+                Self::Damaged(error.to_string())
+            }
+            _ => Self::Other(error.to_string()),
+        }
+    }
+}
+
+fn check_library(version: i32) -> Result<(), DbError> {
+    if version < MIN_SQLITE {
+        return Err(DbError::OldLibrary(sqlite_version().to_owned()));
+    }
+    Ok(())
+}
+
+impl Sqlite {
+    /// Opens the database in a folder and creates it if necessary. Older
+    /// schemas are brought up to date, after a copy was made.
+    pub fn open(folder: &Path) -> Result<Self, DbError> {
+        Self::open_with(folder, STEPS)
+    }
+
+    fn open_with(folder: &Path, steps: &[&str]) -> Result<Self, DbError> {
+        check_library(rusqlite::version_number())?;
+        let path = folder.join(FILE);
+        let db = Connection::open_with_flags(
+            &path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+                | OpenFlags::SQLITE_OPEN_CREATE
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX
+                | OpenFlags::SQLITE_OPEN_NOFOLLOW
+                | OpenFlags::SQLITE_OPEN_EXRESCODE,
+        )?;
+        for (setting, value) in [
+            (DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true),
+            (DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false),
+            (DbConfig::SQLITE_DBCONFIG_ENABLE_FKEY, true),
+            (DbConfig::SQLITE_DBCONFIG_ENABLE_TRIGGER, true),
+            (DbConfig::SQLITE_DBCONFIG_ENABLE_VIEW, false),
+            (DbConfig::SQLITE_DBCONFIG_DQS_DML, false),
+            (DbConfig::SQLITE_DBCONFIG_DQS_DDL, false),
+        ] {
+            db.set_db_config(setting, value)?;
+        }
+        db.busy_timeout(Duration::from_secs(10))?;
+        for (setting, value) in [
+            ("journal_mode", "DELETE"),
+            ("synchronous", "EXTRA"),
+            ("cell_size_check", "ON"),
+            ("mmap_size", "0"),
+            ("temp_store", "MEMORY"),
+            ("cache_size", "-2048"),
+        ] {
+            db.pragma_update(None, setting, value)?;
+        }
+        let mut this = Self { db };
+        this.check_owner()?;
+        this.check_content("quick_check")?;
+        this.migrate(folder, steps)?;
+        Ok(this)
+    }
+
+    fn pragma(&self, name: &str) -> Result<i64, DbError> {
+        Ok(self.db.pragma_query_value(None, name, |row| row.get(0))?)
+    }
+
+    /// Refuses files of other programs instead of writing into them.
+    fn check_owner(&self) -> Result<(), DbError> {
+        let application = self.pragma("application_id")?;
+        let empty: bool =
+            self.db
+                .query_row("SELECT count(*) = 0 FROM sqlite_schema", [], |row| {
+                    row.get(0)
+                })?;
+        if application == APPLICATION || (application == 0 && empty) {
+            Ok(())
+        } else {
+            Err(DbError::Foreign)
+        }
+    }
+
+    fn check_content(&self, how: &str) -> Result<(), DbError> {
+        let mut problems = Vec::new();
+        self.db.pragma_query(None, how, |row| {
+            let text: String = row.get(0)?;
+            if text != "ok" {
+                problems.push(text);
+            }
+            Ok(())
+        })?;
+        match problems.into_iter().next() {
+            Some(problem) => Err(DbError::Damaged(problem)),
+            None => Ok(()),
+        }
+    }
+
+    fn migrate(&mut self, folder: &Path, steps: &[&str]) -> Result<(), DbError> {
+        let known = i64::try_from(steps.len()).unwrap_or(i64::MAX);
+        let found = self.pragma("user_version")?;
+        if found == known {
+            return Ok(());
+        }
+        if found > known || found < 0 {
+            return Err(DbError::Newer { found, known });
+        }
+        if found > 0 {
+            self.copy(&folder.join(format!("{FILE}.before-{known}")))?;
+        }
+        // All steps in one transaction: an interruption leaves the old schema.
+        let all = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Exclusive)?;
+        // Somebody else may have been faster.
+        let found: i64 = all.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        let done = usize::try_from(found).unwrap_or(usize::MAX);
+        for step in steps.iter().skip(done) {
+            all.execute_batch(step)?;
+        }
+        all.pragma_update(None, "application_id", APPLICATION)?;
+        all.pragma_update(None, "user_version", known)?;
+        all.commit()?;
+        self.check_content("integrity_check")
+    }
+
+    /// A complete and examined copy, made by SQLite itself.
+    fn copy(&self, target: &Path) -> Result<(), DbError> {
+        let failed = |error: &dyn std::fmt::Display| DbError::Copy(error.to_string());
+        let mut temporary = target.as_os_str().to_owned();
+        temporary.push(".part");
+        let temporary = PathBuf::from(temporary);
+        // Left over from an interrupted attempt.
+        match std::fs::remove_file(&temporary) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(failed(&error));
+            }
+            _ => {}
+        }
+        let name = temporary
+            .to_str()
+            .ok_or_else(|| failed(&"not a UTF-8 path"))?;
+        self.db
+            .execute("VACUUM INTO ?1", [name])
+            .map_err(|error| failed(&error))?;
+        let copy = Connection::open_with_flags(
+            &temporary,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|error| failed(&error))?;
+        Self { db: copy }.check_content("integrity_check")?;
+        let sync = || -> std::io::Result<()> {
+            std::fs::File::open(&temporary)?.sync_all()?;
+            std::fs::rename(&temporary, target)?;
+            match target.parent() {
+                Some(folder) => std::fs::File::open(folder)?.sync_all(),
+                None => Ok(()),
+            }
+        };
+        sync().map_err(|error| failed(&error))
+    }
+
+    fn write<T>(
+        &mut self,
+        work: impl FnOnce(&Connection) -> Result<T, DbError>,
+    ) -> Result<T, DbError> {
+        let transaction = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let result = work(&transaction)?;
+        transaction.commit()?;
+        Ok(result)
+    }
+}
+
+fn append(db: &Connection, draft: &Draft) -> Result<(), DbError> {
+    let last: Option<(i64, String)> = db
+        .query_row(
+            "SELECT seq, hash FROM event ORDER BY seq DESC LIMIT 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let last = last.as_ref().map(|(seq, hash)| (*seq, hash.as_str()));
+    insert(db, &Event::following(last, draft.clone()))
+}
+
+fn insert(db: &Connection, event: &Event) -> Result<(), DbError> {
+    let draft = &event.draft;
+    db.prepare(
+        "INSERT INTO event (seq, time, actor, action, subject, detail, hash)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+    )?
+    .execute((
+        event.seq,
+        draft.time,
+        &draft.actor,
+        &draft.action,
+        &draft.subject,
+        &draft.detail,
+        &event.hash,
+    ))?;
+    Ok(())
+}
+
+impl Database for Sqlite {
+    fn seen(&mut self, path: &[u8]) -> Result<Option<Seen>, DbError> {
+        let mut query = self.db.prepare(
+            "SELECT size, modified, changed, device, inode, rules, record FROM seen WHERE path = ?1",
+        )?;
+        let found = query
+            .query_row([path], |row| {
+                Ok(Seen {
+                    path: path.to_owned(),
+                    stamp: Stamp {
+                        size: row.get::<_, i64>(0)?.cast_unsigned(),
+                        modified: row.get(1)?,
+                        changed: row.get(2)?,
+                        device: row.get::<_, i64>(3)?.cast_unsigned(),
+                        inode: row.get::<_, i64>(4)?.cast_unsigned(),
+                    },
+                    rules: row.get(5)?,
+                    record: row.get(6)?,
+                })
+            })
+            .optional()?;
+        Ok(found)
+    }
+
+    fn remember(&mut self, seen: &[Seen], gone: &[Vec<u8>]) -> Result<(), DbError> {
+        if seen.is_empty() && gone.is_empty() {
+            return Ok(());
+        }
+        self.write(|db| {
+            let mut forget = db.prepare("DELETE FROM seen WHERE path = ?1")?;
+            for path in gone {
+                forget.execute([path])?;
+            }
+            let mut insert = db.prepare(
+                "INSERT OR REPLACE INTO seen
+                 (path, size, modified, changed, device, inode, rules, record)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            )?;
+            for one in seen {
+                insert.execute((
+                    &one.path,
+                    one.stamp.size.cast_signed(),
+                    one.stamp.modified,
+                    one.stamp.changed,
+                    one.stamp.device.cast_signed(),
+                    one.stamp.inode.cast_signed(),
+                    &one.rules,
+                    &one.record,
+                ))?;
+            }
+            Ok(())
+        })
+    }
+
+    fn seen_paths(&mut self) -> Result<Vec<Vec<u8>>, DbError> {
+        let mut query = self.db.prepare("SELECT path FROM seen ORDER BY path")?;
+        let rows = query.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn add(&mut self, release: &Release, record: &[u8], draft: &Draft) -> Result<(), DbError> {
+        self.write(|db| {
+            for arch in &release.archs {
+                let taken: bool = db.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM release_arch
+                     WHERE package = ?1 AND version = ?2 AND arch = ?3)",
+                    (&release.package, &release.version, arch),
+                    |row| row.get(0),
+                )?;
+                if taken {
+                    return Err(DbError::Taken { arch: arch.clone() });
+                }
+            }
+            db.execute(
+                "INSERT INTO release (package, version, sha256, size, withdrawn, added, record)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                (
+                    &release.package,
+                    &release.version,
+                    &release.sha256,
+                    release.size.cast_signed(),
+                    release.withdrawn,
+                    release.added,
+                    record,
+                ),
+            )?;
+            let id = db.last_insert_rowid();
+            for arch in &release.archs {
+                db.execute(
+                    "INSERT INTO release_arch (release, package, version, arch)
+                     VALUES (?1, ?2, ?3, ?4)",
+                    (id, &release.package, &release.version, arch),
+                )?;
+            }
+            append(db, draft)
+        })
+    }
+
+    fn set_withdrawn(
+        &mut self,
+        sha256: &str,
+        withdrawn: bool,
+        draft: &Draft,
+    ) -> Result<(), DbError> {
+        self.write(|db| {
+            let changed = db.execute(
+                "UPDATE release SET withdrawn = ?2 WHERE sha256 = ?1",
+                (sha256, withdrawn),
+            )?;
+            if changed != 1 {
+                return Err(DbError::Missing);
+            }
+            append(db, draft)
+        })
+    }
+
+    fn releases(&mut self) -> Result<Vec<Release>, DbError> {
+        let mut query = self.db.prepare(
+            "SELECT package, version, sha256, size, withdrawn, added,
+                    (SELECT group_concat(arch, ' ' ORDER BY arch) FROM release_arch
+                     WHERE release = release.id)
+             FROM release ORDER BY id",
+        )?;
+        let rows = query.query_map([], |row| {
+            let archs: Option<String> = row.get(6)?;
+            Ok(Release {
+                package: row.get(0)?,
+                version: row.get(1)?,
+                archs: archs
+                    .unwrap_or_default()
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect(),
+                sha256: row.get(2)?,
+                size: row.get::<_, i64>(3)?.cast_unsigned(),
+                withdrawn: row.get(4)?,
+                added: row.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn record(&mut self, sha256: &str) -> Result<Option<Vec<u8>>, DbError> {
+        Ok(self
+            .db
+            .prepare("SELECT record FROM release WHERE sha256 = ?1")?
+            .query_row([sha256], |row| row.get(0))
+            .optional()?)
+    }
+
+    fn log(&mut self, draft: &Draft) -> Result<(), DbError> {
+        self.write(|db| append(db, draft))
+    }
+
+    fn events(&mut self, after: i64, limit: usize) -> Result<Vec<Event>, DbError> {
+        let mut query = self.db.prepare(
+            "SELECT seq, time, actor, action, subject, detail, hash FROM event
+             WHERE seq > ?1 ORDER BY seq LIMIT ?2",
+        )?;
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = query.query_map([after, limit], |row| {
+            Ok(Event {
+                seq: row.get(0)?,
+                draft: Draft {
+                    time: row.get(1)?,
+                    actor: row.get(2)?,
+                    action: row.get(3)?,
+                    subject: row.get(4)?,
+                    detail: row.get(5)?,
+                },
+                hash: row.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn import_events(&mut self, events: &[Event]) -> Result<(), DbError> {
+        self.write(|db| {
+            for event in events {
+                insert(db, event)?;
+            }
+            Ok(())
+        })
+    }
+
+    fn examine(&mut self) -> Result<(), DbError> {
+        self.check_content("integrity_check")?;
+        let mut broken = Vec::new();
+        self.db.pragma_query(None, "foreign_key_check", |row| {
+            broken.push(row.get::<_, String>(0)?);
+            Ok(())
+        })?;
+        if let Some(table) = broken.into_iter().next() {
+            return Err(DbError::Damaged(table));
+        }
+        let (mut last, mut after) = (None, 0);
+        loop {
+            let events = self.events(after, 1000)?;
+            if events.is_empty() {
+                return Ok(());
+            }
+            for event in events {
+                let previous = last
+                    .as_ref()
+                    .map(|(seq, hash): &(i64, String)| (*seq, hash.as_str()));
+                if !event.follows(previous) {
+                    return Err(DbError::Damaged(format!("event {}", event.seq)));
+                }
+                after = event.seq;
+                last = Some((event.seq, event.hash));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

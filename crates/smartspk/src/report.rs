@@ -37,7 +37,7 @@ pub struct Checked {
 impl Checked {
     pub fn new(path: &Path, result: Result<Package, Reason>) -> Self {
         Self {
-            file: printable(&path.display().to_string()),
+            file: spk_format::printable_path(path),
             result,
         }
     }
@@ -69,7 +69,7 @@ impl Checked {
                 message.clone(),
                 String::new(),
             )],
-            Err(Reason::Findings(_) | Reason::Conflict(_)) => Vec::new(),
+            Err(_) => Vec::new(),
         }
     }
 }

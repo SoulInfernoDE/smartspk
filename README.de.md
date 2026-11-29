@@ -14,12 +14,12 @@ und verteilen wollen, öffentlich oder privat. Wer seine Pakete schon in
 Forgejo, Gitea oder auf GitHub hat und sie nur im Paket-Zentrum anzeigen will,
 braucht smartspk nicht; dafür genügt ein reiner Lese-Feed.
 
-> **Stand: 0.1, der erste Schritt.** Pakete prüfen und einen Ordner anbieten
-> funktioniert. Uploads, Tokens und eine Datenbank folgen in kleinen Schritten,
+> **Stand: 0.2.** Pakete prüfen, einen Ordner anbieten und Pakete in einer eigenen
+> Ablage aufbewahren funktioniert. Uploads und Tokens folgen in kleinen Schritten,
 > siehe [Fahrplan](docs/de/roadmap.md). Bis 1.0 kann sich zwischen
 > Minor-Versionen alles ändern. [Was getestet ist und was nicht](docs/de/testing.md).
 
-## Was 0.1 kann
+## Was es kann
 
 - **Prüfen:** mehr als 40 Regeln aus Synologys Entwicklerhandbuch für DSM 7,
   jede mit Erklärung. Alles, was zwei Programme verschieden lesen könnten, ist
@@ -29,6 +29,10 @@ braucht smartspk nicht; dafür genügt ein reiner Lese-Feed.
   angeboten bekäme und warum das Übrige nicht.
 - **Paketquelle:** bietet einen Ordner dem Paket-Zentrum an, gefiltert nach
   Plattform, DSM-Version, Modell und Beta-Kanal.
+- **Ablage:** bewahrt Pakete dauerhaft auf, mit nie ersetzbaren Versionen,
+  Zurückziehen, Protokoll, Backup und Wiederherstellung. SQLite ist eingebaut.
+  Freiwillig: Ohne Datenordner schreibt smartspk nichts. Siehe
+  [Ablage](docs/de/storage.md).
 - **MCP-Server:** lässt einen Assistenten Pakete prüfen, ansehen, vergleichen
   und Vorschauen erstellen. Nur lesend und auf die genannten Ordner beschränkt.
   Siehe [MCP](docs/de/mcp.md).
@@ -86,14 +90,27 @@ Eine Datei wird nur angeboten, wenn sie keine Fehler hat, und nur, solange sie
 genau die geprüfte Datei ist. Ordner, die mit Punkt, `#` oder `@` beginnen, etwa
 Papierkörbe, werden übersprungen.
 
+## Pakete aufbewahren
+
+```sh
+smartspk add demo.spk --data ./daten
+smartspk yank demo 1.0-1 --data ./daten
+smartspk backup /backup/smartspk --data ./daten
+smartspk serve --data ./daten
+```
+
+Ordner und Ablage lassen sich zusammen anbieten. Was zugesagt ist und wie sich das
+Einspielen eines Backups üben lässt, steht unter [Ablage](docs/de/storage.md).
+
 ## Schonend für Festplatten
 
 Solange sich nichts ändert, liest und schreibt smartspk nichts auf der Platte,
 Laufwerke können also schlafen. Das System meldet Änderungen im Ordner; Listen
 und Symbole kommen aus dem Arbeitsspeicher. Nach einer Änderung werden nur die
-geänderten Dateien gelesen. Zwei Ausnahmen: Bei jedem Start werden alle Pakete
-einmal gelesen, und bei Netzlaufwerken werden Änderungen durch andere Rechner
-nicht gemeldet. Dafür `rescan_seconds` setzen oder nach Änderungen
+geänderten Dateien gelesen. Mit einem Datenordner gilt das auch nach einem
+Neustart: Unveränderte Pakete werden nicht einmal geöffnet. Ohne ihn werden bei
+jedem Start alle Pakete einmal gelesen. Bei Netzlaufwerken werden Änderungen durch
+andere Rechner nicht gemeldet; dafür `rescan_seconds` setzen oder nach Änderungen
 `systemctl reload smartspk` ausführen.
 
 ## Installieren
@@ -119,15 +136,17 @@ docker run --read-only --cap-drop ALL -p 127.0.0.1:8085:8080 \
   serve /packages --listen 0.0.0.0:8080 --public --public-url http://127.0.0.1:8085
 ```
 
-Aus dem Quelltext: `cargo build --release -p smartspk`, ohne C-Compiler und ohne
-Systembibliotheken.
+Aus dem Quelltext: `cargo build --release -p smartspk`. SQLite wird einkompiliert,
+das braucht einen C-Compiler; Systembibliotheken sind nicht nötig.
 
 ## Sicherheit
 
 smartspk geht davon aus, dass Pakete feindlich sind. Nichts wird entpackt oder
-ausgeführt; das Programm enthält kein eigenes `unsafe`; unter Linux schließt es
-sich in eine Sandbox ohne Schreiben, Programme und neue Verbindungen ein und
-sagt bei jedem Start, wie viel davon der Kernel durchsetzt. Das
+ausgeführt; das Programm enthält kein eigenes `unsafe`. Unter Linux besteht es aus
+getrennten Prozessen mit jeweils wenigen Rechten: Der eine spricht mit dem Netz und
+kann nicht schreiben, der andere schreibt und hat kein Netz, und der dritte, der
+ein Paket liest, kann beides nicht. Bei jedem Start sagt es, wie viel davon der
+Kernel durchsetzt. Das
 [Bedrohungsmodell](docs/de/threat-model.md) behandelt Angriffe, die
 [FMEA](docs/de/fmea.md) Fehler, und die CI verweigert ein Release, wenn ein
 Test fehlt, den die FMEA verlangt.

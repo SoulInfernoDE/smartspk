@@ -2,9 +2,10 @@
 # Builds from source. Released images are made from the released binaries, see
 # deploy/docker/Dockerfile.release.
 FROM rust:1-alpine AS build
-RUN apk add --no-cache musl-dev
+RUN apk add --no-cache gcc musl-dev
 WORKDIR /src
 COPY Cargo.toml Cargo.lock clippy.toml ./
+COPY .cargo .cargo
 COPY crates crates
 COPY xtask xtask
 RUN cargo build --release --locked -p smartspk

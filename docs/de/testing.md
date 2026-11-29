@@ -2,20 +2,25 @@
 
 [English](../en/testing.md)
 
-Stand von Version 0.1.1. Die Lücken stehen offen da, damit jeder entscheiden
+Stand von Version 0.2.0. Die Lücken stehen offen da, damit jeder entscheiden
 kann, ob es für den eigenen Zweck reicht.
 
 ## Automatische Tests
 
-Bei jeder Änderung laufen 101 Tests, auf amd64 und arm64, Landlock und
+Bei jeder Änderung laufen 145 Tests, auf amd64 und arm64, Landlock und
 Systemaufruf-Filter sind dabei Pflicht: Unit-Tests, ein Korpus aus 67 guten und
 kaputten Paketen, Property-Tests mit beschädigten und zufälligen Eingaben, Tests
 des fertigen Programms über TCP, Unix-Sockets und Socket-Aktivierung und der
 MCP-Server über rohe Protokollnachrichten in der aktuellen und der vorigen
 Fassung. Der strenge Leser wird mit einer üblichen tar-Bibliothek verglichen.
-Vor diesem Release wurden 58 Schutzmaßnahmen einzeln entfernt. Die Tests
-bemerkten 51; für sechs weitere kamen Tests hinzu, und eine ist eine zweite
-Sicherung hinter einer anderen.
+Für 0.1 wurden 58 Schutzmaßnahmen einzeln entfernt, für 0.2 weitere 74. Von diesen
+bemerkten die Tests zunächst 51; für 17 weitere kamen Tests hinzu. Bei den übrigen
+sechs greift eine andere Maßnahme dahinter, oder es bräuchte eine defekte Platte.
+
+Die Ablage wird auf die harte Art geprüft: Prozesse werden beim Schreiben beendet,
+jede Seite der Datenbank und jedes Byte einer Backup-Datei beschädigt, der
+Zeitstempel eines veränderten Pakets zurückgesetzt, und der Prozess, der Pakete
+prüft, hängt, scheitert und lügt.
 
 ## Von Hand ausprobiert
 
@@ -29,9 +34,17 @@ Sicherung hinter einer anderen.
   und abgewiesenen Benutzern. Dabei fiel ein echter Fehler auf: Mit
   `PrivateUsers=yes` meldet der Kernel alle Fremden als einen Benutzer, und einer
   von ihnen wurde eingelassen.
-- **Das statische amd64-Programm:** 5 MB; etwa 5 MB Speicher mit 300 Paketen ohne
-  Symbole; eine vorbereitete Antwort dauert 0,15 ms, eine neue 6 ms; die Prüfung
-  eines 1 GB großen Pakets braucht 14 MB Speicher.
+- **Das statische amd64-Programm:** 7,6 MB. Mit 300 Paketen zu 1 MB, ohne Symbole,
+  braucht der Server 6 MB Speicher und der Keeper weitere 6 MB. Der erste Start
+  dauert 4 s (0.1.1: 1,4 bis 2,6 s), weil jedes Paket einen eigenen Prozess bekommt;
+  ein Neustart mit Datenordner dauert 0,4 s.
+- **Landlock:** Alle Tests von Programm, Ablage und Sandbox liefen auch in einer
+  virtuellen Maschine, deren Kernel es durchsetzt.
+- **Das `.deb` von 0.2** unter systemd auf Debian 13: Benutzer und Datenordner werden
+  angelegt, Hinzufügen, Abweisen Fremder, Beenden und Socket-Aktivierung
+  funktionieren. Dabei fiel auf, dass das Beenden nicht auf den zweiten Prozess
+  wartete; ein Test fand, dass dieser die von systemd übergebenen Sockets erbte.
+  Beides ist behoben.
 - **Das Container-Image** wird auch bei jeder Änderung und vor jedem Release
   ausprobiert: nur lesbar, ohne Capabilities, als gewöhnlicher Benutzer, mit und
   ohne Konfiguration. 0.1.0 erschien ohne das und startete nicht ohne eine.
@@ -46,6 +59,8 @@ Sicherung hinter einer anderen.
 ## Noch nicht getestet
 
 - Das Klicken im Paket-Zentrum; die Tests riefen die Schnittstellen dahinter auf.
+- Die Aktualisierung des `.deb` von 0.1.1 und die Units auf Rechnern mit Landlock.
+- Stromausfälle und defekte Platten; nur beendete Prozesse und beschädigte Dateien.
 - Echte Synology-Geräte und andere DSM-Versionen; arm64 über die automatischen
   Tests hinaus.
 - Die Compose-Datei und Reverse-Proxys, auch nginx mit einem Unix-Socket.

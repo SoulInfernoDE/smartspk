@@ -3,7 +3,7 @@
 [Deutsch](../de/threat-model.md)
 
 What smartspk protects, against whom, and where the protection ends. Failures
-without an attacker are in the [FMEA](fmea.md). Written for version 0.1; it is
+without an attacker are in the [FMEA](fmea.md). Written for version 0.2; it is
 reviewed before every minor version.
 
 ## What is worth protecting
@@ -21,7 +21,7 @@ reviewed before every minor version.
 - Someone who takes over the project's accounts or a dependency.
 
 Trusted are the person who runs smartspk, the machine's administrator and
-whoever may write to the folder.
+whoever may write to the folder or, as its owner, to the data folder.
 
 ## Attacks and answers (STRIDE)
 
@@ -31,18 +31,26 @@ whoever may write to the folder.
 | Spoofing | Faked package list on the way to the device | HTTPS through a proxy; `doctor` warns about http |
 | Tampering | File changed between check and delivery | Identity checked on every download and during it |
 | Tampering | Package read differently than by DSM | Strict reader, everything ambiguous is an error |
-| Tampering | Two files for the same version | Neither is offered |
+| Tampering | Two files for the same version | Neither is offered; a stored package stays and cannot be replaced |
+| Tampering | Stored package or log changed afterwards | Hash in the name, checksum from the database, chained log, `verify` |
+| Repudiation | Nobody knows who stored or withdrew what | Audit log, every entry contains the hash of the one before |
 | Repudiation | Nobody knows what was delivered or asked | Downloads and MCP calls are logged |
 | Information disclosure | Files outside of the folder | No links, no paths from requests, file sandbox |
 | Spoofing | Foreign user on a Unix socket | Access rights from the start, the kernel names the user, nobody stands for strangers |
 | Information disclosure | Assistant reads foreign files | Released folders only, uniform answers |
 | Denial of service | Huge or endless archives, slow clients, floods | Limits for size, entries, time, connections, requests, memory |
-| Elevation of privilege | Package attacks the reader | No `unsafe`, no C parser, nothing unpacked, sandbox |
+| Elevation of privilege | Package attacks the reader | No `unsafe`, no C parser, nothing unpacked, own process without rights, its answer is checked |
+| Elevation of privilege | Request takes over the server | It cannot write or start anything; the keeper that can has no network and reads only packages in the folder |
+| Elevation of privilege | Package or file attacks SQLite | Only checked values get there, no SQL from outside, defensive mode, no loadable code |
 | Elevation of privilege | Package attacks browser, terminal, CI or assistant | Escaping, CSP without scripts, harmless output, data marked as data |
 | Elevation of privilege | Released program was manipulated | Build on GitHub only, attestation, pinned actions and dependencies |
 
 ## Where the protection ends
 
+- **SQLite is C code.** It is the only part that is not memory safe. It only sees
+  values that were checked before, and its own file.
+- **Who owns the data folder** can change everything in it, including the log. Only a
+  backup kept elsewhere reveals that.
 - **Malicious but well-formed packages.** smartspk cannot recognize them.
 - **What DSM does.** DSM compares downloads with the MD5 checksum in the list,
   which detects damage but does not protect against an attacker.

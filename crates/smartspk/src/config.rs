@@ -4,7 +4,7 @@ use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use ipnet::IpNet;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::listen::{Address, Listen, SocketMode};
 use crate::t;
@@ -14,6 +14,9 @@ use crate::t;
 pub struct Config {
     /// Folder with SPK files.
     pub folder: PathBuf,
+    /// Folder for the database and stored packages. Unset, smartspk writes
+    /// nothing at all.
+    pub data: Option<PathBuf>,
     pub listen: Listen,
     /// Access rights of a Unix socket.
     pub socket_mode: SocketMode,
@@ -43,6 +46,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             folder: PathBuf::new(),
+            data: None,
             listen: Listen::default(),
             socket_mode: SocketMode::default(),
             socket_users: Vec::new(),
@@ -69,7 +73,7 @@ pub enum Beta {
     Never,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct LimitsConfig {
     pub requests_per_minute: u32,
@@ -101,7 +105,7 @@ pub fn read_text(path: &Path) -> Result<String, String> {
 
 /// An I/O error in words that help: who owns the file, its mode and who asks.
 pub fn explain(path: &Path, error: &std::io::Error) -> String {
-    let shown = spk_format::printable(&path.display().to_string());
+    let shown = spk_format::printable_path(path);
     #[cfg(unix)]
     if error.kind() == std::io::ErrorKind::PermissionDenied {
         use std::os::unix::fs::MetadataExt;
@@ -146,8 +150,14 @@ impl Config {
 
     /// Refuses settings that would expose the server by accident.
     pub fn check(&self) -> Result<(), String> {
-        if self.folder.as_os_str().is_empty() {
+        if self.folder.as_os_str().is_empty() && self.data.is_none() {
             return Err(t!("config-no-folder"));
+        }
+        if let Some(data) = &self.data
+            && (data.as_os_str().is_empty()
+                || (!self.folder.as_os_str().is_empty() && overlap(data, &self.folder)))
+        {
+            return Err(t!("config-data-in-folder"));
         }
         match &self.listen {
             Listen::Tcp(address) => self.check_address(&Address::Tcp(*address))?,
@@ -214,6 +224,13 @@ impl Config {
     pub fn base_url(&self) -> Option<&str> {
         self.public_url.as_deref().map(|u| u.trim_end_matches('/'))
     }
+}
+
+/// Whether one folder is inside the other or the same.
+fn overlap(a: &Path, b: &Path) -> bool {
+    let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let (a, b) = (real(a), real(b));
+    a.starts_with(&b) || b.starts_with(&a)
 }
 
 /// An `http(s)` origin with an optional path, without credentials or query.

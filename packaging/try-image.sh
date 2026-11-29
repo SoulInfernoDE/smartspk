@@ -65,4 +65,29 @@ start -p 127.0.0.1:18085:8080 -v "$work/smartspk.toml:/etc/smartspk/smartspk.tom
 curl -s -m 5 "http://127.0.0.1:18085/?arch=kvmx64&build=90080&major=7&minor=4" \
     | grep -q "https://packages.example.com/dl/" || fail "ignores its configuration"
 stop
+# With a data folder: adding, withdrawing, and a restart without reading again.
+mkdir -m 700 "$work/data"
+docker run --rm --user 0:0 -v "$work:/work" --entrypoint /bin/chown alpine:3 65532:65532 /work/data
+data() {
+    start -p 127.0.0.1:18085:8080 -v "$work/data:/data" -e SMARTSPK_DATA=/data "$image" \
+        serve --listen 0.0.0.0:8080 --public --public-url http://127.0.0.1:18085
+}
+feed() {
+    curl -s -m 5 "http://127.0.0.1:18085/?arch=kvmx64&build=90080&major=7&minor=4"
+}
+data
+docker exec "$name" /smartspk add /packages/try.spk
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if feed | grep -q '"link"'; then break; fi
+    sleep 1
+done
+feed | grep -q '"link"' || fail "does not offer what was stored"
+docker exec "$name" /smartspk verify
+stop
+data
+feed | grep -q '"link"' || fail "forgets what was stored"
+link=$(feed | sed -E 's/.*"link":"([^"]*)".*/\1/')
+curl -s -m 5 "$link" | cmp - "$work/packages/try.spk" || fail "delivers another stored file"
+stop
+docker run --rm --user 0:0 -v "$work:/work" --entrypoint /bin/rm alpine:3 -rf /work/data
 echo "try-image: $image works."

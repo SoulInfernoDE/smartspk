@@ -33,7 +33,7 @@ since = "0.2.0"
 severity = 9
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = []
+tests = ["crates/smartspk/tests/storage.rs::a_version_is_never_replaced", "crates/smartspk-db/src/sqlite/tests.rs::releases_and_the_log_cannot_be_changed_even_directly", "crates/smartspk/tests/storage.rs::a_running_server_notices_what_is_stored_and_withdrawn"]
 en = { failure = "An existing version is replaced", effect = "Same version, other content", cause = "Versions are not immutable", measure = "Unique in the database, file stored by SHA-256, withdrawal only" }
 de = { failure = "Vorhandene Version wird ersetzt", effect = "Gleiche Version, anderer Inhalt", cause = "Fehlende Unveränderlichkeit", measure = "Eindeutig in der Datenbank, Datei nach SHA-256, nur Zurückziehen" }
 
@@ -43,7 +43,7 @@ since = "0.2.0"
 severity = 7
 before = { occurrence = 5, detection = 4 }
 after = { occurrence = 2, detection = 2 }
-tests = []
+tests = ["crates/smartspk/tests/storage.rs::an_interrupted_add_is_never_offered", "crates/smartspk/tests/storage.rs::packages_with_errors_are_not_stored"]
 en = { failure = "An interrupted upload is offered", effect = "Installation fails", cause = "File visible before it is complete", measure = "Temporary file, fsync, atomic rename, then the database entry" }
 de = { failure = "Abgebrochener Upload wird angeboten", effect = "Installation schlägt fehl", cause = "Datei vor Abschluss sichtbar", measure = "Temporäre Datei, fsync, atomares Umbenennen, dann Datenbankeintrag" }
 
@@ -67,9 +67,9 @@ since = "0.1.0"
 severity = 6
 before = { occurrence = 6, detection = 4 }
 after = { occurrence = 3, detection = 2 }
-tests = ["crates/spk-format/tests/robustness.rs::damaged_packages_never_panic", "crates/spk-format/tests/robustness.rs::random_bytes_never_panic", "crates/spk-format/tests/robustness.rs::limits_hold", "crates/spk-format/tests/robustness.rs::many_entries_are_read_in_reasonable_time"]
-en = { failure = "The parser crashes or hangs", effect = "Checks stop", cause = "Manipulated archive", measure = "Own strict parser with limits, no unpacking, property tests; separate process from 0.2" }
-de = { failure = "Parser stürzt ab oder hängt", effect = "Prüfungen stehen", cause = "Manipuliertes Archiv", measure = "Eigener strenger Parser mit Grenzen, kein Entpacken, Property-Tests; eigener Prozess ab 0.2" }
+tests = ["crates/spk-format/tests/robustness.rs::damaged_packages_never_panic", "crates/spk-format/tests/robustness.rs::random_bytes_never_panic", "crates/spk-format/tests/robustness.rs::limits_hold", "crates/spk-format/tests/robustness.rs::many_entries_are_read_in_reasonable_time", "crates/smartspk/src/check.rs::a_process_that_fails_hangs_or_lies_is_not_believed"]
+en = { failure = "The parser crashes or hangs", effect = "Checks stop", cause = "Manipulated archive", measure = "Own strict parser with limits, no unpacking, property tests; a process of its own with limits for memory and time" }
+de = { failure = "Parser stürzt ab oder hängt", effect = "Prüfungen stehen", cause = "Manipuliertes Archiv", measure = "Eigener strenger Parser mit Grenzen, kein Entpacken, Property-Tests; eigener Prozess mit Grenzen für Speicher und Zeit" }
 
 [[area.row]]
 id = "P2"
@@ -110,6 +110,16 @@ after = { occurrence = 1, detection = 2 }
 tests = ["crates/spk-format/src/finding.rs::values_from_packages_cannot_disturb_a_terminal", "crates/smartspk/src/report.rs::a_package_cannot_inject_workflow_commands"]
 en = { failure = "Texts from a package control a terminal or a CI run", effect = "Misleading output, injected commands", cause = "Control characters, workflow commands", measure = "Every text from a package is made harmless before output" }
 de = { failure = "Texte aus einem Paket steuern Terminal oder CI", effect = "Irreführende Ausgabe, eingeschleuste Befehle", cause = "Steuerzeichen, Workflow-Befehle", measure = "Jeder Text aus einem Paket wird vor der Ausgabe entschärft" }
+
+[[area.row]]
+id = "P6"
+since = "0.2.0"
+severity = 10
+before = { occurrence = 3, detection = 7 }
+after = { occurrence = 1, detection = 3 }
+tests = ["crates/smartspk/src/sandbox.rs::the_check_process_can_open_nothing", "crates/smartspk/src/record.rs::manipulated_records_are_refused", "crates/smartspk/tests/storage.rs::both_processes_are_confined", "crates/smartspk/tests/storage.rs::the_check_process_has_no_rights_and_little_of_everything", "crates/smartspk/src/storage.rs::a_lying_check_process_stores_nothing"]
+en = { failure = "A package takes over the process that examines it", effect = "Access to files, network and other packages", cause = "Mistake in the reader or in a library", measure = "Process without any rights, its answer is checked again, the hash of stored packages is calculated independently" }
+de = { failure = "Ein Paket übernimmt den Prozess, der es prüft", effect = "Zugriff auf Dateien, Netz und andere Pakete", cause = "Fehler im Leser oder in einer Bibliothek", measure = "Prozess ohne jedes Recht, seine Antwort wird erneut geprüft, die Prüfsumme abgelegter Pakete unabhängig berechnet" }
 
 [[area]]
 en = "Feed and delivery"
@@ -225,9 +235,9 @@ since = "0.2.0"
 severity = 8
 before = { occurrence = 3, detection = 5 }
 after = { occurrence = 2, detection = 2 }
-tests = []
-en = { failure = "Database damaged", effect = "Tokens, audit and channels lost", cause = "Crash, network drive, SQLite bug", measure = "SQLite 3.51.3 or newer enforced, WAL on local disks only, synchronous=FULL, check at start, online backup" }
-de = { failure = "Datenbank beschädigt", effect = "Tokens, Audit, Kanäle verloren", cause = "Absturz, Netzlaufwerk, SQLite-Fehler", measure = "SQLite ab 3.51.3 erzwungen, WAL nur lokal, synchronous=FULL, Prüfung beim Start, Online-Backup" }
+tests = ["crates/smartspk-db/src/sqlite/tests.rs::old_libraries_are_refused", "crates/smartspk-db/src/sqlite/tests.rs::the_connection_is_hardened", "crates/smartspk-db/src/sqlite/tests.rs::damage_is_noticed_at_the_start", "crates/smartspk-db/src/sqlite/tests.rs::a_killed_process_leaves_a_sound_database", "crates/smartspk/tests/storage.rs::a_damaged_database_is_not_used"]
+en = { failure = "Database damaged", effect = "Tokens, audit and channels lost", cause = "Crash, network drive, SQLite bug", measure = "SQLite 3.51.3 or newer enforced, rollback journal written through (synchronous=EXTRA), check at every start, warning on network drives, backup" }
+de = { failure = "Datenbank beschädigt", effect = "Tokens, Audit, Kanäle verloren", cause = "Absturz, Netzlaufwerk, SQLite-Fehler", measure = "SQLite ab 3.51.3 erzwungen, durchgeschriebenes Rollback-Journal (synchronous=EXTRA), Prüfung bei jedem Start, Warnung bei Netzlaufwerken, Backup" }
 
 [[area.row]]
 id = "D2"
@@ -235,9 +245,9 @@ since = "0.2.0"
 severity = 8
 before = { occurrence = 4, detection = 4 }
 after = { occurrence = 2, detection = 2 }
-tests = []
-en = { failure = "Schema migration fails", effect = "Service does not start", cause = "Skipped versions, interruption", measure = "Backup before the migration, every earlier version tested" }
-de = { failure = "Schema-Migration misslingt", effect = "Dienst startet nicht", cause = "Versionssprung, Abbruch", measure = "Backup vor der Migration, jede Vorversion getestet" }
+tests = ["crates/smartspk-db/src/sqlite/tests.rs::every_earlier_schema_is_brought_up_to_date", "crates/smartspk-db/src/sqlite/tests.rs::a_failed_migration_changes_nothing", "crates/smartspk-db/src/sqlite/tests.rs::files_of_other_programs_and_newer_versions_are_left_alone"]
+en = { failure = "Schema migration fails", effect = "Service does not start", cause = "Skipped versions, interruption", measure = "Examined copy before the migration, all steps in one transaction, every earlier schema tested" }
+de = { failure = "Schema-Migration misslingt", effect = "Dienst startet nicht", cause = "Versionssprung, Abbruch", measure = "Geprüfte Kopie vor der Migration, alle Schritte in einer Transaktion, jedes frühere Schema getestet" }
 
 [[area.row]]
 id = "D3"
@@ -265,9 +275,49 @@ since = "0.2.0"
 severity = 9
 before = { occurrence = 5, detection = 7 }
 after = { occurrence = 2, detection = 2 }
-tests = []
+tests = ["crates/smartspk/tests/storage.rs::a_backup_brings_everything_back", "crates/smartspk/tests/storage.rs::damaged_backups_are_noticed", "crates/smartspk/src/backup.rs::damaged_backups_are_refused"]
 en = { failure = "A backup cannot be restored", effect = "Total loss", cause = "Backup never tested", measure = "Backup reads its result back; neutral format; documented exercise" }
 de = { failure = "Backup nicht wiederherstellbar", effect = "Totalverlust", cause = "Backup nie geprüft", measure = "Backup liest das Ergebnis zurück; neutrales Format; dokumentierte Übung" }
+
+[[area.row]]
+id = "D6"
+since = "0.2.0"
+severity = 8
+before = { occurrence = 5, detection = 6 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk/tests/storage.rs::a_restart_opens_no_unchanged_package", "crates/smartspk/src/keeper.rs::files_that_just_changed_are_not_remembered"]
+en = { failure = "The index describes an earlier state of a file", effect = "Changed package offered unchecked", cause = "File changed while the server was off", measure = "Size, both times, device and inode; nothing is kept that changed just now; other rules, other index" }
+de = { failure = "Der Index beschreibt einen früheren Stand einer Datei", effect = "Verändertes Paket ungeprüft angeboten", cause = "Datei geändert, während der Server aus war", measure = "Größe, beide Zeiten, Gerät und Inode; was sich eben erst geändert hat, wird nicht gemerkt; andere Regeln, anderer Index" }
+
+[[area.row]]
+id = "D7"
+since = "0.2.0"
+severity = 8
+before = { occurrence = 4, detection = 5 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/storage.rs::verify_finds_every_changed_file", "crates/smartspk-db/src/sqlite/tests.rs::a_manipulated_log_is_noticed", "crates/smartspk-db/src/sqlite/tests.rs::a_recalculated_entry_is_noticed"]
+en = { failure = "Stored packages or the audit log are changed afterwards", effect = "Other content, missing evidence", cause = "Disk error, person with access", measure = "Files read-only and named by their hash, chained log, `verify`; devices get the checksum of the original" }
+de = { failure = "Abgelegte Pakete oder das Protokoll werden nachträglich geändert", effect = "Anderer Inhalt, fehlende Nachweise", cause = "Plattenfehler, Person mit Zugriff", measure = "Dateien nur lesbar und nach Prüfsumme benannt, verkettetes Protokoll, `verify`; Geräte erhalten die Prüfsumme des Originals" }
+
+[[area.row]]
+id = "D8"
+since = "0.2.0"
+severity = 8
+before = { occurrence = 4, detection = 5 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/storage.rs::the_data_folder_has_to_be_private"]
+en = { failure = "Others can read or change the data folder", effect = "Foreign packages, later stolen tokens", cause = "Wrong access rights or owner", measure = "Refused unless it belongs to the user and to nobody else; never inside the folder with packages" }
+de = { failure = "Andere können den Datenordner lesen oder ändern", effect = "Fremde Pakete, später gestohlene Tokens", cause = "Falsche Rechte oder falscher Besitzer", measure = "Verweigert, wenn er nicht dem Benutzer allein gehört; nie innerhalb des Paketordners" }
+
+[[area.row]]
+id = "D9"
+since = "0.2.0"
+severity = 6
+before = { occurrence = 5, detection = 6 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk/tests/storage.rs::an_idle_server_with_a_database_leaves_the_disk_alone", "crates/smartspk-db/src/sqlite/tests.rs::reading_leaves_the_disk_alone"]
+en = { failure = "The database keeps drives awake", effect = "Wear, noise, power", cause = "Writing without need", measure = "Lists never touch the database, nothing is written without a change, no write-ahead log" }
+de = { failure = "Die Datenbank hält Laufwerke wach", effect = "Verschleiß, Lärm, Strom", cause = "Schreiben ohne Anlass", measure = "Listen berühren die Datenbank nie, ohne Änderung wird nichts geschrieben, kein Write-Ahead-Log" }
 
 [[area]]
 en = "Access and administration"
@@ -538,6 +588,26 @@ after = { occurrence = 2, detection = 3 }
 tests = ["crates/smartspk/src/server.rs::files_that_fall_into_the_gap_are_found", "crates/smartspk/tests/program.rs::folders_that_appear_later_are_noticed", "crates/smartspk/tests/program.rs::a_folder_can_also_be_read_regularly", "crates/smartspk/src/watch.rs::new_folders_are_followed_and_old_ones_forgotten"]
 en = { failure = "A change in the folder goes unnoticed", effect = "A new package is missing or a removed one still offered", cause = "Race with new folders, network drive, limit of the system", measure = "Watched before reading, new folders read again, warning for network drives, regular reading or SIGHUP as an alternative; downloads check the file in any case" }
 de = { failure = "Eine Änderung im Ordner bleibt unbemerkt", effect = "Neues Paket fehlt, entferntes wird noch angeboten", cause = "Wettlauf mit neuen Ordnern, Netzlaufwerk, Grenze des Systems", measure = "Erst beobachten, dann lesen; neue Ordner nochmals lesen; Warnung bei Netzlaufwerken; regelmäßiges Lesen oder SIGHUP als Ausweg; Downloads prüfen die Datei in jedem Fall" }
+
+[[area.row]]
+id = "B9"
+since = "0.2.0"
+severity = 6
+before = { occurrence = 4, detection = 6 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk/tests/storage.rs::the_server_goes_on_without_its_keeper", "crates/smartspk/tests/storage.rs::the_keeper_ends_with_its_server", "crates/smartspk/tests/storage.rs::the_server_waits_for_its_keeper_when_it_stops"]
+en = { failure = "The process that keeps the database is lost", effect = "No changes noticed any more", cause = "Crash, lack of memory", measure = "What is known is still offered; error in the log, health check fails" }
+de = { failure = "Der Prozess, der die Datenbank führt, geht verloren", effect = "Änderungen werden nicht mehr bemerkt", cause = "Absturz, Speichermangel", measure = "Bekanntes wird weiter angeboten; Fehler im Protokoll, Zustandsprüfung schlägt fehl" }
+
+[[area.row]]
+id = "B10"
+since = "0.2.0"
+severity = 9
+before = { occurrence = 3, detection = 6 }
+after = { occurrence = 1, detection = 3 }
+tests = ["crates/smartspk/src/sandbox.rs::the_keeper_writes_only_in_the_data_folder", "crates/smartspk/src/keeper.rs::the_keeper_reads_only_packages_in_the_folder", "crates/smartspk/tests/program.rs::sockets_passed_by_systemd_are_used"]
+en = { failure = "An attacker takes over the server process", effect = "Foreign packages stored, files read", cause = "Mistake in the HTTP part", measure = "The server cannot write and not start anything; the keeper reads only packages in the folder and has no network" }
+de = { failure = "Ein Angreifer übernimmt den Serverprozess", effect = "Fremde Pakete abgelegt, Dateien gelesen", cause = "Fehler im HTTP-Teil", measure = "Der Server kann nichts schreiben und nichts starten; der Keeper liest nur Pakete im Ordner und hat kein Netz" }
 
 [[area]]
 en = "Supply chain and project"

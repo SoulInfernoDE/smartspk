@@ -1,7 +1,7 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// How serious a finding is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
     /// Worth knowing, nothing to fix.
@@ -22,7 +22,34 @@ pub struct Finding {
     pub args: Vec<(&'static str, String)>,
 }
 
+/// Names of all arguments a finding can have.
+const ARGS: &[&str] = &[
+    "actual", "expected", "key", "limit", "line", "path", "stated", "value",
+];
+
 impl Finding {
+    /// Rebuilds a finding that was stored somewhere. `None` if it is none of
+    /// this library, for example of another version.
+    pub fn restore<'a>(
+        code: &str,
+        severity: Severity,
+        args: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Option<Self> {
+        let code = crate::lint::CODES.iter().find(|known| **known == code)?;
+        let args = args
+            .into_iter()
+            .map(|(name, value)| {
+                let name = ARGS.iter().find(|known| **known == name)?;
+                Some((*name, value.to_owned()))
+            })
+            .collect::<Option<_>>()?;
+        Some(Self {
+            code,
+            severity,
+            args,
+        })
+    }
+
     pub(crate) fn new(
         code: &'static str,
         severity: Severity,
@@ -56,9 +83,20 @@ impl Finding {
 /// bidirectional overrides, invisible characters).
 pub fn printable(value: &str) -> String {
     const MAX: usize = 120;
+    escape(value, MAX)
+}
+
+/// Like [`printable`], but hardly shortened: for paths, which are useless if
+/// their end is missing.
+pub fn printable_path(path: &std::path::Path) -> String {
+    const MAX: usize = 4096;
+    escape(&path.display().to_string(), MAX)
+}
+
+fn escape(value: &str, max: usize) -> String {
     let mut out = String::new();
     for (count, c) in value.chars().enumerate() {
-        if count >= MAX {
+        if count >= max {
             out.push('…');
             break;
         }
@@ -82,5 +120,8 @@ mod tests {
         assert_eq!(printable("a\x1b[31mb"), "a\\u{1b}[31mb");
         assert_eq!(printable("x\u{202e}y"), "x\\u{202e}y");
         assert_eq!(printable(&"ä".repeat(500)).chars().count(), 121);
+        let path = "/x/".repeat(100) + "\x1b\u{202e}";
+        let shown = printable_path(path.as_ref());
+        assert!(shown.ends_with("/x/\\u{1b}\\u{202e}"), "{shown}");
     }
 }

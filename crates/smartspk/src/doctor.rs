@@ -2,12 +2,10 @@
 
 use std::path::Path;
 
-use spk_format::printable;
-
 use crate::catalog::Catalog;
 use crate::config::{Config, canonical, uid};
 use crate::listen::Listen;
-use crate::{i18n, t};
+use crate::{i18n, storage, t};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mark {
@@ -32,7 +30,39 @@ pub fn examine(config: &Config) -> Vec<(Mark, String)> {
     if !config.folder.as_os_str().is_empty() {
         folder(config, &mut out);
     }
+    if let Some(data) = &config.data {
+        storage(data, &mut out);
+    }
     out
+}
+
+/// Looks at the data folder without creating anything.
+fn storage(data: &Path, out: &mut Vec<(Mark, String)>) {
+    let mut look = || -> Result<(), String> {
+        storage::check_folder(data)?;
+        if crate::watch::is_network_drive(data) {
+            out.push((Mark::Bad, t!("doctor-data-network")));
+        }
+        let data = std::fs::canonicalize(data).map_err(|e| crate::config::explain(data, &e))?;
+        // A new data folder has no database yet.
+        if !data.join(smartspk_db::FILE).exists() {
+            return Ok(());
+        }
+        let mut storage = storage::Storage::open(&data)?;
+        let releases = storage.db.releases().map_err(|e| storage.explain(&e))?;
+        out.push((Mark::Good, t!("doctor-data")));
+        let withdrawn = releases.iter().filter(|r| r.withdrawn).count();
+        let text = t!(
+            "doctor-data-releases",
+            count = releases.len(),
+            withdrawn = withdrawn
+        );
+        out.push((Mark::Good, text));
+        Ok(())
+    };
+    if let Err(error) = look() {
+        out.push((Mark::Bad, error));
+    }
 }
 
 fn exposure(config: &Config, out: &mut Vec<(Mark, String)>) {
@@ -73,10 +103,10 @@ fn exposure(config: &Config, out: &mut Vec<(Mark, String)>) {
 
 fn folder(config: &Config, out: &mut Vec<(Mark, String)>) {
     if world_writable(&config.folder) {
-        let path = printable(&config.folder.display().to_string());
+        let path = spk_format::printable_path(&config.folder);
         out.push((Mark::Bad, t!("doctor-writable", path = path)));
     }
-    match Catalog::scan(&config.folder, &config.limits, &Catalog::default()) {
+    match Catalog::of_folder(&config.folder, &config.limits, &Catalog::default()) {
         Ok(catalog) => {
             if catalog.packages.is_empty() {
                 out.push((Mark::Note, t!("doctor-empty")));
@@ -89,7 +119,7 @@ fn folder(config: &Config, out: &mut Vec<(Mark, String)>) {
                     Mark::Note,
                     t!(
                         "doctor-rejected",
-                        file = printable(&rejected.path.display().to_string()),
+                        file = spk_format::printable_path(&rejected.path),
                         reason = rejected.describe(i18n::language())
                     ),
                 ));

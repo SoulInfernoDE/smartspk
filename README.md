@@ -13,12 +13,12 @@ their own server, publicly or privately. If your packages already live in
 Forgejo, Gitea or GitHub and you only want to show them in Package Center, you
 do not need smartspk; a read-only feed is enough.
 
-> **Status: 0.1, the first step.** Checking packages and serving a folder work.
-> Uploads, tokens and a database follow in small steps, see the
+> **Status: 0.2.** Checking packages, serving a folder and keeping packages in a
+> storage of their own work. Uploads and tokens follow in small steps, see the
 > [roadmap](docs/en/roadmap.md). Until 1.0 anything may change between minor
 > versions. [What has been tested and what has not](docs/en/testing.md).
 
-## What 0.1 can do
+## What it can do
 
 - **Lint:** more than 40 rules from Synology's developer guide for DSM 7, with
   an explanation for each. Everything two programs could read differently is an
@@ -27,6 +27,9 @@ do not need smartspk; a read-only feed is enough.
   and why not the rest.
 - **Package source:** serves a folder to Package Center, filtered by platform,
   DSM version, model and beta channel.
+- **Storage:** keeps packages for good, with versions that can never be replaced,
+  withdrawal, audit log, backup and restore. SQLite is built in. Optional: without
+  a data folder smartspk writes nothing. See [Storage](docs/en/storage.md).
 - **MCP server:** lets an assistant lint, inspect, compare and preview packages.
   Read-only, confined to the folders you name. See [MCP](docs/en/mcp.md).
 - **Library:** the reader, filter and linter are also available as the crate
@@ -81,13 +84,26 @@ A file is only offered if it has no errors, and only as long as it is exactly
 the file that was checked. Folders starting with a dot, `#` or `@`, such as
 recycle bins, are skipped.
 
+## Keeping packages
+
+```sh
+smartspk add demo.spk --data ./data
+smartspk yank demo 1.0-1 --data ./data
+smartspk backup /backup/smartspk --data ./data
+smartspk serve --data ./data
+```
+
+A folder and the storage can be served together. What is promised, and how to
+practice restoring a backup, is in [Storage](docs/en/storage.md).
+
 ## Easy on disks
 
 As long as nothing changes, smartspk neither reads nor writes anything on the
 disk, so drives can sleep. The system reports changes in the folder; lists and
-icons come from memory. After a change only the changed files are read. Two
-exceptions: at every start all packages are read once, and on network drives
-other machines' changes are not reported. For those, set `rescan_seconds` or run
+icons come from memory. After a change only the changed files are read. With
+a data folder that is also true after a restart: unchanged packages are not even
+opened. Without one, all packages are read once at every start. On network drives
+other machines' changes are not reported; set `rescan_seconds` or run
 `systemctl reload smartspk` after changes.
 
 ## Installing
@@ -112,15 +128,17 @@ docker run --read-only --cap-drop ALL -p 127.0.0.1:8085:8080 \
   serve /packages --listen 0.0.0.0:8080 --public --public-url http://127.0.0.1:8085
 ```
 
-From source: `cargo build --release -p smartspk`, without any C compiler or
-system library.
+From source: `cargo build --release -p smartspk`. SQLite is compiled in, which
+takes a C compiler; no system library is needed.
 
 ## Security
 
 smartspk is built on the assumption that packages are hostile. Nothing is
-unpacked or executed; the program contains no `unsafe` code of its own; on Linux
-it locks itself into a sandbox without writing, programs and new connections
-and says at every start how much of it the kernel enforces. The
+unpacked or executed; the program contains no `unsafe` code of its own. On Linux
+it consists of separate processes with few rights each: the one that talks to the
+network cannot write, the one that writes has no network, and the one that reads
+a package can do neither. It says at every start how much of that the kernel
+enforces. The
 [threat model](docs/en/threat-model.md) covers attacks, the
 [FMEA](docs/en/fmea.md) covers failures, and the CI refuses a release if a test
 the FMEA asks for is missing.

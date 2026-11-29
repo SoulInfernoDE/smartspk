@@ -2,19 +2,25 @@
 
 [Deutsch](../de/testing.md)
 
-State of version 0.1.1. Honest about the gaps, so that you can decide whether it
+State of version 0.2.0. Honest about the gaps, so that you can decide whether it
 is enough for you.
 
 ## Automatic tests
 
-101 tests run on every change, on amd64 and arm64, with Landlock and the system
+145 tests run on every change, on amd64 and arm64, with Landlock and the system
 call filter required: unit tests, a corpus of 67 good and broken
 packages, property tests with damaged and random input, tests of the finished
 program over TCP, Unix sockets and socket activation, and the MCP server over
 plain protocol messages in the current and the previous revision. The strict
-reader is compared with a common tar library. Before this release, 58 protective
-measures were removed one by one. The tests noticed 51; six others got tests,
-and one is a second safeguard behind another.
+reader is compared with a common tar library. For 0.1, 58 protective
+measures were removed one by one, for 0.2 another 74. Of those the tests noticed 51
+at first; 17 others got tests. For the remaining six, another measure behind them
+takes over, or noticing would take a faulty disk.
+
+The storage is tried the hard way: processes are killed while they write, every page
+of the database and every byte of a backup file is damaged, the time stamp of a
+changed package is reset, and the process that examines packages hangs, fails and
+lies.
 
 ## Tried by hand
 
@@ -26,9 +32,16 @@ and one is a second safeguard behind another.
   socket activation without any network, and MCP over its socket, with admitted
   and refused users. This uncovered a real mistake: with `PrivateUsers=yes` the
   kernel reports all strangers as one user, and one of them was let in.
-- **The static amd64 program:** 5 MB; about 5 MB of memory with 300 packages
-  without icons; a prepared answer takes 0.15 ms, a new one 6 ms; checking a
-  package of 1 GB needs 14 MB of memory.
+- **The static amd64 program:** 7.6 MB. With 300 packages of 1 MB, without icons, the
+  server needs 6 MB of memory and the keeper another 6 MB. The first start takes 4 s
+  (0.1.1: 1.4 to 2.6 s), because every package gets a process of its own; a restart
+  with a data folder takes 0.4 s.
+- **Landlock:** all tests of program, storage and sandbox also ran in a virtual
+  machine whose kernel enforces it.
+- **The `.deb` of 0.2** under systemd on Debian 13: user and data folder are created,
+  adding, refusing strangers, stopping and socket activation work. This uncovered
+  that stopping did not wait for the second process; a test found that this process
+  inherited the sockets passed by systemd. Both are corrected.
 - **The container image** is also tried on every change and before every release:
   read-only, without capabilities, as an ordinary user, with and without a
   configuration. 0.1.0 was published without that and did not start without one.
@@ -42,6 +55,8 @@ and one is a second safeguard behind another.
 ## Not tested yet
 
 - Clicking through Package Center; the tests called the interfaces behind it.
+- The `.deb` update from 0.1.1, and the units on machines with Landlock.
+- Power failures and faulty disks; only killed processes and damaged files.
 - Real Synology devices and other DSM versions; arm64 beyond the automatic tests.
 - The compose file and reverse proxies, including nginx with a Unix socket.
 - MCP with actual assistants; only protocol messages were tested.

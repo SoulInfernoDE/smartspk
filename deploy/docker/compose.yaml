@@ -10,6 +10,11 @@ services:
     volumes:
       - ./packages:/packages:ro
       - ./smartspk.toml:/etc/smartspk/smartspk.toml:ro
+      # Optional: stored packages and the index. Has to be a local disk and to
+      # belong to the user below: mkdir data && chown 65532 data && chmod 700 data
+      # - ./data:/data
+    # environment:
+    #   SMARTSPK_DATA: /data
     # Files must be readable for this user, see `smartspk doctor`.
     user: "65532:65532"
     read_only: true

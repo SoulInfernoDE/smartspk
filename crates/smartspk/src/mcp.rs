@@ -110,7 +110,7 @@ pub fn run_socket(roots: &[PathBuf], socket: &Listen, users: &[u32]) -> Result<(
     for bound in listen::bind(socket, mode)? {
         match bound.address().map_err(|error| error.to_string())? {
             Address::Unix(path) => {
-                let path = printable(&path.display().to_string());
+                let path = spk_format::printable_path(&path);
                 tracing::info!("{}", t!("mcp-socket", path = path));
                 sockets.push(bound);
             }
@@ -316,7 +316,7 @@ impl Folders {
         let mut out = Vec::new();
         for (index, root) in self.roots.iter().enumerate() {
             let previous = known.get(&index).cloned().unwrap_or_default();
-            let catalog = Arc::new(Catalog::scan(root, &self.limits, &previous)?);
+            let catalog = Arc::new(Catalog::of_folder(root, &self.limits, &previous)?);
             known.insert(index, Arc::clone(&catalog));
             out.push(catalog);
         }

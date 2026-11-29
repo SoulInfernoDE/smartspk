@@ -4,6 +4,10 @@
 # Folder with SPK files, searched four levels deep. Links are never followed.
 folder = "/srv/spk"
 
+# Folder for the database and stored packages. Unset, smartspk writes nothing. It
+# must belong to the user smartspk runs as and to nobody else (chmod 700).
+# data = "/var/lib/smartspk"
+
 # Where to listen: address and port, a Unix socket ("unix:/run/smartspk/http.sock")
 # or "systemd" for sockets passed by a socket unit.
 listen = "127.0.0.1:8080"

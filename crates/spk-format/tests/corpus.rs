@@ -110,3 +110,27 @@ fn accepted_packages_look_the_same_to_a_common_tar_library() {
     }
     assert!(compared > 15, "only {compared} packages compared");
 }
+
+/// Findings can be stored and read back without losing anything.
+#[test]
+fn every_finding_can_be_restored() {
+    for (name, case) in &cases() {
+        let data = spk(case);
+        let spk = match read(&data[..], &Limits::default()) {
+            Ok(spk) => spk,
+            Err(error) => {
+                assert!(spk_format::ArchiveError::CODES.contains(&error.code()));
+                continue;
+            }
+        };
+        for finding in lint(&spk) {
+            let args = finding.args.iter().map(|(n, v)| (*n, v.as_str()));
+            let restored = spk_format::Finding::restore(finding.code, finding.severity, args);
+            assert_eq!(restored.as_ref(), Some(&finding), "{name}");
+        }
+    }
+    let severity = spk_format::Severity::Error;
+    assert!(spk_format::Finding::restore("unknown", severity, []).is_none());
+    let args = [("unknown", "x")];
+    assert!(spk_format::Finding::restore("duplicate-key", severity, args).is_none());
+}

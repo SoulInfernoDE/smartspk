@@ -7,6 +7,18 @@ patch versions only bring corrections.
 
 ## Unreleased
 
+### 0.2.0
+
+- Storage: `add`, `list`, `yank`, `unyank`, `audit`, `verify`, `backup`, `restore`.
+  A version can never be replaced. Optional; without `data` nothing is written.
+- SQLite 3.54.1 is built in and hardened. Building from source takes a C compiler.
+- After a restart only packages that changed are opened.
+- Separate processes: for the network, for the database and for every package that
+  is examined, each with its own sandbox.
+- Messages show paths in full.
+- `.deb`: the service runs as the user `smartspk` instead of a throw-away user and
+  has a data folder.
+
 ## 0.1.1
 
 - Fixed: the container image did not start without a configuration file. Now the

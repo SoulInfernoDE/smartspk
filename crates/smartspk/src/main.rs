@@ -1,5 +1,7 @@
 //! Command line entry point of smartspk.
 
+mod store;
+
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -10,15 +12,16 @@ use clap::builder::PossibleValuesParser;
 use clap::parser::ValueSource;
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 
-use smartspk::catalog::{Catalog, Reason, read_package};
+use smartspk::catalog::{Catalog, Reason, Source, read_package};
 use smartspk::config::{Beta, Config, LimitsConfig};
 use smartspk::doctor::{self, Mark};
 use smartspk::listen::{self, Listen};
 use smartspk::preview;
 use smartspk::report::{self, Checked, Format};
 use smartspk::server::{self, App};
+use smartspk::storage;
 use smartspk::watch::Watcher;
-use smartspk::{conn, i18n, sandbox, t};
+use smartspk::{check, conn, i18n, sandbox, t};
 use spk_format::{DeviceError, printable};
 
 fn path_arg(name: &'static str, help: &str) -> Arg {
@@ -40,15 +43,56 @@ fn format_arg() -> Arg {
         .help(t!("cli-format"))
 }
 
+/// Where the database is.
+fn data_arg() -> Arg {
+    path_arg("data", "cli-data")
+        .long("data")
+        .env("SMARTSPK_DATA")
+}
+
+fn config_arg() -> Arg {
+    path_arg("config", "cli-config")
+        .short('c')
+        .long("config")
+        .env("SMARTSPK_CONFIG")
+}
+
+/// Commands that work with the data folder.
+fn storage_command(name: &'static str, help: &str) -> Command {
+    Command::new(name)
+        .about(t!(help))
+        .arg(data_arg())
+        .arg(config_arg())
+}
+
+fn release_args(command: Command) -> Command {
+    command
+        .arg(
+            Arg::new("package")
+                .required(true)
+                .help(t!("cli-release-package")),
+        )
+        .arg(
+            Arg::new("version")
+                .required(true)
+                .help(t!("cli-release-version")),
+        )
+        .arg(Arg::new("arch").long("arch").help(t!("cli-release-arch")))
+}
+
+fn plain_format_arg() -> Arg {
+    Arg::new("format")
+        .long("format")
+        .value_parser(PossibleValuesParser::new(["text", "json"]))
+        .default_value("text")
+        .help(t!("cli-plain-format"))
+}
+
 fn server_args(command: Command) -> Command {
     command
+        .arg(data_arg())
         .arg(path_arg("folder", "cli-folder"))
-        .arg(
-            path_arg("config", "cli-config")
-                .short('c')
-                .long("config")
-                .env("SMARTSPK_CONFIG"),
-        )
+        .arg(config_arg())
         .arg(
             Arg::new("listen")
                 .long("listen")
@@ -142,12 +186,43 @@ fn cli() -> Command {
                         .value_parser(listen_value)
                         .help(t!("cli-listen")),
                 )
+                .arg(config_arg()),
+        )
+        .subcommand(
+            storage_command("add", "cli-add").arg(
+                path_arg("files", "cli-lint-files")
+                    .num_args(1..)
+                    .required(true),
+            ),
+        )
+        .subcommand(storage_command("list", "cli-list").arg(plain_format_arg()))
+        .subcommand(release_args(storage_command("yank", "cli-yank")))
+        .subcommand(release_args(storage_command("unyank", "cli-unyank")))
+        .subcommand(storage_command("audit", "cli-audit").arg(plain_format_arg()))
+        .subcommand(storage_command("verify", "cli-verify"))
+        .subcommand(
+            storage_command("backup", "cli-backup")
+                .arg(path_arg("target", "cli-backup-target").required(true))
                 .arg(
-                    path_arg("config", "cli-config")
-                        .short('c')
-                        .long("config")
-                        .env("SMARTSPK_CONFIG"),
+                    Arg::new("full")
+                        .long("full")
+                        .action(ArgAction::SetTrue)
+                        .help(t!("cli-backup-full")),
                 ),
+        )
+        .subcommand(
+            storage_command("restore", "cli-restore")
+                .arg(path_arg("source", "cli-restore-source").required(true)),
+        )
+        // Started by the program itself.
+        .subcommand(Command::new("keeper").hide(true))
+        .subcommand(
+            Command::new("check").hide(true).arg(
+                Arg::new("max-bytes")
+                    .long("max-bytes")
+                    .value_parser(value_parser!(u64))
+                    .required(true),
+            ),
         );
     #[cfg(feature = "mcp")]
     let command = command
@@ -198,6 +273,22 @@ fn main() -> ExitCode {
         Some(("serve", args)) => config(args).and_then(|config| serve(&config)),
         Some(("doctor", args)) => config(args).and_then(|config| examine(&config)),
         Some(("healthcheck", args)) => healthcheck(args),
+        Some(("add", args)) => store::add(args),
+        Some(("list", args)) => store::list(args),
+        Some(("yank", args)) => store::withdraw(args, true),
+        Some(("unyank", args)) => store::withdraw(args, false),
+        Some(("audit", args)) => store::audit(args),
+        Some(("verify", args)) => store::verify(args),
+        Some(("backup", args)) => store::make_backup(args),
+        Some(("restore", args)) => store::restore(args),
+        #[cfg(unix)]
+        Some(("keeper", _)) => {
+            log_to_stderr();
+            Ok(smartspk::keeper::run())
+        }
+        Some(("check", args)) => Ok(check::run(
+            args.get_one::<u64>("max-bytes").copied().unwrap_or(0),
+        )),
         #[cfg(feature = "mcp")]
         Some(("mcp", args)) => {
             log_to_stderr();
@@ -265,7 +356,7 @@ fn load_config(args: &ArgMatches) -> Result<Option<Config>, String> {
     let missing = std::fs::symlink_metadata(path)
         .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
     if suggested && missing {
-        let path = printable(&path.display().to_string());
+        let path = spk_format::printable_path(path);
         let _ = writeln!(
             std::io::stderr(),
             "smartspk: {}",
@@ -281,6 +372,7 @@ fn config(args: &ArgMatches) -> Result<Config, String> {
     if let Some(folder) = args.get_one::<PathBuf>("folder") {
         config.folder.clone_from(folder);
     }
+    take_data(args, &mut config);
     if let Some(listen) = args.get_one::<Listen>("listen") {
         config.listen.clone_from(listen);
     }
@@ -294,6 +386,20 @@ fn config(args: &ArgMatches) -> Result<Config, String> {
         i18n::set_language(language);
     }
     Ok(config)
+}
+
+fn take_data(args: &ArgMatches, config: &mut Config) {
+    // What is on the command line counts, then the file, then the environment.
+    let given = args.value_source("data") == Some(ValueSource::CommandLine);
+    if let Some(data) = args.get_one::<PathBuf>("data")
+        && (given || config.data.is_none())
+    {
+        config.data = Some(data.clone());
+    }
+}
+
+fn absolute(path: &std::path::Path) -> Result<PathBuf, String> {
+    std::fs::canonicalize(path).map_err(|error| smartspk::config::explain(path, &error))
 }
 
 /// Paths of SPK files; folders stand for the files in them.
@@ -319,7 +425,7 @@ fn inspect(args: &ArgMatches) -> Result<ExitCode, String> {
     let package = read_package(path, &LimitsConfig::default()).map_err(|reason| match reason {
         Reason::Archive(code) => t!(&format!("archive-{code}")),
         Reason::Unreadable(message) => message,
-        Reason::Findings(_) | Reason::Conflict(_) => String::new(),
+        _ => String::new(),
     })?;
     if args.get_one::<String>("format").map(String::as_str) == Some("json") {
         print(|out| writeln!(out, "{}", report::describe(&package)))?;
@@ -367,7 +473,7 @@ fn preview_folder(args: &ArgMatches) -> Result<ExitCode, String> {
         };
         t!("device-invalid", name = name)
     })?;
-    let catalog = Catalog::scan(&folder, &LimitsConfig::default(), &Catalog::default())?;
+    let catalog = Catalog::of_folder(&folder, &LimitsConfig::default(), &Catalog::default())?;
     let language = i18n::language();
     print(|out| {
         for verdict in preview::verdicts(&catalog, &device, Beta::Channel, language) {
@@ -390,7 +496,7 @@ fn preview_folder(args: &ArgMatches) -> Result<ExitCode, String> {
             writeln!(
                 out,
                 "✗ {}: {}",
-                printable(&rejected.path.display().to_string()),
+                spk_format::printable_path(&rejected.path),
                 t!("preview-refused", reason = reason)
             )?;
         }
@@ -428,10 +534,15 @@ fn print(write: impl FnOnce(&mut dyn Write) -> std::io::Result<()>) -> Result<()
 fn serve(config: &Config) -> Result<ExitCode, String> {
     config.check()?;
     log_to_stderr();
-    let folder = std::fs::canonicalize(&config.folder)
-        .map_err(|error| smartspk::config::explain(&config.folder, &error))?;
+    let folder = if config.folder.as_os_str().is_empty() {
+        None
+    } else {
+        Some(absolute(&config.folder)?)
+    };
+    let data = config.data.as_deref().map(storage::prepare).transpose()?;
     let config = Config {
-        folder: folder.clone(),
+        folder: folder.clone().unwrap_or_default(),
+        data: data.clone(),
         ..config.clone()
     };
     // Sockets are opened before the sandbox, which then forbids new ones. All
@@ -442,7 +553,16 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
         config.check_address(&address)?;
         sockets.push((socket, address));
     }
-    for message in sandbox::enter(std::slice::from_ref(&folder)).messages() {
+    // The keeper is started first, because the sandbox forbids that as well.
+    #[cfg(unix)]
+    let (source, keeper) =
+        smartspk::keeper::Keeper::start(folder.as_deref(), data.as_deref(), &config.limits)?;
+    #[cfg(not(unix))]
+    let source = smartspk::catalog::Direct(config.limits);
+    let source: Box<dyn Source> = Box::new(source);
+    let mut readable: Vec<PathBuf> = folder.iter().cloned().collect();
+    readable.extend(data.as_deref().map(storage::blobs));
+    for message in sandbox::enter(&readable).messages() {
         tracing::info!("{}", t!(message));
     }
     let runtime = tokio::runtime::Builder::new_multi_thread()
@@ -461,10 +581,20 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
         for (socket, address) in sockets {
             listeners.push((socket.start().map_err(|error| error.to_string())?, address));
         }
-        let app = App::new(config);
+        let app = App::new(config, source);
+        #[cfg(unix)]
+        let observer = {
+            let app = Arc::clone(&app);
+            std::thread::spawn(move || {
+                keeper.wait();
+                app.keeper_lost();
+            })
+        };
         // Before the folder is read, so that no change falls in between.
-        let mut watcher = Watcher::new(&folder, polling);
-        watcher.follow(std::slice::from_ref(&folder));
+        let places: Vec<PathBuf> = folder.iter().chain(&data).cloned().collect();
+        let shown = places.first().cloned().unwrap_or_default();
+        let mut watcher = Watcher::new(&shown, polling);
+        watcher.follow(&places);
         let first = Arc::clone(&app);
         tokio::task::spawn_blocking(move || first.refresh())
             .await
@@ -475,7 +605,7 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
                 "{}",
                 t!(
                     "server-listening",
-                    folder = printable(&folder.display().to_string()),
+                    folder = spk_format::printable_path(&shown),
                     address = address
                 )
             );
@@ -483,12 +613,23 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
         let listeners = listeners.into_iter().map(|(socket, _)| socket).collect();
         conn::serve(
             listeners,
-            server::router(app),
+            server::router(Arc::clone(&app)),
             limits,
             conn::shutdown_signal(),
         )
         .await;
         tracing::info!("{}", t!("server-stopping"));
+        #[cfg(unix)]
+        {
+            let _ = tokio::task::spawn_blocking(move || app.close()).await;
+            // It only has to finish what it is doing.
+            for _ in 0..500 {
+                if observer.is_finished() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
         Ok(ExitCode::SUCCESS)
     })
 }

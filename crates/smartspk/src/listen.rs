@@ -265,7 +265,7 @@ fn bind_unix(path: &Path, mode: SocketMode) -> Result<std::os::unix::net::UnixLi
     use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
     use std::os::unix::net::{UnixListener, UnixStream};
 
-    let shown = spk_format::printable(&path.display().to_string());
+    let shown = spk_format::printable_path(path);
     let failed = |error: std::io::Error| {
         t!(
             "server-bind-failed",
@@ -329,6 +329,13 @@ fn passed() -> Result<Vec<Bound>, String> {
         if listening != Ok(true) {
             return Err(t!("listen-systemd-kind"));
         }
+        // Passed sockets are inherited by every program that is started. The
+        // keeper must not get a way to the network like that.
+        let closed = match socket {
+            Bound::Tcp(socket) => rustix::io::fcntl_setfd(socket, rustix::io::FdFlags::CLOEXEC),
+            Bound::Unix(socket) => rustix::io::fcntl_setfd(socket, rustix::io::FdFlags::CLOEXEC),
+        };
+        closed.map_err(|error| error.to_string())?;
     }
     if out.is_empty() {
         return Err(t!("listen-systemd-none"));

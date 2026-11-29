@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::finding::Finding;
 use crate::spk::Limits;
@@ -51,6 +51,16 @@ impl From<std::io::Error> for ArchiveError {
 }
 
 impl ArchiveError {
+    /// Every code [`ArchiveError::code`] can return.
+    pub const CODES: &'static [&'static str] = &[
+        "unreadable",
+        "not-a-tar",
+        "bad-header",
+        "truncated",
+        "too-many-entries",
+        "too-large",
+    ];
+
     /// Stable code, in the same style as [`Finding::code`].
     pub fn code(&self) -> &'static str {
         match self {
@@ -64,7 +74,7 @@ impl ArchiveError {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum EntryKind {
     File,
@@ -72,7 +82,7 @@ pub enum EntryKind {
 }
 
 /// A file or directory in the outer archive, with a normalized path.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
     pub path: String,
     pub kind: EntryKind,

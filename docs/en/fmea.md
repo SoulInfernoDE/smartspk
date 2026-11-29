@@ -10,7 +10,7 @@ Priority is *high* if S ≥ 9 and (O ≥ 3 or D ≥ 5), or if RPN ≥ 125; *medi
 
 **All ratings are estimates.** They order the work and prove nothing. They are reviewed before every minor version and after every incident.
 
-Without measures high / medium / low: 46 / 9 / 0. With measures: 0 / 5 / 50.
+Without measures high / medium / low: 53 / 9 / 0. With measures: 0 / 5 / 57.
 
 ## Upload
 
@@ -18,19 +18,20 @@ Without measures high / medium / low: 46 / 9 / 0. With measures: 0 / 5 / 50.
 |---|---|---|---|---|---|---|---|---|---|---|
 | U1 | Foreign SPK under a known package name → Malicious code on many devices | Stolen token | 10 | 5·7 | **350** high | Tokens per package, with expiry and network; new versions wait for a release with another right; notification | – | 0.3.0 | 2·3 | **60** medium |
 | U2 | A new package name captures a foreign package → A device takes the wrong package as an update | Names can be chosen freely | 10 | 4·6 | **240** high | Only the admin creates names; list of blocked names | – | 0.3.0 | 2·3 | **60** medium |
-| U3 | An existing version is replaced → Same version, other content | Versions are not immutable | 9 | 4·6 | **216** high | Unique in the database, file stored by SHA-256, withdrawal only | – | 0.2.0 | 1·2 | **18** low |
-| U4 | An interrupted upload is offered → Installation fails | File visible before it is complete | 7 | 5·4 | **140** high | Temporary file, fsync, atomic rename, then the database entry | – | 0.2.0 | 2·2 | **28** low |
+| U3 | An existing version is replaced → Same version, other content | Versions are not immutable | 9 | 4·6 | **216** high | Unique in the database, file stored by SHA-256, withdrawal only | `a_version_is_never_replaced`, `releases_and_the_log_cannot_be_changed_even_directly`, `a_running_server_notices_what_is_stored_and_withdrawn` | 0.2.0 | 1·2 | **18** low |
+| U4 | An interrupted upload is offered → Installation fails | File visible before it is complete | 7 | 5·4 | **140** high | Temporary file, fsync, atomic rename, then the database entry | `an_interrupted_add_is_never_offered`, `packages_with_errors_are_not_stored` | 0.2.0 | 2·2 | **28** low |
 | U5 | The disk fills up → Service stops | No limits | 7 | 6·4 | **168** high | Limits per token and in total, minimum free space, feed runs from memory | – | 0.3.0 | 2·2 | **28** low |
 
 ## Reading and checking packages
 
 | ID | Failure → effect | Cause | S | O·D | RPN | Measure | Tests | Since | O·D | RPN |
 |---|---|---|---|---|---|---|---|---|---|---|
-| P1 | The parser crashes or hangs → Checks stop | Manipulated archive | 6 | 6·4 | **144** high | Own strict parser with limits, no unpacking, property tests; separate process from 0.2 | `damaged_packages_never_panic`, `random_bytes_never_panic`, `limits_hold`, `many_entries_are_read_in_reasonable_time` | 0.1.0 | 3·2 | **36** low |
+| P1 | The parser crashes or hangs → Checks stop | Manipulated archive | 6 | 6·4 | **144** high | Own strict parser with limits, no unpacking, property tests; a process of its own with limits for memory and time | `damaged_packages_never_panic`, `random_bytes_never_panic`, `limits_hold`, `many_entries_are_read_in_reasonable_time`, `a_process_that_fails_hangs_or_lies_is_not_believed` | 0.1.0 | 3·2 | **36** low |
 | P2 | The parser leads to code execution → Server taken over | Error in a library | 10 | 3·7 | **210** high | No unsafe code of our own, no C parser, sandbox without writing, programs and network | `the_call_filter_forbids_writing_programs_and_connections`, `the_file_sandbox_leaves_only_the_folder`, `the_mcp_server_speaks_only_the_protocol_and_ends_with_its_client` | 0.1.0 | 1·4 | **40** low |
 | P3 | A package is read differently than by DSM → Wrong package for a device, filter bypassed | Duplicate or ambiguous content | 8 | 5·7 | **280** high | Everything ambiguous is an error; neutral test corpus; comparison with a common tar library | `every_corpus_case_gives_exactly_the_expected_findings`, `accepted_packages_look_the_same_to_a_common_tar_library`, `reports_everything_ambiguous` | 0.1.0 | 2·3 | **48** low |
 | P4 | The linter misses malicious code → Users trust wrongly | The linter is not a virus scanner | 9 | 5·8 | **360** high | Clear wording in the catalog and documentation, shown origin, optional external scanner | – | 0.6.0 | 2·4 | **72** medium |
 | P5 | Texts from a package control a terminal or a CI run → Misleading output, injected commands | Control characters, workflow commands | 6 | 5·5 | **150** high | Every text from a package is made harmless before output | `values_from_packages_cannot_disturb_a_terminal`, `a_package_cannot_inject_workflow_commands` | 0.1.0 | 1·2 | **12** low |
+| P6 | A package takes over the process that examines it → Access to files, network and other packages | Mistake in the reader or in a library | 10 | 3·7 | **210** high | Process without any rights, its answer is checked again, the hash of stored packages is calculated independently | `the_check_process_can_open_nothing`, `manipulated_records_are_refused`, `both_processes_are_confined`, `the_check_process_has_no_rights_and_little_of_everything`, `a_lying_check_process_stores_nothing` | 0.2.0 | 1·3 | **30** low |
 
 ## Feed and delivery
 
@@ -51,11 +52,15 @@ Without measures high / medium / low: 46 / 9 / 0. With measures: 0 / 5 / 50.
 
 | ID | Failure → effect | Cause | S | O·D | RPN | Measure | Tests | Since | O·D | RPN |
 |---|---|---|---|---|---|---|---|---|---|---|
-| D1 | Database damaged → Tokens, audit and channels lost | Crash, network drive, SQLite bug | 8 | 3·5 | **120** medium | SQLite 3.51.3 or newer enforced, WAL on local disks only, synchronous=FULL, check at start, online backup | – | 0.2.0 | 2·2 | **32** low |
-| D2 | Schema migration fails → Service does not start | Skipped versions, interruption | 8 | 4·4 | **128** high | Backup before the migration, every earlier version tested | – | 0.2.0 | 2·2 | **32** low |
+| D1 | Database damaged → Tokens, audit and channels lost | Crash, network drive, SQLite bug | 8 | 3·5 | **120** medium | SQLite 3.51.3 or newer enforced, rollback journal written through (synchronous=EXTRA), check at every start, warning on network drives, backup | `old_libraries_are_refused`, `the_connection_is_hardened`, `damage_is_noticed_at_the_start`, `a_killed_process_leaves_a_sound_database`, `a_damaged_database_is_not_used` | 0.2.0 | 2·2 | **32** low |
+| D2 | Schema migration fails → Service does not start | Skipped versions, interruption | 8 | 4·4 | **128** high | Examined copy before the migration, all steps in one transaction, every earlier schema tested | `every_earlier_schema_is_brought_up_to_date`, `a_failed_migration_changes_nothing`, `files_of_other_programs_and_newer_versions_are_left_alone` | 0.2.0 | 2·2 | **32** low |
 | D3 | Databases behave differently → Rights or uniqueness differ | Collation, case, transactions | 9 | 5·7 | **315** high | Fixed binary collation, serialized critical steps, the same test suite for all | – | 0.8.0 | 2·2 | **36** low |
 | D4 | Unencrypted connection to the database → Credentials can be read | TLS optional | 8 | 4·6 | **192** high | Verified TLS required except on loopback and Unix sockets; password from a file only | – | 0.8.0 | 1·2 | **16** low |
-| D5 | A backup cannot be restored → Total loss | Backup never tested | 9 | 5·7 | **315** high | Backup reads its result back; neutral format; documented exercise | – | 0.2.0 | 2·2 | **36** low |
+| D5 | A backup cannot be restored → Total loss | Backup never tested | 9 | 5·7 | **315** high | Backup reads its result back; neutral format; documented exercise | `a_backup_brings_everything_back`, `damaged_backups_are_noticed`, `damaged_backups_are_refused` | 0.2.0 | 2·2 | **36** low |
+| D6 | The index describes an earlier state of a file → Changed package offered unchecked | File changed while the server was off | 8 | 5·6 | **240** high | Size, both times, device and inode; nothing is kept that changed just now; other rules, other index | `a_restart_opens_no_unchanged_package`, `files_that_just_changed_are_not_remembered` | 0.2.0 | 2·2 | **32** low |
+| D7 | Stored packages or the audit log are changed afterwards → Other content, missing evidence | Disk error, person with access | 8 | 4·5 | **160** high | Files read-only and named by their hash, chained log, `verify`; devices get the checksum of the original | `verify_finds_every_changed_file`, `a_manipulated_log_is_noticed`, `a_recalculated_entry_is_noticed` | 0.2.0 | 1·2 | **16** low |
+| D8 | Others can read or change the data folder → Foreign packages, later stolen tokens | Wrong access rights or owner | 8 | 4·5 | **160** high | Refused unless it belongs to the user and to nobody else; never inside the folder with packages | `the_data_folder_has_to_be_private` | 0.2.0 | 1·2 | **16** low |
+| D9 | The database keeps drives awake → Wear, noise, power | Writing without need | 6 | 5·6 | **180** high | Lists never touch the database, nothing is written without a change, no write-ahead log | `an_idle_server_with_a_database_leaves_the_disk_alone`, `reading_leaves_the_disk_alone` | 0.2.0 | 2·2 | **24** low |
 
 ## Access and administration
 
@@ -106,6 +111,8 @@ Without measures high / medium / low: 46 / 9 / 0. With measures: 0 / 5 / 50.
 | B6 | Stopping or supervising fails → Interrupted downloads, hanging container | Signals not handled | 5 | 4·5 | **100** medium | Clean shutdown on SIGTERM, health check without extra programs | `the_server_shuts_down_cleanly`, `the_health_check_follows_the_server` | 0.1.0 | 1·2 | **10** low |
 | B7 | The disk is read or written although nothing changes → Drives cannot sleep, wear, noise, power | Regular looks at the folder, access times, container health checks | 5 | 9·7 | **315** high | Changes are reported by the system, lists and icons come from memory, reading leaves no access time, no health check in the image | `an_idle_server_leaves_the_disk_alone`, `only_changes_that_matter_are_reported` | 0.1.0 | 1·2 | **10** low |
 | B8 | A change in the folder goes unnoticed → A new package is missing or a removed one still offered | Race with new folders, network drive, limit of the system | 7 | 5·6 | **210** high | Watched before reading, new folders read again, warning for network drives, regular reading or SIGHUP as an alternative; downloads check the file in any case | `files_that_fall_into_the_gap_are_found`, `folders_that_appear_later_are_noticed`, `a_folder_can_also_be_read_regularly`, `new_folders_are_followed_and_old_ones_forgotten` | 0.1.0 | 2·3 | **42** low |
+| B9 | The process that keeps the database is lost → No changes noticed any more | Crash, lack of memory | 6 | 4·6 | **144** high | What is known is still offered; error in the log, health check fails | `the_server_goes_on_without_its_keeper`, `the_keeper_ends_with_its_server`, `the_server_waits_for_its_keeper_when_it_stops` | 0.2.0 | 2·2 | **24** low |
+| B10 | An attacker takes over the server process → Foreign packages stored, files read | Mistake in the HTTP part | 9 | 3·6 | **162** high | The server cannot write and not start anything; the keeper reads only packages in the folder and has no network | `the_keeper_writes_only_in_the_data_folder`, `the_keeper_reads_only_packages_in_the_folder`, `sockets_passed_by_systemd_are_used` | 0.2.0 | 1·3 | **27** low |
 
 ## Supply chain and project
 
