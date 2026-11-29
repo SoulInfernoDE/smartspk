@@ -7,7 +7,7 @@ is enough for you.
 
 ## Automatic tests
 
-145 tests run on every change, on amd64 and arm64, with Landlock and the system
+146 tests run on every change, on amd64 and arm64, with Landlock and the system
 call filter required: unit tests, a corpus of 67 good and broken
 packages, property tests with damaged and random input, tests of the finished
 program over TCP, Unix sockets and socket activation, and the MCP server over

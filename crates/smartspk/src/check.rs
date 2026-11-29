@@ -166,13 +166,23 @@ fn ended(child: &mut std::process::Child, patience: Duration) -> bool {
 #[cfg(all(test, unix))]
 pub(crate) mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     /// A program that answers like this instead of examining anything.
     pub(crate) fn impostor(dir: &Path, script: &str) -> std::path::PathBuf {
         let path = dir.join("program");
-        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Written by another process: a program cannot be started while any
+        // process has it open for writing, and other tests start processes.
+        let mut writer = Command::new("/bin/sh")
+            .args(["-c", "cat > \"$0\" && chmod 755 \"$0\""])
+            .arg(&path)
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let text = format!("#!/bin/sh\n{script}\n");
+        let mut input = writer.stdin.take().unwrap();
+        input.write_all(text.as_bytes()).unwrap();
+        drop(input);
+        assert!(writer.wait().unwrap().success());
         path
     }
 

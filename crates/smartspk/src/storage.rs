@@ -621,6 +621,120 @@ mod tests {
         }
     }
 
+    /// A database that looks at the packages at the moment of the entry.
+    #[derive(Debug)]
+    struct Witness {
+        inner: Box<dyn Database>,
+        blobs: PathBuf,
+        fails: bool,
+    }
+
+    impl Database for Witness {
+        fn seen(&mut self, path: &[u8]) -> Result<Option<smartspk_db::Seen>, DbError> {
+            self.inner.seen(path)
+        }
+
+        fn remember(
+            &mut self,
+            seen: &[smartspk_db::Seen],
+            gone: &[Vec<u8>],
+        ) -> Result<(), DbError> {
+            self.inner.remember(seen, gone)
+        }
+
+        fn seen_paths(&mut self) -> Result<Vec<Vec<u8>>, DbError> {
+            self.inner.seen_paths()
+        }
+
+        fn add(&mut self, release: &Release, record: &[u8], draft: &Draft) -> Result<(), DbError> {
+            let found = hash(&blob_path(&self.blobs, &release.sha256)).unwrap();
+            assert_eq!(found, (release.size, release.sha256.clone()));
+            if self.fails {
+                return Err(DbError::Busy);
+            }
+            self.inner.add(release, record, draft)
+        }
+
+        fn set_withdrawn(&mut self, sha: &str, on: bool, draft: &Draft) -> Result<(), DbError> {
+            self.inner.set_withdrawn(sha, on, draft)
+        }
+
+        fn releases(&mut self) -> Result<Vec<Release>, DbError> {
+            self.inner.releases()
+        }
+
+        fn record(&mut self, sha256: &str) -> Result<Option<Vec<u8>>, DbError> {
+            self.inner.record(sha256)
+        }
+
+        fn log(&mut self, draft: &Draft) -> Result<(), DbError> {
+            self.inner.log(draft)
+        }
+
+        fn events(&mut self, after: i64, limit: usize) -> Result<Vec<Event>, DbError> {
+            self.inner.events(after, limit)
+        }
+
+        fn import_events(&mut self, events: &[Event]) -> Result<(), DbError> {
+            self.inner.import_events(events)
+        }
+
+        fn examine(&mut self) -> Result<(), DbError> {
+            self.inner.examine()
+        }
+    }
+
+    /// A source that looks for packages while it is being read.
+    struct Slow<'a>(&'a [u8], PathBuf);
+
+    impl Read for Slow<'_> {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            assert_eq!(std::fs::read_dir(&self.1).unwrap().count(), 0);
+            let some = buffer.len().min(1000);
+            self.0.read(buffer.get_mut(..some).unwrap())
+        }
+    }
+
+    /// Killing processes finds a wrong order only by chance, so it is also
+    /// observed directly: no name before the content is complete, no entry
+    /// before the file is in its place.
+    #[test]
+    fn first_the_content_then_the_name_then_the_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let limits = LimitsConfig::default();
+        let path = write(dir.path(), "a.spk", &info("demo", "1.0-1", ""));
+        let outcome = Outcome::of(read_package(&path, &limits));
+        std::fs::write(dir.path().join("answer"), record::encode(&outcome)).unwrap();
+        let script = format!("cat {}/answer", dir.path().display());
+        let storage = opened(dir.path());
+        let mut storage = Storage {
+            program: impostor(dir.path(), &script),
+            db: Box::new(Witness {
+                blobs: storage.blobs(),
+                inner: storage.db,
+                fails: true,
+            }),
+            data: storage.data,
+        };
+        let content = std::fs::read(&path).unwrap();
+        let mut source = Slow(&content, storage.blobs());
+        let failed = storage.add_from(&mut source, &limits, "add", 0, false);
+        assert!(failed.is_err(), "{failed:?}");
+        assert_eq!(storage.db.releases().unwrap(), []);
+        // What the failure left is harmless and does not stand in the way.
+        let left = storage.verify().unwrap();
+        assert!(matches!(left.as_slice(), [Problem::Orphan(_)]), "{left:?}");
+        let inner = Sqlite::open(&storage.data).unwrap();
+        storage.db = Box::new(Witness {
+            blobs: storage.blobs(),
+            inner: Box::new(inner),
+            fails: false,
+        });
+        let added = storage.add(&path, &limits).unwrap();
+        assert!(matches!(added, Added::New(_)), "{added:?}");
+        assert_eq!(storage.verify().unwrap(), []);
+    }
+
     #[test]
     fn verify_examines_the_log() {
         let dir = tempfile::tempdir().unwrap();

@@ -43,7 +43,7 @@ since = "0.2.0"
 severity = 7
 before = { occurrence = 5, detection = 4 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/storage.rs::an_interrupted_add_is_never_offered", "crates/smartspk/tests/storage.rs::packages_with_errors_are_not_stored"]
+tests = ["crates/smartspk/tests/storage.rs::an_interrupted_add_is_never_offered", "crates/smartspk/src/storage.rs::first_the_content_then_the_name_then_the_entry", "crates/smartspk/tests/storage.rs::packages_with_errors_are_not_stored"]
 en = { failure = "An interrupted upload is offered", effect = "Installation fails", cause = "File visible before it is complete", measure = "Temporary file, fsync, atomic rename, then the database entry" }
 de = { failure = "Abgebrochener Upload wird angeboten", effect = "Installation schlägt fehl", cause = "Datei vor Abschluss sichtbar", measure = "Temporäre Datei, fsync, atomares Umbenennen, dann Datenbankeintrag" }
 

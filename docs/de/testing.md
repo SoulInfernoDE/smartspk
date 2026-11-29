@@ -7,7 +7,7 @@ kann, ob es für den eigenen Zweck reicht.
 
 ## Automatische Tests
 
-Bei jeder Änderung laufen 145 Tests, auf amd64 und arm64, Landlock und
+Bei jeder Änderung laufen 146 Tests, auf amd64 und arm64, Landlock und
 Systemaufruf-Filter sind dabei Pflicht: Unit-Tests, ein Korpus aus 67 guten und
 kaputten Paketen, Property-Tests mit beschädigten und zufälligen Eingaben, Tests
 des fertigen Programms über TCP, Unix-Sockets und Socket-Aktivierung und der

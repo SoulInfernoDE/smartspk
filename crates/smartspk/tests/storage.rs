@@ -169,13 +169,21 @@ fn packages_with_errors_are_not_stored() {
 /// not at all.
 #[test]
 fn an_interrupted_add_is_never_offered() {
-    const ROUNDS: u32 = 14;
+    const ROUNDS: u32 = 16;
+    const PATIENCE: u32 = 100;
     let place = Place::new();
     let content = vec![7u8; 6 * 1024 * 1024];
-    let mut outcomes = [0, 0];
-    // How long it takes here if nobody interrupts it.
-    let mut whole = Duration::ZERO;
-    for round in 0..ROUNDS {
+    let [mut interrupted, mut complete] = [0, 0];
+    let mut delay = Duration::ZERO;
+    let mut round = 0;
+    // How long it takes differs between machines and from moment to moment. So
+    // the test feels its way to the point where the package appears and stays
+    // around there.
+    while round < ROUNDS || interrupted < 4 || complete < 4 {
+        assert!(
+            round < PATIENCE,
+            "{interrupted} interrupted, {complete} complete"
+        );
         let version = format!("1.0-{round}");
         let file = place.path(&format!("in/{round}.spk"));
         let info = spk_format::testing::INFO.replace("1.0.0-1", &version);
@@ -190,13 +198,12 @@ fn an_interrupted_add_is_never_offered() {
             .stdout(Stdio::null())
             .spawn()
             .unwrap();
+        // The first one is not disturbed, to see how long it takes.
         if round == 0 {
-            child.wait().unwrap();
-            whole = started.elapsed();
+            assert!(child.wait().unwrap().success());
+            delay = started.elapsed();
         } else {
-            // Somewhere on the way, and more densely towards the end.
-            let share = f64::from(round) / f64::from(ROUNDS - 1);
-            std::thread::sleep(whole.mul_f64(share.sqrt() * 1.1));
+            std::thread::sleep(delay);
             let _ = child.kill();
             child.wait().unwrap();
         }
@@ -206,11 +213,16 @@ fn an_interrupted_add_is_never_offered() {
             .list()
             .iter()
             .any(|r| r["version"] == version.as_str());
-        outcomes[usize::from(listed)] += 1;
+        if listed {
+            complete += 1;
+            delay = delay.mul_f64(0.8);
+        } else {
+            interrupted += 1;
+            delay = delay.mul_f64(1.15) + Duration::from_millis(1);
+        }
         std::fs::remove_file(&file).unwrap();
+        round += 1;
     }
-    // The test is only worth something if it met both cases.
-    assert!(outcomes[0] > 1 && outcomes[1] > 0, "{outcomes:?}");
     // Whatever is left over does not stand in the way.
     let again = place.spk("demo", "2.0-1", "");
     assert!(place.add(&again).status.success());
