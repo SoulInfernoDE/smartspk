@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clap::builder::PossibleValuesParser;
+use clap::parser::ValueSource;
 use clap::{Arg, ArgAction, ArgMatches, Command, value_parser};
 
 use smartspk::catalog::{Catalog, Reason, read_package};
@@ -253,11 +254,30 @@ fn log_to_stderr() {
         .init();
 }
 
-fn config(args: &ArgMatches) -> Result<Config, String> {
-    let mut config = match args.get_one::<PathBuf>("config") {
-        Some(path) => Config::load(path)?,
-        None => Config::default(),
+/// The configuration file, if there is one. The container image names a file
+/// through the environment that need not exist; then the safe defaults apply. A
+/// file named on the command line has to exist.
+fn load_config(args: &ArgMatches) -> Result<Option<Config>, String> {
+    let Some(path) = args.get_one::<PathBuf>("config") else {
+        return Ok(None);
     };
+    let suggested = args.value_source("config") == Some(ValueSource::EnvVariable);
+    let missing = std::fs::symlink_metadata(path)
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound);
+    if suggested && missing {
+        let path = printable(&path.display().to_string());
+        let _ = writeln!(
+            std::io::stderr(),
+            "smartspk: {}",
+            t!("config-missing", path = path)
+        );
+        return Ok(None);
+    }
+    Config::load(path).map(Some)
+}
+
+fn config(args: &ArgMatches) -> Result<Config, String> {
+    let mut config = load_config(args)?.unwrap_or_default();
     if let Some(folder) = args.get_one::<PathBuf>("folder") {
         config.folder.clone_from(folder);
     }
@@ -478,10 +498,7 @@ impl<T: std::io::Read + Write> ReadWrite for T {}
 
 /// A plain HTTP request without any client library.
 fn healthcheck(args: &ArgMatches) -> Result<ExitCode, String> {
-    let configured = match args.get_one::<PathBuf>("config") {
-        Some(path) if path.exists() => Some(Config::load(path)?.listen),
-        _ => None,
-    };
+    let configured = load_config(args)?.map(|config| config.listen);
     let target = args
         .get_one::<Listen>("listen")
         .cloned()

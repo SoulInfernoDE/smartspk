@@ -1,0 +1,68 @@
+#!/bin/sh
+# Tries a container image the way people use it:
+#   packaging/try-image.sh IMAGE FILE.spk
+# Fails if it does not start, answer, or stop, with and without a configuration.
+set -eu
+
+image=${1:?image}
+spk=${2:?SPK file}
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+name="smartspk-try-$$"
+trap 'docker rm -f "$name" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
+mkdir "$work/packages"
+cp "$spk" "$work/packages/try.spk"
+cp "$root/deploy/docker/smartspk.toml" "$work/smartspk.toml"
+chmod 755 "$work" "$work/packages"
+chmod 644 "$work/packages/try.spk" "$work/smartspk.toml"
+
+fail() {
+    echo "try-image: $1" >&2
+    docker logs "$name" >&2 2>&1 || true
+    exit 1
+}
+
+start() {
+    docker rm -f "$name" >/dev/null 2>&1 || true
+    docker run -d --name "$name" --read-only --cap-drop ALL --network bridge \
+        --security-opt no-new-privileges:true --user 65532:65532 --memory 128m \
+        -v "$work/packages:/packages:ro" "$@" >/dev/null
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        if docker exec "$name" /smartspk healthcheck 2>/dev/null; then return 0; fi
+        sleep 1
+    done
+    fail "does not answer: $*"
+}
+
+stop() {
+    docker stop -t 15 "$name" >/dev/null
+    [ "$(docker inspect -f '{{.State.ExitCode}}' "$name")" = 0 ] || fail "does not stop cleanly"
+}
+
+[ "$(docker inspect -f '{{.Config.User}}' "$image")" = 65532:65532 ] || fail "runs as root"
+[ "$(docker inspect -f '{{.Config.Healthcheck}}' "$image")" = "<nil>" ] || fail "has a health check"
+docker run --rm "$image" --version
+docker run --rm --network none -v "$work/packages:/packages:ro" "$image" lint /packages/try.spk
+
+# Without a configuration it starts, and nobody outside can connect.
+start "$image"
+docker logs "$name" 2>&1 | grep -q "smartspk.toml" || fail "does not mention the missing file"
+ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$name")
+if curl -s -m 3 -o /dev/null "http://$ip:8080/healthz"; then fail "is open without a configuration"; fi
+stop
+
+# With the settings on the command line.
+start -p 127.0.0.1:18085:8080 "$image" serve /packages --listen 0.0.0.0:8080 \
+    --public --public-url http://127.0.0.1:18085
+list=$(curl -s -m 5 "http://127.0.0.1:18085/?arch=kvmx64&build=90080&major=7&minor=4")
+echo "$list" | grep -q '"link"' || fail "offers nothing: $list"
+link=$(echo "$list" | sed -E 's/.*"link":"([^"]*)".*/\1/')
+curl -s -m 5 "$link" | cmp - "$work/packages/try.spk" || fail "delivers another file"
+stop
+
+# With the example configuration of the compose file.
+start -p 127.0.0.1:18085:8080 -v "$work/smartspk.toml:/etc/smartspk/smartspk.toml:ro" "$image"
+curl -s -m 5 "http://127.0.0.1:18085/?arch=kvmx64&build=90080&major=7&minor=4" \
+    | grep -q "https://packages.example.com/dl/" || fail "ignores its configuration"
+stop
+echo "try-image: $image works."

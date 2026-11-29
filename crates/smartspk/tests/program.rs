@@ -380,6 +380,34 @@ fn an_unreadable_folder_is_explained() {
     }
 }
 
+/// The container image names a configuration file that need not exist. Then the
+/// safe defaults apply. A file somebody named on the command line has to exist.
+#[test]
+fn a_configuration_file_from_the_environment_is_optional() {
+    let dir = tempfile::tempdir().unwrap();
+    spk(dir.path(), "a.spk", "demo", "1.0-1", "");
+    let folder = dir.path().to_str().unwrap();
+    let missing = dir.path().join("missing.toml");
+    let missing = missing.to_str().unwrap();
+    let doctor = |config: &Path| {
+        let mut command = program(&["doctor", folder]);
+        command.env("SMARTSPK_CONFIG", config).output().unwrap()
+    };
+    let output = doctor(Path::new(missing));
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let note = String::from_utf8(output.stderr.clone()).unwrap();
+    assert!(note.contains("missing.toml"), "{note}");
+    // The defaults are private.
+    assert!(out(&output).contains("Only this machine"), "{output:?}");
+    // Everything else that is wrong with the file is still an error.
+    let broken = dir.path().join("broken.toml");
+    std::fs::write(&broken, "publik = true").unwrap();
+    assert_eq!(doctor(&broken).status.code(), Some(2));
+    assert_eq!(doctor(dir.path()).status.code(), Some(2));
+    let named = run(&["doctor", folder, "--config", missing]);
+    assert_eq!(named.status.code(), Some(2));
+}
+
 #[test]
 fn the_health_check_follows_the_server() {
     let dir = tempfile::tempdir().unwrap();

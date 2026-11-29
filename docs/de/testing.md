@@ -2,12 +2,12 @@
 
 [English](../en/testing.md)
 
-Stand von Version 0.1.0. Die Lücken stehen offen da, damit jeder entscheiden
+Stand von Version 0.1.1. Die Lücken stehen offen da, damit jeder entscheiden
 kann, ob es für den eigenen Zweck reicht.
 
 ## Automatische Tests
 
-Bei jeder Änderung laufen 100 Tests, auf amd64 und arm64, Landlock und
+Bei jeder Änderung laufen 101 Tests, auf amd64 und arm64, Landlock und
 Systemaufruf-Filter sind dabei Pflicht: Unit-Tests, ein Korpus aus 67 guten und
 kaputten Paketen, Property-Tests mit beschädigten und zufälligen Eingaben, Tests
 des fertigen Programms über TCP, Unix-Sockets und Socket-Aktivierung und der
@@ -32,9 +32,11 @@ Sicherung hinter einer anderen.
 - **Das statische amd64-Programm:** 5 MB; etwa 5 MB Speicher mit 300 Paketen ohne
   Symbole; eine vorbereitete Antwort dauert 0,15 ms, eine neue 6 ms; die Prüfung
   eines 1 GB großen Pakets braucht 14 MB Speicher.
-- **Das Container-Image** eines früheren Stands, nur lesbar, ohne Capabilities, als
-  gewöhnlicher Benutzer: Liste, Download, Zustandsprüfung, Beenden, unlesbare
-  Konfiguration, MCP ohne Netz.
+- **Das Container-Image** wird auch bei jeder Änderung und vor jedem Release
+  ausprobiert: nur lesbar, ohne Capabilities, als gewöhnlicher Benutzer, mit und
+  ohne Konfiguration. 0.1.0 erschien ohne das und startete nicht ohne eine.
+- **Die Dateien von Release 0.1.0:** Prüfsummen und Attestierungen sind gültig, und
+  eine veränderte Datei fällt auf.
 - **Plattenzugriffe:** Im Leerlauf und während Listen abgefragt werden, meldet der
   Kernel keinen Zugriff auf den Ordner und kein gelesenes oder geschriebenes Byte.
   Eine Zustandsprüfung im Container ließ Docker jedes Mal 4 KB schreiben, deshalb
@@ -48,4 +50,4 @@ Sicherung hinter einer anderen.
   Tests hinaus.
 - Die Compose-Datei und Reverse-Proxys, auch nginx mit einem Unix-Socket.
 - MCP mit tatsächlichen Assistenten; getestet sind nur Protokollnachrichten.
-- Der Release-Workflow vor seinem ersten Lauf.
+- Das Image für arm64 über das Programm darin hinaus.

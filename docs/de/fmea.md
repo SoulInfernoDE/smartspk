@@ -10,7 +10,7 @@ Priorität ist *hoch*, wenn S ≥ 9 und (A ≥ 3 oder E ≥ 5), oder wenn RPZ �
 
 **Alle Bewertungen sind Schätzungen.** Sie ordnen die Arbeit und beweisen nichts. Sie werden vor jeder Minor-Version und nach jedem Vorfall überprüft.
 
-Ohne Maßnahmen hoch / mittel / niedrig: 45 / 9 / 0. Mit Maßnahmen: 0 / 5 / 49.
+Ohne Maßnahmen hoch / mittel / niedrig: 46 / 9 / 0. Mit Maßnahmen: 0 / 5 / 50.
 
 ## Upload
 
@@ -115,3 +115,4 @@ Ohne Maßnahmen hoch / mittel / niedrig: 45 / 9 / 0. Mit Maßnahmen: 0 / 5 / 49.
 | L2 | Verwundbare Abhängigkeit → Abhängig vom Fund | Spätes Update | 8 | 6·4 | **192** hoch | Tägliche Prüfung, Korrektur als Patch-Release, kurze Abhängigkeitsliste | `ci:cargo deny`, `ci:cargo audit` | 0.1.0 | 3·2 | **48** niedrig |
 | L3 | Private Daten gelangen ins Repository → Datenschutz verletzt, nicht rückholbar | Adresse, Pfad oder E-Mail übersehen | 9 | 4·5 | **180** hoch | Prüfung vor jedem Push, allgemeine Prüfung in der CI, Builds nur auf GitHub | `ci:xtask private`, `bait_is_found` | 0.1.0 | 1·2 | **18** niedrig |
 | L4 | Doku, Texte und FMEA hinken dem Code hinterher → Falsche Erwartungen, fehlende Tests | Kein automatischer Abgleich | 6 | 5·6 | **180** hoch | CI vergleicht Sprachen, erzeugte Seiten und FMEA mit dem Code | `ci:xtask fmea`, `ci:xtask languages`, `german_and_english_have_the_same_messages_and_placeholders`, `every_finding_has_a_text_and_a_help_text` | 0.1.0 | 1·2 | **12** niedrig |
+| L5 | Veröffentlichtes funktioniert nicht, obwohl die Tests bestehen → Betreiber können ein Release nicht verwenden | Nur das Programm wird getestet, nicht das fertige Image; bei 0.1.0 geschehen | 6 | 6·8 | **288** hoch | Das fertige Image wird so ausprobiert, wie es benutzt wird, vor dem Hochladen und bei jeder Änderung | `ci:packaging/try-image.sh`, `a_configuration_file_from_the_environment_is_optional` | 0.1.1 | 1·2 | **12** niedrig |

@@ -70,3 +70,19 @@ jobs:
         run: |
           cargo install --locked --version 0.22.2 cargo-deny
           cargo deny check
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl && rustup default stable
+      - run: cargo build --release --locked --target x86_64-unknown-linux-musl -p smartspk
+      - name: Try the image
+        run: |
+          install -Dm0755 target/x86_64-unknown-linux-musl/release/smartspk out/amd64/smartspk
+          cargo xtask corpus corpus
+          docker build --build-arg TARGETARCH=amd64 --file deploy/docker/Dockerfile.release --tag smartspk:try .
+          packaging/try-image.sh smartspk:try corpus/ok.spk

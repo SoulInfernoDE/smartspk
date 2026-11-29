@@ -10,7 +10,7 @@ Priority is *high* if S ≥ 9 and (O ≥ 3 or D ≥ 5), or if RPN ≥ 125; *medi
 
 **All ratings are estimates.** They order the work and prove nothing. They are reviewed before every minor version and after every incident.
 
-Without measures high / medium / low: 45 / 9 / 0. With measures: 0 / 5 / 49.
+Without measures high / medium / low: 46 / 9 / 0. With measures: 0 / 5 / 50.
 
 ## Upload
 
@@ -115,3 +115,4 @@ Without measures high / medium / low: 45 / 9 / 0. With measures: 0 / 5 / 49.
 | L2 | Vulnerable dependency → Depends on the finding | Late update | 8 | 6·4 | **192** high | Daily check, fix as a patch release, short list of dependencies | `ci:cargo deny`, `ci:cargo audit` | 0.1.0 | 3·2 | **48** low |
 | L3 | Private data get into the repository → Privacy violated, cannot be undone | Address, path or e-mail overlooked | 9 | 4·5 | **180** high | Check before every push, general check in CI, builds on GitHub only | `ci:xtask private`, `bait_is_found` | 0.1.0 | 1·2 | **18** low |
 | L4 | Documentation, texts and FMEA fall behind the code → Wrong expectations, missing tests | No automatic comparison | 6 | 5·6 | **180** high | CI compares languages, generated pages and the FMEA with the code | `ci:xtask fmea`, `ci:xtask languages`, `german_and_english_have_the_same_messages_and_placeholders`, `every_finding_has_a_text_and_a_help_text` | 0.1.0 | 1·2 | **12** low |
+| L5 | What is published does not work, although the tests pass → Operators cannot use a release | Only the program is tested, not the finished image; happened with 0.1.0 | 6 | 6·8 | **288** high | The finished image is tried the way people use it, before the upload and on every change | `ci:packaging/try-image.sh`, `a_configuration_file_from_the_environment_is_optional` | 0.1.1 | 1·2 | **12** low |

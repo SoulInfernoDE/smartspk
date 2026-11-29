@@ -582,3 +582,13 @@ after = { occurrence = 1, detection = 2 }
 tests = ["ci:xtask fmea", "ci:xtask languages", "crates/smartspk/src/i18n.rs::german_and_english_have_the_same_messages_and_placeholders", "crates/smartspk/src/i18n.rs::every_finding_has_a_text_and_a_help_text"]
 en = { failure = "Documentation, texts and FMEA fall behind the code", effect = "Wrong expectations, missing tests", cause = "No automatic comparison", measure = "CI compares languages, generated pages and the FMEA with the code" }
 de = { failure = "Doku, Texte und FMEA hinken dem Code hinterher", effect = "Falsche Erwartungen, fehlende Tests", cause = "Kein automatischer Abgleich", measure = "CI vergleicht Sprachen, erzeugte Seiten und FMEA mit dem Code" }
+
+[[area.row]]
+id = "L5"
+since = "0.1.1"
+severity = 6
+before = { occurrence = 6, detection = 8 }
+after = { occurrence = 1, detection = 2 }
+tests = ["ci:packaging/try-image.sh", "crates/smartspk/tests/program.rs::a_configuration_file_from_the_environment_is_optional"]
+en = { failure = "What is published does not work, although the tests pass", effect = "Operators cannot use a release", cause = "Only the program is tested, not the finished image; happened with 0.1.0", measure = "The finished image is tried the way people use it, before the upload and on every change" }
+de = { failure = "Veröffentlichtes funktioniert nicht, obwohl die Tests bestehen", effect = "Betreiber können ein Release nicht verwenden", cause = "Nur das Programm wird getestet, nicht das fertige Image; bei 0.1.0 geschehen", measure = "Das fertige Image wird so ausprobiert, wie es benutzt wird, vor dem Hochladen und bei jeder Änderung" }

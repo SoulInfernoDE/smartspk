@@ -33,6 +33,7 @@ file-denied = { $path } cannot be read. It belongs to user { $owner }, group { $
 file-denied-parent = { $path } cannot be reached by user { $user }. Check the permissions of the folders above it.
 file-failed = { $path }: { $error }
 config-invalid = { $path } is not a valid configuration: { $error }
+config-missing = { $path } does not exist, so the defaults apply: only this machine, or this container, can connect.
 config-no-folder = No folder is set.
 config-not-public = { $address } is reachable from other devices. Set allow_from to the networks that may use it, or public = true for everyone.
 config-no-public-url = Listening on { $address } needs public_url, the address under which devices reach the server.

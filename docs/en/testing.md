@@ -2,12 +2,12 @@
 
 [Deutsch](../de/testing.md)
 
-State of version 0.1.0. Honest about the gaps, so that you can decide whether it
+State of version 0.1.1. Honest about the gaps, so that you can decide whether it
 is enough for you.
 
 ## Automatic tests
 
-100 tests run on every change, on amd64 and arm64, with Landlock and the system
+101 tests run on every change, on amd64 and arm64, with Landlock and the system
 call filter required: unit tests, a corpus of 67 good and broken
 packages, property tests with damaged and random input, tests of the finished
 program over TCP, Unix sockets and socket activation, and the MCP server over
@@ -29,9 +29,11 @@ and one is a second safeguard behind another.
 - **The static amd64 program:** 5 MB; about 5 MB of memory with 300 packages
   without icons; a prepared answer takes 0.15 ms, a new one 6 ms; checking a
   package of 1 GB needs 14 MB of memory.
-- **The container image** of an earlier state, read-only, without capabilities, as
-  an ordinary user: list, download, health check, shutdown, unreadable
-  configuration, MCP without network.
+- **The container image** is also tried on every change and before every release:
+  read-only, without capabilities, as an ordinary user, with and without a
+  configuration. 0.1.0 was published without that and did not start without one.
+- **The files of release 0.1.0:** checksums and attestations are valid, and a
+  changed file is noticed.
 - **Disk access:** in the idle state, and while lists are requested, the kernel
   reports no access to the folder and no byte read or written. A container health
   check made Docker write 4 KB each time, so the image contains none.
@@ -43,4 +45,4 @@ and one is a second safeguard behind another.
 - Real Synology devices and other DSM versions; arm64 beyond the automatic tests.
 - The compose file and reverse proxies, including nginx with a Unix socket.
 - MCP with actual assistants; only protocol messages were tested.
-- The release workflow before its first run.
+- The image for arm64 beyond the program in it.

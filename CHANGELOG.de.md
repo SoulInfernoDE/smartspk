@@ -7,6 +7,13 @@ Patch-Versionen bringen nur Korrekturen.
 
 ## Unveröffentlicht
 
+## 0.1.1
+
+- Behoben: Das Container-Image startete nicht ohne Konfigurationsdatei. Jetzt
+  gelten die sicheren Vorgaben, und Angaben auf der Befehlszeile genügen.
+- Das Image wird vor dem Veröffentlichen und bei jeder Änderung ausprobiert.
+- README: wie das Image gestartet wird und dass das Prüfen ein neueres `gh` braucht.
+
 ## 0.1.0
 
 Erste Version.

@@ -7,6 +7,13 @@ patch versions only bring corrections.
 
 ## Unreleased
 
+## 0.1.1
+
+- Fixed: the container image did not start without a configuration file. Now the
+  safe defaults apply, and settings on the command line are enough.
+- The image is tried before it is published, and on every change.
+- README: how to run the image, and that verifying takes a recent `gh`.
+
 ## 0.1.0
 
 First version.

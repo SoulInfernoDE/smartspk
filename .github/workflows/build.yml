@@ -84,8 +84,14 @@ jobs:
           for arch in amd64 arm64; do
             install -Dm0755 "dist/smartspk_${version}_linux_$arch" "out/$arch/smartspk"
           done
-          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker buildx create --use
+          # Tried before anything is uploaded.
+          rustup toolchain install stable --profile minimal && rustup default stable
+          cargo xtask corpus corpus
+          docker buildx build --platform linux/amd64 --file deploy/docker/Dockerfile.release \
+            --provenance=false --tag smartspk:try --load .
+          packaging/try-image.sh smartspk:try corpus/ok.spk
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker buildx build --platform linux/amd64,linux/arm64 \
             --file deploy/docker/Dockerfile.release --provenance=false \
             --tag "$image:$version" --metadata-file metadata.json --push .

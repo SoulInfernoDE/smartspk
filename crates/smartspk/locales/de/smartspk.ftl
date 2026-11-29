@@ -33,6 +33,7 @@ file-denied = { $path } ist nicht lesbar. Die Datei gehört Benutzer { $owner },
 file-denied-parent = { $path } ist für Benutzer { $user } nicht erreichbar. Die Rechte der übergeordneten Ordner prüfen.
 file-failed = { $path }: { $error }
 config-invalid = { $path } ist keine gültige Konfiguration: { $error }
+config-missing = { $path } existiert nicht, es gelten die Vorgaben: Nur dieser Rechner oder dieser Container kann sich verbinden.
 config-no-folder = Es ist kein Ordner angegeben.
 config-not-public = { $address } ist von anderen Geräten erreichbar. Mit allow_from die zugelassenen Netze angeben, oder mit public = true alle zulassen.
 config-no-public-url = Für { $address } muss public_url gesetzt sein, die Adresse, unter der Geräte den Server erreichen.
