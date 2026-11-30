@@ -1,8 +1,8 @@
+<h1 align="center">smartspk</h1>
+
 <p align="center">
   <img src="docs/logo.svg" width="128" alt="smartspk-Logo">
 </p>
-
-<h1 align="center">smartspk</h1>
 
 [English](README.md)
 
