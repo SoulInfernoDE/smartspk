@@ -6,10 +6,11 @@ use std::fs::{File, Metadata};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use smartspk_db::{Channel, Feed, Key, Release, Stamp};
+use smartspk_db::{Channel, Download, Feed, Key, Release, Stamp};
 use spk_format::{Device, Finding, Limits, Severity, Spk, lint, newer, printable, suits};
 
 use crate::config::{Beta, LimitsConfig, explain};
+use crate::statistics::Totals;
 use crate::view::{Feeds, View};
 
 const MAX_DEPTH: usize = 4;
@@ -97,6 +98,8 @@ pub struct Catalog {
     pub feeds: Feeds,
     /// Channels of stored packages. They can change while the file stays.
     channels: HashMap<String, Channel>,
+    /// When stored packages were released, and how they got here.
+    notes: HashMap<String, (i64, String)>,
     read: HashMap<PathBuf, (Stamp, Outcome)>,
 }
 
@@ -137,6 +140,10 @@ pub trait Source: std::fmt::Debug + Send {
     fn releases(&mut self) -> Result<Vec<Release>, String>;
     /// Private feeds and their keys.
     fn feeds(&mut self) -> Result<(Vec<Feed>, Vec<Key>), String>;
+    /// Keeps numbers of downloads.
+    fn count(&mut self, downloads: &[Download], oldest: i64) -> Result<(), String>;
+    /// How often packages were downloaded.
+    fn totals(&mut self) -> Result<Totals, String>;
     /// The details of a release. `stamp` belongs to its file.
     fn release(&mut self, sha256: &str, path: &Path, stamp: Stamp) -> Result<Outcome, String>;
     /// The folder was read completely. `gone` are files that were there before.
@@ -158,6 +165,14 @@ impl Source for Direct {
 
     fn feeds(&mut self) -> Result<(Vec<Feed>, Vec<Key>), String> {
         Ok((Vec::new(), Vec::new()))
+    }
+
+    fn count(&mut self, _: &[Download], _: i64) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn totals(&mut self) -> Result<Totals, String> {
+        Ok(Totals::new())
     }
 
     fn release(&mut self, _: &str, _: &Path, _: Stamp) -> Result<Outcome, String> {
@@ -378,6 +393,8 @@ impl Catalog {
             }
             self.channels
                 .insert(release.sha256.clone(), release.channel);
+            let note = (release.added, release.origin.clone());
+            self.notes.insert(release.sha256.clone(), note);
             let path = blob_path(blobs, &release.sha256);
             match std::fs::symlink_metadata(&path) {
                 Ok(meta) if meta.is_file() && meta.len() == release.size => {
@@ -500,6 +517,13 @@ impl Catalog {
     pub fn channel(&self, package: &Package) -> Channel {
         let known = self.channels.get(&package.spk.sha256).copied();
         known.unwrap_or_default()
+    }
+
+    /// When a package was released here, and how it got here. Unknown for files
+    /// in the folder.
+    pub fn note(&self, package: &Package) -> Option<(i64, &str)> {
+        let note = self.notes.get(&package.spk.sha256)?;
+        package.stored.then_some((note.0, note.1.as_str()))
     }
 
     pub fn by_sha256(&self, sha256: &str) -> Option<&Arc<Package>> {

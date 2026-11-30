@@ -36,8 +36,14 @@ Taking over releases is tried against a server of our own that behaves well, bad
 like an attacker: wrong certificates, redirects into other networks and to other servers,
 endless, broken and wrong answers, forged webhooks, files that change.
 
+Pages are tried with packages full of markup, every link on every page is followed, also
+behind a path of a proxy, and private packages are looked for on all of them. Statistics
+and metrics are searched for everything they must not contain.
+
 ## Tried by hand
 
+- **The pages** in Firefox and in Chromium, wide and narrow, light and dark, in both
+  languages. This uncovered that long descriptions were cut off.
 - **Asking real servers for releases:** GitHub and Codeberg (Forgejo), and a server with an
   expired certificate, which was refused. From GitHub, with the program of release 0.5.0, a
   free package was taken over: it is identical to what a browser gets, waits for its

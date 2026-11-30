@@ -3,7 +3,7 @@
 [Deutsch](../de/threat-model.md)
 
 What smartspk protects, against whom, and where the protection ends. Failures
-without an attacker are in the [FMEA](fmea.md). Written for version 0.5; it is
+without an attacker are in the [FMEA](fmea.md). Written for version 0.6; it is
 reviewed before every minor version.
 
 ## What is worth protecting
@@ -44,6 +44,7 @@ whoever may write to the folder or, as its owner, to the data folder.
 | Information disclosure | Access token of a source | Only to its own server over verified TLS, in a file of its own, in no backup |
 | Spoofing | Forged webhook | Signature with a secret per source; the content is not used |
 | Elevation of privilege | Answer of another server takes over the process | It has the network and nothing else; what it brings is examined and waits |
+| Information disclosure | Statistics or metrics say something about people | No addresses, models, keys or names in them; off by default; metrics on an address of their own |
 | Information disclosure | Files outside of the folder | No links, no paths from requests, file sandbox |
 | Spoofing | Foreign user on a Unix socket | Access rights from the start, the kernel names the user, nobody stands for strangers |
 | Information disclosure | Assistant reads foreign files | Released folders only, uniform answers |

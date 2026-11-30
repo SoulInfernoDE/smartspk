@@ -25,6 +25,7 @@ and must not be inside the folder with packages. smartspk refuses anything else.
 | `smartspk move` | Moves a version into another channel, see [Channels](feeds.md) |
 | `smartspk feed` | Manages private feeds and their keys |
 | `smartspk source` | Manages other servers whose releases are taken over, see [Sources](sources.md) |
+| `smartspk stats` | Shows how often packages were downloaded, see [Statistics](catalog.md) |
 | `smartspk token` | Manages tokens for uploads |
 | `smartspk audit` | Shows who did what and when |
 | `smartspk verify` | Examines the database and reads every stored package |
@@ -89,8 +90,8 @@ smartspk verify --data ./trial
 smartspk list --data ./trial
 ```
 
-Tokens, keys of private feeds, sources and what nobody released yet are not part of a
-backup.
+Tokens, keys of private feeds, sources, statistics and what nobody released yet are not
+part of a backup.
 
 Every package is checked again while it is restored. A single backup file instead
 of the folder restores an older state.

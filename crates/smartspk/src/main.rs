@@ -415,6 +415,22 @@ fn cli() -> Command {
         )
         .subcommand(release_args(storage_command("reject", "cli-reject")))
         .subcommand(token_command())
+        .subcommand(
+            storage_command("stats", "cli-stats")
+                .arg(
+                    Arg::new("package")
+                        .long("package")
+                        .help(t!("cli-release-package")),
+                )
+                .arg(
+                    Arg::new("days")
+                        .long("days")
+                        .value_parser(value_parser!(u32))
+                        .default_value("90")
+                        .help(t!("cli-stats-days")),
+                )
+                .arg(plain_format_arg()),
+        )
         .subcommand(storage_command("audit", "cli-audit").arg(plain_format_arg()))
         .subcommand(storage_command("verify", "cli-verify"))
         .subcommand(
@@ -514,6 +530,7 @@ fn main() -> ExitCode {
             Some(("revoke", args)) => store::revoke_token(args),
             _ => Ok(ExitCode::from(2)),
         },
+        Some(("stats", args)) => store::stats(args),
         Some(("audit", args)) => store::audit(args),
         Some(("verify", args)) => store::verify(args),
         Some(("backup", args)) => store::make_backup(args),
@@ -810,6 +827,13 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
             upload_sockets.push((socket, address));
         }
     }
+    let mut metrics_sockets = Vec::new();
+    if let Some(listen) = &config.metrics.listen {
+        for socket in listen::bind(listen, config.socket_mode)? {
+            let address = socket.address().map_err(|error| error.to_string())?;
+            metrics_sockets.push((socket, address));
+        }
+    }
     // The keeper is started first, because the sandbox forbids that as well.
     #[cfg(unix)]
     let (source, keeper, intake) = smartspk::keeper::Keeper::start(
@@ -848,6 +872,12 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
             tracing::info!("{}", t!("upload-listening", address = address));
             upload_listeners.push(socket.start().map_err(|error| error.to_string())?);
         }
+        let mut metrics_listeners = Vec::new();
+        for (socket, address) in metrics_sockets {
+            tracing::info!("{}", t!("metrics-listening", address = address));
+            metrics_listeners.push(socket.start().map_err(|error| error.to_string())?);
+        }
+        let counting = config.statistics.enabled;
         let app = App::new(config, source);
         #[cfg(unix)]
         if let Some(intake) = intake {
@@ -870,6 +900,13 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
         tokio::task::spawn_blocking(move || first.refresh())
             .await
             .map_err(|error| error.to_string())??;
+        if counting {
+            let reading = Arc::clone(&app);
+            tokio::task::spawn_blocking(move || reading.read_totals())
+                .await
+                .map_err(|error| error.to_string())??;
+            tokio::spawn(Arc::clone(&app).count_regularly());
+        }
         tokio::spawn(Arc::clone(&app).watch(watcher));
         for (_, address) in &listeners {
             tracing::info!(
@@ -888,20 +925,38 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
             limits.clone(),
             conn::shutdown_signal(),
         );
-        if upload_listeners.is_empty() {
-            feed.await;
-        } else {
+        let numbers = async {
+            if !metrics_listeners.is_empty() {
+                let limits = conn::Limits {
+                    connections: 16,
+                    users: limits.users.clone(),
+                };
+                let router = server::metrics_router(&app);
+                let stop = conn::shutdown_signal();
+                conn::serve(metrics_listeners, router, limits, stop).await;
+            }
+        };
+        let uploads = async {
+            if upload_listeners.is_empty() {
+                return;
+            }
             #[cfg(unix)]
-            let uploads = server::upload_router(&app);
+            let routes = server::upload_router(&app);
             #[cfg(not(unix))]
-            let uploads = axum::Router::new();
-            let uploads = conn::serve(upload_listeners, uploads, limits, conn::shutdown_signal());
-            tokio::join!(feed, uploads);
-        }
+            let routes = axum::Router::new();
+            let stop = conn::shutdown_signal();
+            conn::serve(upload_listeners, routes, limits.clone(), stop).await;
+        };
+        tokio::join!(feed, uploads, numbers);
         tracing::info!("{}", t!("server-stopping"));
+        app.stopping();
         #[cfg(unix)]
         {
-            let _ = tokio::task::spawn_blocking(move || app.close()).await;
+            let _ = tokio::task::spawn_blocking(move || {
+                app.write_statistics();
+                app.close();
+            })
+            .await;
             // It only has to finish what it is doing.
             for _ in 0..500 {
                 if observer.is_finished() {

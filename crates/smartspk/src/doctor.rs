@@ -36,6 +36,13 @@ pub fn examine(config: &Config) -> Vec<(Mark, String)> {
     if !config.main_feed {
         out.push((Mark::Good, t!("doctor-main-feed-off")));
     }
+    if config.statistics.enabled {
+        let days = config.statistics.keep_days;
+        out.push((Mark::Good, t!("doctor-statistics", days = days)));
+    }
+    if let Some(listen) = &config.metrics.listen {
+        out.push((Mark::Good, t!("doctor-metrics", address = listen)));
+    }
     if config.imports.enabled {
         out.push((Mark::Good, t!("doctor-imports")));
     }

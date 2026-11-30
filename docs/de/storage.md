@@ -26,6 +26,7 @@ verweigert smartspk.
 | `smartspk move` | Verschiebt eine Version in einen anderen Kanal, siehe [Kanäle](feeds.md) |
 | `smartspk feed` | Verwaltet private Feeds und ihre Schlüssel |
 | `smartspk source` | Verwaltet andere Server, deren Releases übernommen werden, siehe [Quellen](sources.md) |
+| `smartspk stats` | Zeigt, wie oft Pakete heruntergeladen wurden, siehe [Statistik](catalog.md) |
 | `smartspk token` | Verwaltet Tokens für Uploads |
 | `smartspk audit` | Zeigt, wer wann was getan hat |
 | `smartspk verify` | Untersucht die Datenbank und liest jedes abgelegte Paket |
@@ -94,8 +95,8 @@ smartspk verify --data ./probe
 smartspk list --data ./probe
 ```
 
-Tokens, Schlüssel privater Feeds, Quellen und was noch niemand freigegeben hat, gehören
-nicht zum Backup.
+Tokens, Schlüssel privater Feeds, Quellen, Statistik und was noch niemand freigegeben hat,
+gehören nicht zum Backup.
 
 Jedes Paket wird beim Einspielen erneut geprüft. Eine einzelne Backup-Datei statt
 des Ordners stellt einen älteren Stand her.

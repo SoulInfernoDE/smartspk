@@ -52,6 +52,8 @@ enum Line {
         reason: String,
         #[serde(default)]
         channel: Option<String>,
+        #[serde(default)]
+        origin: String,
         added: i64,
     },
     /// Without it, private packages would be public after a restore.
@@ -247,6 +249,7 @@ fn render(content: &Content, created: i64) -> std::io::Result<Vec<u8>> {
         withdrawn: r.withdrawn,
         reason: r.reason.clone(),
         channel: Some(r.channel.name().to_owned()),
+        origin: r.origin.clone(),
         added: r.added,
     }));
     lines.extend(content.events.iter().map(|e| Line::Event {
@@ -315,6 +318,7 @@ pub fn read(file: &Path) -> Result<Content, String> {
                     withdrawn,
                     reason,
                     channel,
+                    origin,
                     added,
                 },
             ) if content.events.is_empty() => {
@@ -331,6 +335,7 @@ pub fn read(file: &Path) -> Result<Content, String> {
                     withdrawn,
                     reason,
                     channel,
+                    origin,
                     added,
                 });
             }
@@ -476,6 +481,7 @@ fn restore_one(
             withdrawn: release.withdrawn,
             reason: release.reason.clone(),
             channel: release.channel,
+            origin: release.origin.clone(),
         },
     )?;
     match added {
@@ -520,6 +526,7 @@ mod tests {
                 withdrawn: true,
                 reason: "broken \"ä\"".into(),
                 channel: Channel::Beta,
+                origin: "upload".into(),
                 added: 1_800_000_000,
             }],
             events,

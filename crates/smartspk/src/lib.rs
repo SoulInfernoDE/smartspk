@@ -23,12 +23,15 @@ pub mod limiter;
 pub mod listen;
 #[cfg(feature = "mcp")]
 pub mod mcp;
+pub mod metrics;
 pub mod preview;
 pub mod record;
 pub mod report;
 pub mod sandbox;
 pub mod server;
+pub mod statistics;
 pub mod storage;
 pub mod token;
 pub mod view;
 pub mod watch;
+pub mod web;

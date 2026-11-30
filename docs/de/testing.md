@@ -38,8 +38,14 @@ schlecht und wie ein Angreifer verhält: falsche Zertifikate, Weiterleitungen in
 Netze und zu anderen Servern, endlose, kaputte und falsche Antworten, gefälschte Webhooks,
 Dateien, die sich ändern.
 
+Seiten werden mit Paketen voller Markup ausprobiert, jedem Link auf jeder Seite wird
+gefolgt, auch hinter einem Pfad eines Proxys, und private Pakete werden auf allen gesucht.
+Statistik und Metriken werden nach allem durchsucht, was sie nicht enthalten dürfen.
+
 ## Von Hand ausprobiert
 
+- **Die Seiten** in Firefox und in Chromium, breit und schmal, hell und dunkel, in beiden
+  Sprachen. Dabei fiel auf, dass lange Beschreibungen abgeschnitten wurden.
 - **Echte Server nach Releases fragen:** GitHub und Codeberg (Forgejo), und ein Server mit
   abgelaufenem Zertifikat, der abgelehnt wurde. Von GitHub wurde mit dem
   Programm von Release 0.5.0 ein freies Paket übernommen: Es ist identisch mit dem, was ein

@@ -281,6 +281,7 @@ impl Complete {
             withdrawn: false,
             reason: String::new(),
             channel: Channel::Stable,
+            origin: LOCAL.to_owned(),
             added: now(),
         }
     }
@@ -293,6 +294,7 @@ pub struct Terms {
     pub withdrawn: bool,
     pub reason: String,
     pub channel: Channel,
+    pub origin: String,
 }
 
 impl Terms {
@@ -303,6 +305,7 @@ impl Terms {
             withdrawn: false,
             reason: String::new(),
             channel: Channel::Stable,
+            origin: LOCAL.to_owned(),
         }
     }
 }
@@ -371,6 +374,17 @@ fn clean_reason(text: &str) -> String {
     printable(&short)
 }
 
+/// How a package got here, as far as everybody may know: not from whom.
+const LOCAL: &str = "local";
+
+fn origin_of(token: &str) -> &'static str {
+    if token.starts_with(crate::token::SOURCE) {
+        "source"
+    } else {
+        "upload"
+    }
+}
+
 /// How a token appears in the audit log.
 pub fn actor_of(token: &str) -> String {
     format!("token {token}")
@@ -400,6 +414,7 @@ fn release_of(held: &Waiting) -> Release {
         withdrawn: false,
         reason: String::new(),
         channel: held.channel,
+        origin: origin_of(&held.token).to_owned(),
         added: now(),
     }
 }
@@ -490,6 +505,7 @@ impl Storage {
             withdrawn: terms.withdrawn,
             reason: terms.reason.clone(),
             channel: terms.channel,
+            origin: terms.origin.clone(),
             added: terms.added,
             ..complete.release()
         };
@@ -675,7 +691,7 @@ impl Storage {
         let detail = format!("sha256 {} channel {}", held.sha256, channel.name());
         let draft = Self::draft_by(actor, "release", subject(&release), detail);
         self.db
-            .promote(&held.sha256, channel, now(), &draft)
+            .promote(&held.sha256, channel, &release.origin, now(), &draft)
             .map_err(|e| self.explain(&e))?;
         self.announce()
     }
@@ -1154,6 +1170,18 @@ mod tests {
             self.inner.forget_imports(source, draft)
         }
 
+        fn count_downloads(
+            &mut self,
+            downloads: &[smartspk_db::Download],
+            oldest: i64,
+        ) -> Result<(), DbError> {
+            self.inner.count_downloads(downloads, oldest)
+        }
+
+        fn downloads(&mut self, since: i64) -> Result<Vec<smartspk_db::Download>, DbError> {
+            self.inner.downloads(since)
+        }
+
         fn add_feed(&mut self, name: &str, draft: &Draft) -> Result<(), DbError> {
             self.inner.add_feed(name, draft)
         }
@@ -1226,6 +1254,7 @@ mod tests {
             &mut self,
             sha256: &str,
             channel: Channel,
+            origin: &str,
             added: i64,
             draft: &Draft,
         ) -> Result<(), DbError> {
@@ -1233,7 +1262,7 @@ mod tests {
             if self.fails {
                 return Err(DbError::Busy);
             }
-            self.inner.promote(sha256, channel, added, draft)
+            self.inner.promote(sha256, channel, origin, added, draft)
         }
 
         fn discard(&mut self, sha256: &str, draft: &Draft) -> Result<(), DbError> {

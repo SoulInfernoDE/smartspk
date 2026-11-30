@@ -10,8 +10,8 @@ use rusqlite::config::DbConfig;
 use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension as _, TransactionBehavior};
 
 use crate::{
-    Channel, Database, DbError, Draft, Event, Feed, Imported, Key, Release, Seen, Source, Stamp,
-    Token, Waiting,
+    Channel, Database, DbError, Download, Draft, Event, Feed, Imported, Key, Release, Seen, Source,
+    Stamp, Token, Waiting,
 };
 
 /// Name of the file in the data folder.
@@ -193,6 +193,22 @@ const STEPS: &[&str] = &[
     CREATE TRIGGER source_is_not_revived BEFORE UPDATE OF removed ON source
         WHEN OLD.removed = 1 AND NEW.removed <> 1
         BEGIN SELECT RAISE(ABORT, 'removed sources stay removed'); END;
+",
+    "
+    ALTER TABLE release ADD COLUMN origin TEXT NOT NULL DEFAULT ''
+        CHECK (origin IN ('', 'local', 'upload', 'source'));
+    CREATE TRIGGER release_origin_is_fixed BEFORE UPDATE OF origin ON release
+        BEGIN SELECT RAISE(ABORT, 'releases are never changed'); END;
+    CREATE TABLE download (
+        day INTEGER NOT NULL,
+        package TEXT NOT NULL CHECK (package <> ''),
+        version TEXT NOT NULL CHECK (version <> ''),
+        platform TEXT NOT NULL CHECK (platform <> ''),
+        dsm TEXT NOT NULL CHECK (dsm <> ''),
+        kind TEXT NOT NULL CHECK (kind IN ('install', 'upgrade', 'other')),
+        count INTEGER NOT NULL CHECK (count > 0),
+        PRIMARY KEY (day, package, version, platform, dsm, kind)
+    ) STRICT, WITHOUT ROWID;
 ",
 ];
 
@@ -438,8 +454,8 @@ fn insert_release(db: &Connection, release: &Release, record: &[u8]) -> Result<(
     )?;
     db.execute(
         "INSERT INTO release
-         (package, version, sha256, size, withdrawn, added, record, channel, reason)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+         (package, version, sha256, size, withdrawn, added, record, channel, reason, origin)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         (
             &release.package,
             &release.version,
@@ -450,6 +466,7 @@ fn insert_release(db: &Connection, release: &Release, record: &[u8]) -> Result<(
             record,
             release.channel.name(),
             &release.reason,
+            &release.origin,
         ),
     )?;
     let id = db.last_insert_rowid();
@@ -654,7 +671,7 @@ impl Database for Sqlite {
             "SELECT package, version, sha256, size, withdrawn, added,
                     (SELECT group_concat(arch, ' ' ORDER BY arch) FROM release_arch
                      WHERE release = release.id),
-                    channel, reason
+                    channel, reason, origin
              FROM release ORDER BY id",
         )?;
         let rows = query.query_map([], |row| {
@@ -669,6 +686,7 @@ impl Database for Sqlite {
                 added: row.get(5)?,
                 channel: channel(&row.get::<_, String>(7)?),
                 reason: row.get(8)?,
+                origin: row.get(9)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -759,6 +777,7 @@ impl Database for Sqlite {
         &mut self,
         sha256: &str,
         channel: Channel,
+        origin: &str,
         added: i64,
         draft: &Draft,
     ) -> Result<(), DbError> {
@@ -782,6 +801,7 @@ impl Database for Sqlite {
                 withdrawn: false,
                 reason: String::new(),
                 channel,
+                origin: origin.to_owned(),
                 added,
             };
             insert_release(db, &release, &record)?;
@@ -1012,6 +1032,50 @@ impl Database for Sqlite {
             db.execute("DELETE FROM imported WHERE source = ?1", [source])?;
             append(db, draft)
         })
+    }
+
+    fn count_downloads(&mut self, downloads: &[Download], oldest: i64) -> Result<(), DbError> {
+        if downloads.is_empty() {
+            return Ok(());
+        }
+        self.write(|db| {
+            let mut add = db.prepare(
+                "INSERT INTO download VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT DO UPDATE SET count = min(count + excluded.count, 1000000000000)",
+            )?;
+            for one in downloads {
+                add.execute((
+                    one.day,
+                    &one.package,
+                    &one.version,
+                    &one.platform,
+                    &one.dsm,
+                    &one.kind,
+                    i64::try_from(one.count).unwrap_or(i64::MAX),
+                ))?;
+            }
+            db.execute("DELETE FROM download WHERE day < ?1", [oldest])?;
+            Ok(())
+        })
+    }
+
+    fn downloads(&mut self, since: i64) -> Result<Vec<Download>, DbError> {
+        let mut query = self.db.prepare(
+            "SELECT day, package, version, platform, dsm, kind, count FROM download
+             WHERE day >= ?1 ORDER BY day, package, version, platform, dsm, kind",
+        )?;
+        let rows = query.query_map([since], |row| {
+            Ok(Download {
+                day: row.get(0)?,
+                package: row.get(1)?,
+                version: row.get(2)?,
+                platform: row.get(3)?,
+                dsm: row.get(4)?,
+                kind: row.get(5)?,
+                count: row.get::<_, i64>(6)?.cast_unsigned(),
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     fn log(&mut self, draft: &Draft) -> Result<(), DbError> {

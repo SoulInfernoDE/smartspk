@@ -7,7 +7,15 @@ use crate::catalog::Package;
 
 /// One package as Package Center reads it. `base` is the public address.
 /// `proof` is appended to every link.
-pub fn render(package: &Package, device: &Device, base: &str, proof: &str) -> Value {
+///
+/// `counts` are all downloads and those of the last time; zero if they are not shown.
+pub fn render(
+    package: &Package,
+    device: &Device,
+    base: &str,
+    proof: &str,
+    counts: (u64, u64),
+) -> Value {
     let spk = &package.spk;
     let info = &spk.info;
     let startable = info.flag("ctl_stop").or_else(|| info.flag("startable"));
@@ -41,8 +49,8 @@ pub fn render(package: &Package, device: &Device, base: &str, proof: &str) -> Va
         ),
     );
     set("price", json!(0));
-    set("download_count", json!(0));
-    set("recent_download_count", json!(0));
+    set("download_count", json!(counts.0));
+    set("recent_download_count", json!(counts.1));
     set("link", json!(download_link(package, base, proof)));
     set("size", json!(spk.size));
     set("md5", json!(spk.md5));
@@ -152,7 +160,9 @@ mod tests {
             unique: None,
             beta: true,
         };
-        let value = render(&package, &device, "https://p.example.com", "");
+        let value = render(&package, &device, "https://p.example.com", "", (7, 2));
+        assert_eq!(value["download_count"], 7);
+        assert_eq!(value["recent_download_count"], 2);
         assert_eq!(value["dname"], "Vorführung");
         assert_eq!(value["desc"], "Demonstration package");
         assert_eq!(value["beta"], true);

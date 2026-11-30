@@ -7,6 +7,17 @@ patch versions only bring corrections.
 
 ## Unreleased
 
+## 0.6.0
+
+- Pages for people, per channel and private feed: search, details of every package,
+  versions, changes, origin. No scripts. `catalog = false` switches them off.
+- Every page of a package says that the check is no virus scanner.
+- Statistics without personal data, off by default: `[statistics]`, `stats`.
+- Metrics for Prometheus on an address of their own, off by default: `[metrics]`.
+- How a package got here is kept (`origin` in `list`), without names.
+- Names of tokens that begin with `source-` are reserved for sources.
+- Stopping is not reported as the loss of a process any more.
+
 ## 0.5.1
 
 - Fixed: after a restart of smartspk, installing from a private feed failed until DSM

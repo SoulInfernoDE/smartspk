@@ -104,6 +104,7 @@ pub(crate) fn list(args: &ArgMatches) -> Result<ExitCode, String> {
                     "withdrawn": release.withdrawn,
                     "reason": release.reason,
                     "channel": release.channel.name(),
+                    "origin": release.origin,
                     "added": release.added,
                 });
                 writeln!(out, "{line}")?;
@@ -354,6 +355,9 @@ pub(crate) fn create_token(args: &ArgMatches) -> Result<ExitCode, String> {
         days: args.get_one::<u32>("days").copied().unwrap_or_default(),
         reserved: args.get_flag("reserved"),
     };
+    if name.starts_with(token::SOURCE) {
+        return Err(t!("token-source-name", prefix = token::SOURCE));
+    }
     let secret = Secret::generate()?;
     let token = wish.grant(&secret)?;
     let (mut storage, _) = open_storage(args, true, &[], &[])?;
@@ -817,5 +821,64 @@ pub(crate) fn remove_source(args: &ArgMatches) -> Result<ExitCode, String> {
     }
     storage.forget_secrets(&name);
     print(|out| writeln!(out, "✓ {}", t!("source-removed")))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// How often packages were downloaded.
+pub(crate) fn stats(args: &ArgMatches) -> Result<ExitCode, String> {
+    let (mut storage, _) = open_storage(args, false, &[], &[])?;
+    let days = args.get_one::<u32>("days").copied().unwrap_or_default();
+    let since = smartspk::statistics::today().saturating_sub(i64::from(days));
+    let all = storage
+        .db
+        .downloads(since)
+        .map_err(|e| storage.explain(&e))?;
+    let only = args.get_one::<String>("package");
+    let all = all
+        .iter()
+        .filter(|one| only.is_none_or(|name| *name == one.package));
+    let json = wants_json(args);
+    let mut sums: std::collections::BTreeMap<(String, String), [u64; 3]> =
+        std::collections::BTreeMap::new();
+    print(|out| {
+        for one in all {
+            if json {
+                let time = one.day.saturating_mul(token::DAY);
+                let date = backup::readable_time(time);
+                let line = serde_json::json!({
+                    "date": date.split(' ').next(),
+                    "package": one.package,
+                    "version": one.version,
+                    "platform": one.platform,
+                    "dsm": one.dsm,
+                    "kind": one.kind,
+                    "count": one.count,
+                });
+                writeln!(out, "{line}")?;
+                continue;
+            }
+            let key = (one.package.clone(), one.version.clone());
+            let [install, upgrade, other] = sums.entry(key).or_default();
+            let sum = match one.kind.as_str() {
+                "install" => install,
+                "upgrade" => upgrade,
+                _ => other,
+            };
+            *sum = sum.saturating_add(one.count);
+        }
+        for ((package, version), [install, upgrade, other]) in &sums {
+            let text = t!(
+                "stats-line",
+                install = install,
+                upgrade = upgrade,
+                other = other
+            );
+            writeln!(out, "{} {}: {text}", printable(package), printable(version))?;
+        }
+        if sums.is_empty() && !json {
+            writeln!(out, "{}", t!("stats-none"))?;
+        }
+        Ok(())
+    })?;
     Ok(ExitCode::SUCCESS)
 }

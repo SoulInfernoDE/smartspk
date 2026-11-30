@@ -20,6 +20,7 @@ fn release(version: &str, archs: &[&str], number: u8) -> Release {
         withdrawn: false,
         reason: String::new(),
         channel: Channel::Stable,
+        origin: "local".into(),
         added: 1_800_000_000,
     }
 }
@@ -77,6 +78,7 @@ fn suite(db: &mut dyn Database) {
     suite_of_waiting(db);
     suite_of_feeds(db);
     suite_of_sources(db);
+    suite_of_downloads(db);
     db.log(&draft("backup")).unwrap();
     let events = db.events(0, 100).unwrap();
     let actions: Vec<_> = events.iter().map(|e| e.draft.action.as_str()).collect();
@@ -157,6 +159,7 @@ fn suite_of_waiting(db: &mut dyn Database) {
     db.promote(
         &held.sha256,
         Channel::Canary,
+        "source",
         1_900_000_000,
         &draft("release"),
     )
@@ -166,11 +169,12 @@ fn suite_of_waiting(db: &mut dyn Database) {
     assert_eq!((last.archs, last.withdrawn), (held.archs, false));
     assert_eq!(last.added, 1_900_000_000);
     assert_eq!(last.channel, Channel::Canary);
+    assert_eq!(last.origin, "source");
     assert_eq!(db.record(&held.sha256).unwrap().unwrap(), b"held");
     db.discard(&unwanted.sha256, &draft("reject")).unwrap();
     assert_eq!(db.waiting().unwrap(), []);
     for missing in [&unwanted.sha256, &last.sha256] {
-        let promoted = db.promote(missing, Channel::Stable, 0, &draft("release"));
+        let promoted = db.promote(missing, Channel::Stable, "upload", 0, &draft("release"));
         assert!(matches!(promoted, Err(DbError::Missing)));
         let discarded = db.discard(missing, &draft("reject"));
         assert!(matches!(discarded, Err(DbError::Missing)));
@@ -243,6 +247,34 @@ fn suite_of_feeds(db: &mut dyn Database) {
     assert_eq!(revoked, [true, false, false]);
     let missing = db.revoke_key("family", "until", &draft("key-revoke"));
     assert!(matches!(missing, Err(DbError::Missing)));
+}
+
+fn suite_of_downloads(db: &mut dyn Database) {
+    let one = |day: i64, package: &str, count: u64| Download {
+        day,
+        package: package.into(),
+        version: "1.0-1".into(),
+        platform: "geminilake".into(),
+        dsm: "7.2".into(),
+        kind: "install".into(),
+        count,
+    };
+    db.count_downloads(&[one(10, "a", 1), one(11, "b", 2)], 0)
+        .unwrap();
+    db.count_downloads(&[one(11, "b", 3), one(11, "a", 1)], 0)
+        .unwrap();
+    let all = db.downloads(0).unwrap();
+    assert_eq!(all, [one(10, "a", 1), one(11, "a", 1), one(11, "b", 5)]);
+    assert_eq!(db.downloads(11).unwrap().len(), 2);
+    // Old numbers disappear, and only then something is written.
+    db.count_downloads(&[], 100).unwrap();
+    assert_eq!(db.downloads(0).unwrap().len(), 3);
+    db.count_downloads(&[one(12, "a", u64::MAX)], 11).unwrap();
+    let all = db.downloads(0).unwrap();
+    assert_eq!(all.len(), 3);
+    assert_eq!(all[0].day, 11);
+    db.count_downloads(&[one(12, "a", u64::MAX)], 11).unwrap();
+    assert!(db.downloads(12).unwrap()[0].count >= 1_000_000_000_000);
 }
 
 fn source(name: &str) -> Source {
@@ -343,6 +375,9 @@ fn feeds_and_keys_cannot_be_changed_even_directly() {
         "INSERT INTO feed_package VALUES ('unknown', 'demo')",
         "INSERT INTO feed_key VALUES (9, 'unknown', 'x', printf('%064d', 9), '', 1, 2, 0)",
         "UPDATE release SET channel = 'nightly'",
+        "UPDATE release SET origin = 'upload'",
+        "INSERT INTO download VALUES (1, 'a', '1', 'x', '7.2', 'stolen', 1)",
+        "INSERT INTO download VALUES (1, 'a', '1', 'x', '7.2', 'install', 0)",
     ] {
         assert!(db.db.execute_batch(attempt).is_err(), "{attempt}");
     }
@@ -360,7 +395,13 @@ fn promoting_respects_what_was_released_meanwhile() {
     db.hold(&held, b"", &draft("upload")).unwrap();
     db.add(&release("1.0-1", &["noarch"], 2), b"", &draft("add"))
         .unwrap();
-    let refused = db.promote(&held.sha256, Channel::Stable, 0, &draft("release"));
+    let refused = db.promote(
+        &held.sha256,
+        Channel::Stable,
+        "upload",
+        0,
+        &draft("release"),
+    );
     assert!(matches!(refused, Err(DbError::Taken { .. })));
     assert_eq!(db.waiting().unwrap(), [held]);
     assert_eq!(db.releases().unwrap().len(), 1);
@@ -415,7 +456,8 @@ fn releases_and_the_log_cannot_be_changed_even_directly() {
     db.add(&release("1.0-1", &["noarch"], 1), b"", &draft("add"))
         .unwrap();
     // The same version under another number, and one without architectures.
-    let same = "INSERT INTO release VALUES (2, 'demo', '1.0-1', ?1, 0, 0, 0, x'', 'stable', '')";
+    let same =
+        "INSERT INTO release VALUES (2, 'demo', '1.0-1', ?1, 0, 0, 0, x'', 'stable', '', '')";
     db.db.execute(same, ["b".repeat(64)]).unwrap();
     for attempt in [
         "UPDATE release SET sha256 = replace(sha256, '0', '1')",
@@ -766,6 +808,8 @@ fn published_steps_are_never_changed() {
         "965e1d1d0b5e3464d51229a10f06ad528f7c2e35089fc95f5fa44c8fb0d493f2",
         // 0.5.0
         "1927b94ef95a6f6ac740ce14491df16359f6e87c5312115f8ce1b3f346a73692",
+        // 0.6.0
+        "e7bba61021db1064694d7fca963d8f7d09b45a1338cf17a2638629e1dab196de",
     ];
     assert_eq!(STEPS.len(), published.len());
     for (step, expected) in STEPS.iter().zip(published) {

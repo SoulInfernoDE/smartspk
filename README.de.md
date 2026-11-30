@@ -18,9 +18,9 @@ und verteilen wollen, öffentlich oder privat. Wer seine Pakete schon in
 Forgejo, Gitea oder auf GitHub hat und sie nur im Paket-Zentrum anzeigen will,
 braucht smartspk nicht; dafür genügt ein reiner Lese-Feed.
 
-> **Stand: 0.5.** Pakete prüfen, einen Ordner anbieten, Pakete in einer eigenen Ablage
-> aufbewahren, Uploads annehmen, Releases übernehmen, Kanäle und private Feeds
-> funktionieren. Das Übrige folgt in kleinen Schritten,
+> **Stand: 0.6.** Pakete prüfen, einen Ordner anbieten, Pakete in einer eigenen Ablage
+> aufbewahren, Uploads annehmen, Releases übernehmen, Kanäle, private Feeds und
+> Seiten für Browser funktionieren. Das Übrige folgt in kleinen Schritten,
 > siehe [Fahrplan](docs/de/roadmap.md). Bis 1.0 kann sich zwischen
 > Minor-Versionen alles ändern. [Was getestet ist und was nicht](docs/de/testing.md).
 
@@ -46,6 +46,8 @@ braucht smartspk nicht; dafür genügt ein reiner Lese-Feed.
   [Kanäle und private Feeds](docs/de/feeds.md).
 - **Releases übernehmen** aus GitHub, Forgejo und Gitea, regelmäßig oder per Webhook, in
   dieselbe Quarantäne wie Uploads. Ab Werk aus. Siehe [Quellen](docs/de/sources.md).
+- **Seiten für Menschen,** ohne Skripte, und auf Wunsch Statistik ohne personenbezogene
+  Daten und Metriken für Prometheus. Siehe [Seiten](docs/de/catalog.md).
 - **MCP-Server:** lässt einen Assistenten Pakete prüfen, ansehen, vergleichen
   und Vorschauen erstellen. Nur lesend und auf die genannten Ordner beschränkt.
   Siehe [MCP](docs/de/mcp.md).
@@ -133,7 +135,7 @@ dazu gibt es ein Container-Image. Jede Datei trägt eine Attestierung, die den
 Workflow und den Commit nennt, aus dem sie gebaut wurde:
 
 ```sh
-gh attestation verify smartspk_0.5.1_linux_amd64 --repo SoulInfernoDE/smartspk
+gh attestation verify smartspk_0.6.0_linux_amd64 --repo SoulInfernoDE/smartspk
 ```
 
 Das braucht eine neuere Version von `gh`; die 2.45 aus Ubuntu 24.04 kennt den
@@ -145,7 +147,7 @@ Befehlszeile:
 
 ```sh
 docker run --read-only --cap-drop ALL -p 127.0.0.1:8085:8080 \
-  -v "$PWD/packages:/packages:ro" ghcr.io/soulinfernode/smartspk:0.5.1 \
+  -v "$PWD/packages:/packages:ro" ghcr.io/soulinfernode/smartspk:0.6.0 \
   serve /packages --listen 0.0.0.0:8080 --public --public-url http://127.0.0.1:8085
 ```
 

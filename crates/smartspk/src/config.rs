@@ -11,6 +11,7 @@ use crate::t;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields, default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Config {
     /// Folder with SPK files.
     pub folder: PathBuf,
@@ -44,6 +45,12 @@ pub struct Config {
     pub uploads: UploadsConfig,
     /// Packages taken over from other servers. Off unless it is switched on.
     pub imports: ImportsConfig,
+    /// Numbers of downloads. Off unless it is switched on.
+    pub statistics: StatisticsConfig,
+    /// Numbers about the server. Off unless it has an address.
+    pub metrics: MetricsConfig,
+    /// Pages for people who open an address in a browser.
+    pub catalog: bool,
     /// Language of log messages (`en`, `de`).
     pub language: Option<String>,
 }
@@ -67,6 +74,9 @@ impl Default for Config {
             limits: LimitsConfig::default(),
             uploads: UploadsConfig::default(),
             imports: ImportsConfig::default(),
+            statistics: StatisticsConfig::default(),
+            metrics: MetricsConfig::default(),
+            catalog: true,
             language: None,
         }
     }
@@ -174,6 +184,38 @@ impl ImportsConfig {
     }
 }
 
+/// What is counted, and how long that is kept.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct StatisticsConfig {
+    pub enabled: bool,
+    /// Show the numbers to everybody, in Package Center and on the pages.
+    pub publish: bool,
+    /// Minutes for which numbers are gathered before they are written.
+    pub write_minutes: u32,
+    pub keep_days: u32,
+}
+
+impl Default for StatisticsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            publish: false,
+            write_minutes: 360,
+            keep_days: 400,
+        }
+    }
+}
+
+/// Where numbers about the server can be asked for.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct MetricsConfig {
+    pub listen: Option<Listen>,
+    /// Networks besides this machine.
+    pub allow_from: Vec<IpNet>,
+}
+
 /// Reads a text file. The message names owner and mode, because unreadable
 /// files are the most common mistake with containers.
 pub fn read_text(path: &Path) -> Result<String, String> {
@@ -255,6 +297,7 @@ impl Config {
             return Err(t!("config-proxy-everyone", net = net));
         }
         self.check_uploads()?;
+        self.check_numbers()?;
         let limits = &self.limits;
         let uploads = &self.uploads;
         for (name, zero) in [
@@ -315,6 +358,34 @@ impl Config {
             }
             Some(Listen::Unix(_)) => crate::listen::check_users(&self.socket_users),
             None => Ok(()),
+        }
+    }
+
+    fn check_numbers(&self) -> Result<(), String> {
+        let statistics = &self.statistics;
+        if statistics.enabled {
+            if self.data.is_none() {
+                return Err(t!("config-statistics-data"));
+            }
+            if statistics.write_minutes < 10 || statistics.keep_days == 0 {
+                return Err(t!("config-statistics-often"));
+            }
+        }
+        let metrics = &self.metrics;
+        let Some(listen) = &metrics.listen else {
+            return Ok(());
+        };
+        if *listen == self.listen || Some(listen) == self.uploads.listen.as_ref() {
+            return Err(t!("config-metrics-same", address = listen));
+        }
+        match listen {
+            Listen::Systemd => Err(t!("config-metrics-systemd")),
+            Listen::Tcp(address)
+                if !canonical(address.ip()).is_loopback() && metrics.allow_from.is_empty() =>
+            {
+                Err(t!("config-metrics-open", address = address))
+            }
+            _ => Ok(()),
         }
     }
 
@@ -464,6 +535,37 @@ mod tests {
     #[test]
     fn unknown_settings_are_refused() {
         assert!(toml::from_str::<Config>("folder = \"x\"\npublik = true").is_err());
+    }
+
+    #[test]
+    fn numbers_take_a_decision() {
+        let data = "data = \"/var/lib/smartspk\"\n";
+        assert!(!config("").statistics.enabled && config("").metrics.listen.is_none());
+        let on = "[statistics]\nenabled = true\n";
+        assert!(config(on).check().is_err());
+        assert!(config(&format!("{data}{on}")).check().is_ok());
+        for bad in ["write_minutes = 9", "keep_days = 0"] {
+            assert!(
+                config(&format!("{data}{on}{bad}\n")).check().is_err(),
+                "{bad}"
+            );
+        }
+        let at = |listen: &str| format!("[metrics]\nlisten = \"{listen}\"\n");
+        assert!(config(&at("127.0.0.1:9100")).check().is_ok());
+        assert!(
+            config(&at("unix:/run/smartspk/metrics.sock"))
+                .check()
+                .is_ok()
+        );
+        for bad in ["127.0.0.1:8080", "0.0.0.0:9100", "[::]:9100", "systemd"] {
+            assert!(config(&at(bad)).check().is_err(), "{bad}");
+        }
+        let named = format!("{}allow_from = [\"192.0.2.0/24\"]\n", at("0.0.0.0:9100"));
+        assert!(config(&named).check().is_ok());
+        let url = "public_url = \"https://packages.example.com\"\n";
+        let uploads = "[uploads]\nenabled = true\nlisten = \"127.0.0.1:9100\"\n";
+        let both = format!("{data}{url}{uploads}{}", at("127.0.0.1:9100"));
+        assert!(config(&both).check().is_err());
     }
 
     #[test]

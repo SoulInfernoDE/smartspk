@@ -79,6 +79,10 @@ public_url = "http://127.0.0.1:18085"
 [uploads]
 enabled = true
 allow_http = true
+[statistics]
+enabled = true
+[metrics]
+listen = "127.0.0.1:9100"
 TOML
 chmod 644 "$work/uploads.toml"
 feed() {
@@ -102,9 +106,16 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do
 done
 feed | grep -q '"link"' || fail "does not offer what was stored"
 docker exec "$name" /smartspk verify
+page=$(curl -s -m 5 -H "Accept: text/html" "http://127.0.0.1:18085/p/$package?lang=en")
+echo "$page" | grep -q "$version" || fail "has no page for the package"
+link=$(feed | sed -E 's/.*"link":"([^"]*)".*/\1/')
+curl -s -m 5 -o /dev/null "$link"
+metrics=$(docker run --rm --network "container:$name" alpine:3 wget -q -O - http://127.0.0.1:9100/metrics)
+echo "$metrics" | grep -q '^smartspk_downloads_total 1$' || fail "has no metrics: $metrics"
 stop
 data
 feed | grep -q '"link"' || fail "forgets what was stored"
+docker exec "$name" /smartspk stats --format json | grep -q '"count":1' || fail "forgets what was counted"
 link=$(feed | sed -E 's/.*"link":"([^"]*)".*/\1/')
 curl -s -m 5 "$link" | cmp - "$work/packages/try.spk" || fail "delivers another stored file"
 stop

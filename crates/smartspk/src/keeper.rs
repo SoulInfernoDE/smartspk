@@ -20,13 +20,14 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use smartspk_db::{Channel, Feed, Key, Release, Seen, Stamp};
+use smartspk_db::{Channel, Download, Feed, Key, Release, Seen, Stamp};
 
 use crate::catalog::{Outcome, Reason, Source, is_spk, open_regular};
 use crate::config::{ImportsConfig, LimitsConfig, UploadsConfig, explain};
 use crate::import::{Fetcher, Importer};
 use crate::intake::{Desk, Intake};
 use crate::sandbox::Sandbox;
+use crate::statistics::Totals;
 use crate::storage::{self, Storage};
 use crate::{check, i18n, record, sandbox, t};
 
@@ -58,6 +59,11 @@ enum Request {
     },
     Releases,
     Feeds,
+    Count {
+        downloads: Vec<DownloadRecord>,
+        oldest: i64,
+    },
+    Totals,
     Release {
         sha256: String,
     },
@@ -71,6 +77,7 @@ enum Answer {
     },
     Record(String),
     Releases(Vec<ReleaseRecord>),
+    Totals(Totals),
     Feeds {
         feeds: Vec<FeedRecord>,
         keys: Vec<KeyRecord>,
@@ -89,6 +96,18 @@ struct ReleaseRecord {
     withdrawn: bool,
     added: i64,
     channel: String,
+    origin: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct DownloadRecord {
+    day: i64,
+    package: String,
+    version: String,
+    platform: String,
+    dsm: String,
+    kind: String,
+    count: u64,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -106,6 +125,32 @@ struct KeyRecord {
     created: i64,
     expires: Option<i64>,
     revoked: bool,
+}
+
+impl DownloadRecord {
+    fn of(one: &Download) -> Self {
+        Self {
+            day: one.day,
+            package: one.package.clone(),
+            version: one.version.clone(),
+            platform: one.platform.clone(),
+            dsm: one.dsm.clone(),
+            kind: one.kind.clone(),
+            count: one.count,
+        }
+    }
+
+    fn into(self) -> Download {
+        Download {
+            day: self.day,
+            package: self.package,
+            version: self.version,
+            platform: self.platform,
+            dsm: self.dsm,
+            kind: self.kind,
+            count: self.count,
+        }
+    }
 }
 
 fn to_text(path: &Path) -> String {
@@ -265,6 +310,7 @@ impl Source for Keeper {
                 size: r.size,
                 withdrawn: r.withdrawn,
                 reason: String::new(),
+                origin: r.origin,
                 // What is unknown counts as the least mature.
                 channel: Channel::from_name(&r.channel).unwrap_or(Channel::Canary),
                 added: r.added,
@@ -290,6 +336,21 @@ impl Source for Keeper {
             revoked: key.revoked,
         });
         Ok((feeds.collect(), keys.collect()))
+    }
+
+    fn count(&mut self, downloads: &[Download], oldest: i64) -> Result<(), String> {
+        let downloads = downloads.iter().map(DownloadRecord::of).collect();
+        match self.ask(&Request::Count { downloads, oldest })? {
+            Answer::Done => Ok(()),
+            _ => Err(t!("keeper-lost")),
+        }
+    }
+
+    fn totals(&mut self) -> Result<Totals, String> {
+        match self.ask(&Request::Totals)? {
+            Answer::Totals(totals) => Ok(totals),
+            _ => Err(t!("keeper-lost")),
+        }
     }
 
     fn release(&mut self, sha256: &str, path: &Path, stamp: Stamp) -> Result<Outcome, String> {
@@ -466,8 +527,30 @@ impl Work {
                     withdrawn: r.withdrawn,
                     added: r.added,
                     channel: r.channel.name().to_owned(),
+                    origin: r.origin,
                 });
                 Ok(Answer::Releases(all.collect()))
+            }
+            Request::Count { downloads, oldest } => {
+                let Some(storage) = &mut self.storage else {
+                    return Err(t!("db-missing"));
+                };
+                // The server is not believed blindly, also when it only counts.
+                let all = downloads.iter().cloned().map(DownloadRecord::into);
+                let sound: Vec<Download> = all.filter(crate::statistics::sound).collect();
+                let limit = storage::now() / crate::token::DAY;
+                let done = storage.db.count_downloads(&sound, (*oldest).min(limit));
+                done.map_err(|e| storage.explain(&e))?;
+                Ok(Answer::Done)
+            }
+            // Only the sums: all numbers of a year could be more than a message holds.
+            Request::Totals => {
+                let Some(storage) = &mut self.storage else {
+                    return Ok(Answer::Totals(Totals::new()));
+                };
+                let all = storage.db.downloads(0);
+                let all = all.map_err(|e| storage.explain(&e))?;
+                Ok(Answer::Totals(crate::statistics::totals(&all)))
             }
             Request::Feeds => {
                 let (mut feeds, mut keys) = (Vec::new(), Vec::new());
@@ -658,6 +741,45 @@ mod tests {
         assert!(!settled(stamp(99, 90), now));
         // A clock that was set back must not make a file look settled.
         assert!(!settled(stamp(90, 200), now));
+    }
+
+    /// A server that was taken over cannot fill the database with inventions, and
+    /// cannot delete the numbers of today.
+    #[test]
+    fn the_keeper_does_not_believe_every_number() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = std::fs::canonicalize(dir.path()).unwrap();
+        let mut work = Work {
+            folder: None,
+            storage: Some(Storage::open(&data).unwrap()),
+            limits: LimitsConfig::default(),
+            rules: String::new(),
+            fresh: Vec::new(),
+            asked: None,
+        };
+        let good = DownloadRecord {
+            day: crate::statistics::today(),
+            package: "demo".into(),
+            version: "1.0-1".into(),
+            platform: "geminilake".into(),
+            dsm: "7.2".into(),
+            kind: "install".into(),
+            count: 3,
+        };
+        let person = DownloadRecord {
+            platform: "anna".into(),
+            ..good.clone()
+        };
+        let count = |downloads, oldest| Request::Count { downloads, oldest };
+        work.answer(&count(vec![person, good.clone()], 0)).unwrap();
+        work.answer(&count(vec![good], i64::MAX)).unwrap();
+        let Ok(Answer::Totals(totals)) = work.answer(&Request::Totals) else {
+            panic!("no totals");
+        };
+        assert_eq!(totals.len(), 1);
+        assert_eq!(totals["demo"], (6, 6));
+        let kept = work.storage.unwrap().db.downloads(0).unwrap();
+        assert!(kept.iter().all(|one| one.platform == "geminilake"));
     }
 
     #[test]

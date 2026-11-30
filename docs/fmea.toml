@@ -127,9 +127,9 @@ since = "0.6.0"
 severity = 9
 before = { occurrence = 5, detection = 8 }
 after = { occurrence = 2, detection = 4 }
-tests = []
-en = { failure = "The linter misses malicious code", effect = "Users trust wrongly", cause = "The linter is not a virus scanner", measure = "Clear wording in the catalog and documentation, shown origin, optional external scanner" }
-de = { failure = "Linter übersieht Schadcode", effect = "Nutzer vertrauen zu Unrecht", cause = "Der Linter ist kein Virenscanner", measure = "Klare Worte in Katalog und Doku, gezeigte Herkunft, optionaler externer Scanner" }
+tests = ["crates/smartspk/tests/web.rs::every_package_page_says_what_the_check_is_not", "crates/smartspk/tests/web.rs::the_origin_is_kept_without_names"]
+en = { failure = "The linter misses malicious code", effect = "Users trust wrongly", cause = "The linter is not a virus scanner", measure = "Clear wording on every page of a package and in the documentation, shown origin, waiting files can be scanned by any scanner before a release" }
+de = { failure = "Linter übersieht Schadcode", effect = "Nutzer vertrauen zu Unrecht", cause = "Der Linter ist kein Virenscanner", measure = "Klare Worte auf jeder Paketseite und in der Doku, gezeigte Herkunft, wartende Dateien lassen sich vor der Freigabe mit jedem Scanner prüfen" }
 
 [[area.row]]
 id = "P5"
@@ -241,7 +241,7 @@ since = "0.1.0"
 severity = 8
 before = { occurrence = 4, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/program.rs::requests_that_are_not_from_a_device", "crates/smartspk/src/server.rs::escapes_html", "crates/smartspk/src/feed.rs::renders_what_package_center_reads", "crates/spk-format/src/png.rs::reads_dimensions_and_refuses_polyglots"]
+tests = ["crates/smartspk/tests/program.rs::requests_that_are_not_from_a_device", "crates/smartspk/src/web.rs::texts_cannot_become_markup", "crates/smartspk/src/feed.rs::renders_what_package_center_reads", "crates/spk-format/src/png.rs::reads_dimensions_and_refuses_polyglots"]
 en = { failure = "Content of a package runs in a browser", effect = "Foreign code in the browser or the DSM desktop", cause = "Description, link or icon not checked", measure = "Everything escaped, strict CSP without scripts, only http(s) links, checked PNG only" }
 de = { failure = "Inhalt eines Pakets läuft im Browser", effect = "Fremder Code im Browser oder DSM-Desktop", cause = "Beschreibung, Link oder Symbol ungeprüft", measure = "Alles maskiert, strikte CSP ohne Skripte, nur http(s)-Links, nur geprüfte PNG" }
 
@@ -314,6 +314,56 @@ after = { occurrence = 2, detection = 2 }
 tests = ["crates/smartspk/tests/feeds.rs::guessing_keys_is_stopped_early"]
 en = { failure = "Wrong keys of one device lock out others", effect = "No updates from private feeds", cause = "Limit per address, several devices behind one proxy; DSM asks twice with a wrong key", measure = "A good key is never refused; only wrong ones are counted and slowed down" }
 de = { failure = "Falsche Schlüssel eines Geräts sperren andere aus", effect = "Keine Aktualisierungen aus privaten Feeds", cause = "Grenze je Adresse, mehrere Geräte hinter einem Proxy; DSM fragt mit falschem Schlüssel zweimal", measure = "Ein guter Schlüssel wird nie abgewiesen; nur falsche werden gezählt und gebremst" }
+
+[[area.row]]
+id = "F17"
+since = "0.6.0"
+severity = 9
+before = { occurrence = 4, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/web.rs::texts_from_packages_stay_texts", "crates/smartspk/src/web.rs::texts_cannot_become_markup"]
+en = { failure = "Text from a package becomes code in the browser", effect = "Attack on visitors", cause = "Not escaped, dangerous links", measure = "Every text is escaped, links only with http(s), no scripts, strict rules for the browser, sandbox" }
+de = { failure = "Text aus einem Paket wird im Browser zu Code", effect = "Angriff auf Besucher", cause = "Nicht maskiert, gefährliche Links", measure = "Jeder Text wird maskiert, Links nur mit http(s), keine Skripte, strenge Regeln für den Browser, Sandbox" }
+
+[[area.row]]
+id = "F18"
+since = "0.6.0"
+severity = 8
+before = { occurrence = 4, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/web.rs::pages_of_private_packages_take_the_key", "crates/smartspk/tests/web.rs::every_link_on_every_page_works"]
+en = { failure = "A page shows a private package or gives its key away", effect = "Data leak", cause = "Another way to the packages than the feed; address passed on when leaving", measure = "Pages use the same view as the feed; links carry signatures; no address is passed on; nothing is kept by others" }
+de = { failure = "Eine Seite zeigt ein privates Paket oder verrät dessen Schlüssel", effect = "Datenleck", cause = "Anderer Weg zu den Paketen als der Feed; Adresse beim Verlassen weitergegeben", measure = "Seiten benutzen dieselbe Sicht wie der Feed; Links tragen Signaturen; keine Adresse wird weitergegeben; andere bewahren nichts auf" }
+
+[[area.row]]
+id = "F19"
+since = "0.6.0"
+severity = 8
+before = { occurrence = 5, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/web.rs::downloads_are_counted_without_personal_data", "crates/smartspk/src/statistics.rs::only_harmless_facts_are_counted", "crates/smartspk/tests/web.rs::numbers_are_shown_only_if_that_was_decided"]
+en = { failure = "Statistics contain personal data", effect = "Breach of privacy", cause = "Addresses, models or keys counted along", measure = "Only known platforms, two digits of the version of DSM and the kind; off by default, publishing is a decision of its own" }
+de = { failure = "Die Statistik enthält personenbezogene Daten", effect = "Verletzung der Privatsphäre", cause = "Adressen, Modelle oder Schlüssel mitgezählt", measure = "Nur bekannte Plattformen, zwei Stellen der DSM-Version und die Art; ab Werk aus, Veröffentlichen ist eine eigene Entscheidung" }
+
+[[area.row]]
+id = "F20"
+since = "0.6.0"
+severity = 5
+before = { occurrence = 6, detection = 5 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/web.rs::counting_leaves_the_disk_alone", "crates/smartspk/tests/web.rs::only_complete_downloads_count", "crates/smartspk/src/statistics.rs::the_memory_for_numbers_is_bounded", "crates/smartspk/src/statistics.rs::only_numbers_that_can_be_are_kept", "crates/smartspk/src/server.rs::numbers_are_written_once_and_never_for_nothing", "crates/smartspk/src/keeper.rs::the_keeper_does_not_believe_every_number"]
+en = { failure = "Counting keeps drives awake, fills the memory or counts wrongly", effect = "Wear, failure, useless numbers", cause = "A write per download, invented names, broken downloads counted", measure = "Gathered in bounded memory and written rarely; only complete downloads; the keeper accepts only numbers that can be" }
+de = { failure = "Zählen hält Laufwerke wach, füllt den Speicher oder zählt falsch", effect = "Verschleiß, Ausfall, nutzlose Zahlen", cause = "Schreiben je Download, erfundene Namen, abgebrochene Downloads gezählt", measure = "In begrenztem Speicher gesammelt und selten geschrieben; nur vollständige Downloads; der Keeper nimmt nur mögliche Zahlen an" }
+
+[[area.row]]
+id = "F21"
+since = "0.6.0"
+severity = 7
+before = { occurrence = 5, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/web.rs::metrics_are_on_an_address_of_their_own_and_name_nobody", "crates/smartspk/tests/web.rs::metrics_are_only_for_the_named_networks", "crates/smartspk/src/config.rs::numbers_take_a_decision"]
+en = { failure = "Metrics can be read by strangers or name packages and clients", effect = "Information for attackers, breach of privacy", cause = "On the same address as the feed, labels with names", measure = "An address of their own, off by default, only this machine and named networks, no names in them" }
+de = { failure = "Metriken sind für Fremde lesbar oder nennen Pakete und Clients", effect = "Hinweise für Angreifer, Verletzung der Privatsphäre", cause = "Auf derselben Adresse wie der Feed, Namen in den Labels", measure = "Eigene Adresse, ab Werk aus, nur dieser Rechner und genannte Netze, keine Namen darin" }
 
 [[area]]
 en = "Database"

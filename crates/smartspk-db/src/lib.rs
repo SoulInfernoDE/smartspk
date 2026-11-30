@@ -82,8 +82,27 @@ pub struct Release {
     /// Why it was withdrawn.
     pub reason: String,
     pub channel: Channel,
+    /// How it got here: `local`, `upload`, `source`, or empty for what was there
+    /// before that was noted. Never who or where.
+    pub origin: String,
     /// Seconds since 1970.
     pub added: i64,
+}
+
+/// How often something was downloaded on a day. Nothing in it says by whom.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Download {
+    /// Days since 1970.
+    pub day: i64,
+    pub package: String,
+    pub version: String,
+    /// Platform of the device, for example `geminilake`.
+    pub platform: String,
+    /// Version of DSM, for example `7.2`.
+    pub dsm: String,
+    /// `install`, `upgrade` or `other`.
+    pub kind: String,
+    pub count: u64,
 }
 
 /// How mature a release is. Whoever asks for a channel also gets everything
@@ -247,6 +266,7 @@ pub trait Database: fmt::Debug + Send {
         &mut self,
         sha256: &str,
         channel: Channel,
+        origin: &str,
         added: i64,
         draft: &Draft,
     ) -> Result<(), DbError>;
@@ -284,6 +304,11 @@ pub trait Database: fmt::Debug + Send {
     fn remember_import(&mut self, imported: &Imported) -> Result<(), DbError>;
     /// Forgets what is known, so that everything is looked at again.
     fn forget_imports(&mut self, source: &str, draft: &Draft) -> Result<(), DbError>;
+
+    /// Adds to the numbers of downloads, and forgets days before `oldest`.
+    fn count_downloads(&mut self, downloads: &[Download], oldest: i64) -> Result<(), DbError>;
+    /// Numbers from a day on, ordered.
+    fn downloads(&mut self, since: i64) -> Result<Vec<Download>, DbError>;
 
     /// Appends to the audit log.
     fn log(&mut self, draft: &Draft) -> Result<(), DbError>;

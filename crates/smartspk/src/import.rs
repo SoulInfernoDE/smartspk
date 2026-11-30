@@ -32,7 +32,7 @@ const MAX_ASSETS: usize = 2000;
 
 /// The token a source uploads with.
 pub fn token_name(source: &str) -> String {
-    format!("source-{source}")
+    format!("{}{source}", token::SOURCE)
 }
 
 /// What a server answered: how to recognize it, and the files.

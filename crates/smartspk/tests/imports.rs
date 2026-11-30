@@ -315,6 +315,7 @@ fn releases_are_taken_over_into_the_quarantine_and_only_once() {
     assert_eq!(place.waiting(), ["1.0-1 stable", "2.0-1 beta"]);
     // A file that was replaced is another one, and cannot replace anything.
     place.good(&["approve", "demo", "1.0-1"]);
+    assert_eq!(place.lines(&["list"])[0]["origin"], "source");
     let other = std::fs::read(spk(
         &place.path("in"),
         "y.spk",

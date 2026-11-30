@@ -19,6 +19,9 @@ const BODY: usize = 52;
 const CHECK: usize = 6;
 const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 
+/// Begins the names of tokens that belong to a source. Nobody else gets such a name.
+pub const SOURCE: &str = "source-";
+
 pub const UPLOAD: &str = "upload";
 pub const RELEASE: &str = "release";
 pub const YANK: &str = "yank";

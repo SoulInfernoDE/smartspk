@@ -216,7 +216,8 @@ mod tests {
             unique: None,
             beta: true,
         };
-        let answer = |p: &Package| feed::render(p, &device, "https://packages.example.com", "");
+        let answer =
+            |p: &Package| feed::render(p, &device, "https://packages.example.com", "", (0, 0));
         assert_eq!(answer(&a), answer(&b));
         assert_eq!(a.spk.icon, b.spk.icon);
         assert!(b.spk.icon.is_some());

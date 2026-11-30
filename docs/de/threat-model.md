@@ -3,7 +3,7 @@
 [English](../en/threat-model.md)
 
 Was smartspk schützt, vor wem, und wo der Schutz endet. Fehler ohne Angreifer
-stehen in der [FMEA](fmea.md). Geschrieben für Version 0.5; es wird vor jeder
+stehen in der [FMEA](fmea.md). Geschrieben für Version 0.6; es wird vor jeder
 Minor-Version überprüft.
 
 ## Was schützenswert ist
@@ -45,6 +45,7 @@ den Ordner oder, als dessen Besitzer, in den Datenordner schreiben darf.
 | Offenlegung | Zugriffstoken einer Quelle | Nur an den eigenen Server über geprüftes TLS, in einer eigenen Datei, in keinem Backup |
 | Vortäuschung | Gefälschter Webhook | Signatur mit einem Geheimnis je Quelle; der Inhalt wird nicht verwendet |
 | Rechteausweitung | Antwort eines anderen Servers übernimmt den Prozess | Er hat das Netz und sonst nichts; was er bringt, wird geprüft und wartet |
+| Offenlegung | Statistik oder Metriken sagen etwas über Menschen | Keine Adressen, Modelle, Schlüssel oder Namen darin; ab Werk aus; Metriken auf eigener Adresse |
 | Offenlegung | Dateien außerhalb des Ordners | Keine Verknüpfungen, keine Pfade aus Anfragen, Datei-Sandbox |
 | Vortäuschung | Fremder Benutzer an einem Unix-Socket | Rechte von Anfang an, der Kernel nennt den Benutzer, niemand steht für Fremde |
 | Offenlegung | Assistent liest fremde Dateien | Nur freigegebene Ordner, einheitliche Antworten |

@@ -1,7 +1,6 @@
 //! HTTP front end: the feed, downloads, icons and a page for browsers.
 
 use std::collections::HashMap;
-use std::fmt::Write as _;
 use std::net::{IpAddr, Ipv4Addr};
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,11 +27,13 @@ use crate::catalog::{self, Catalog, Places, Source, stamp_of};
 use crate::config::{Config, canonical};
 use crate::conn::Peer;
 use crate::limiter::Limiter;
+use crate::metrics::{Metrics, Now};
+use crate::statistics::{self, Statistics};
 use crate::storage;
 use crate::token::Secret;
 use crate::view::{self, Link, View};
 use crate::watch::Watcher;
-use crate::{feed, i18n, t};
+use crate::{feed, i18n, t, web};
 
 /// Memory for prepared answers. Different devices are few, so this is plenty.
 const MAX_CACHED_BYTES: usize = 8 * 1024 * 1024;
@@ -95,6 +96,12 @@ pub struct App {
     source: Mutex<Box<dyn Source>>,
     /// The process that knows about changes is gone.
     lost: AtomicBool,
+    stopping: AtomicBool,
+    started: std::time::Instant,
+    pub(crate) metrics: Metrics,
+    statistics: Statistics,
+    /// Downloads per package, if they are shown.
+    totals: RwLock<Arc<HashMap<String, (u64, u64)>>>,
     pub(crate) failures: Limiter,
     #[cfg(unix)]
     intake: Mutex<Option<Arc<crate::intake::Intake>>>,
@@ -117,6 +124,11 @@ impl App {
             places,
             source: Mutex::new(source),
             lost: AtomicBool::new(false),
+            stopping: AtomicBool::new(false),
+            started: std::time::Instant::now(),
+            metrics: Metrics::default(),
+            statistics: Statistics::default(),
+            totals: RwLock::default(),
             failures: Limiter::new(FAILURES),
             #[cfg(unix)]
             intake: Mutex::new(None),
@@ -149,6 +161,12 @@ impl App {
     /// Reads the folder and publishes the result. On failure the previous
     /// catalog stays.
     pub fn refresh(&self) -> Result<(), String> {
+        let result = self.read_everything();
+        self.metrics.refreshed(result.is_ok());
+        result
+    }
+
+    fn read_everything(&self) -> Result<(), String> {
         let current = self.published();
         let next = {
             let mut source = self.source.lock().unwrap_or_else(PoisonError::into_inner);
@@ -236,9 +254,81 @@ impl App {
         }
     }
 
+    fn totals(&self) -> Arc<HashMap<String, (u64, u64)>> {
+        let totals = self.totals.read().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(&totals)
+    }
+
+    /// Whether numbers of downloads are shown.
+    fn counted(&self) -> bool {
+        self.config.statistics.enabled && self.config.statistics.publish
+    }
+
+    /// Reads the numbers that are shown.
+    pub fn read_totals(&self) -> Result<(), String> {
+        if !self.counted() {
+            return Ok(());
+        }
+        let totals = {
+            let mut source = self.source.lock().unwrap_or_else(PoisonError::into_inner);
+            Arc::new(source.totals()?)
+        };
+        *self.totals.write().unwrap_or_else(PoisonError::into_inner) = totals;
+        // Prepared answers contain the old ones.
+        let published = self.published();
+        let mut answers = published
+            .answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *answers = Answers::default();
+        Ok(())
+    }
+
+    /// Writes what was counted, if anything was.
+    pub fn write_statistics(&self) {
+        let taken = self.statistics.take();
+        if taken.is_empty() {
+            return;
+        }
+        let days = i64::from(self.config.statistics.keep_days);
+        let oldest = statistics::today().saturating_sub(days);
+        let written = {
+            let mut source = self.source.lock().unwrap_or_else(PoisonError::into_inner);
+            source.count(&taken, oldest)
+        };
+        match written {
+            Ok(()) => {
+                if let Err(error) = self.read_totals() {
+                    tracing::warn!("{error}");
+                }
+            }
+            Err(error) => {
+                tracing::warn!("{}", t!("statistics-failed", error = error));
+                self.statistics.put_back(taken);
+            }
+        }
+    }
+
+    /// Writes numbers now and then. Without downloads there is nothing to write.
+    pub async fn count_regularly(self: Arc<Self>) {
+        let minutes = u64::from(self.config.statistics.write_minutes);
+        let pause = Duration::from_secs(minutes.saturating_mul(60));
+        loop {
+            tokio::time::sleep(pause).await;
+            let app = Arc::clone(&self);
+            let _ = tokio::task::spawn_blocking(move || app.write_statistics()).await;
+        }
+    }
+
+    /// From now on the end of the keeper is expected.
+    pub fn stopping(&self) {
+        self.stopping.store(true, Ordering::Relaxed);
+    }
+
     /// Called when the keeper ended. What is known is still offered.
     pub fn keeper_lost(&self) {
-        if !self.lost.swap(true, Ordering::Relaxed) {
+        let expected = self.stopping.load(Ordering::Relaxed);
+        if !self.lost.swap(true, Ordering::Relaxed) && !expected {
             tracing::error!("{}", t!("keeper-lost"));
         }
     }
@@ -368,6 +458,10 @@ fn client_ip(trusted: &[IpNet], socket: bool, peer: Peer, headers: &HeaderMap) -
 pub fn router(app: &Arc<App>) -> Router {
     let feed = Router::new()
         .route("/", get(feed).post(feed))
+        .route("/p/{package}", get(package_page))
+        .route("/{channel}/p/{package}", get(package_page))
+        .route("/f/{key}/p/{package}", get(private_package_page))
+        .route("/f/{key}/{channel}/p/{package}", get(private_package_page))
         .route("/{channel}", get(channel_feed).post(channel_feed))
         .route("/{channel}/", get(channel_feed).post(channel_feed))
         .route("/f/{key}", get(private_feed).post(private_feed))
@@ -381,6 +475,7 @@ pub fn router(app: &Arc<App>) -> Router {
         .with_state(Arc::clone(app))
         .layer(middleware::from_fn_with_state(Arc::clone(app), guard));
     let feed = protect(feed, REQUEST_TIMEOUT);
+    let feed = feed.layer(middleware::from_fn_with_state(Arc::clone(app), count));
     #[cfg(unix)]
     let config = &app.config;
     #[cfg(unix)]
@@ -406,7 +501,62 @@ fn uploads(app: &Arc<App>) -> Router {
             Arc::clone(app),
             guard_uploads,
         ));
-    wrap(routes, UPLOAD_TIMEOUT)
+    wrap(routes, UPLOAD_TIMEOUT).layer(middleware::from_fn_with_state(Arc::clone(app), count))
+}
+
+/// Numbers about the server, on an address of their own.
+pub fn metrics_router(app: &Arc<App>) -> Router {
+    let routes = Router::new()
+        .route("/metrics", get(metrics))
+        .fallback(|| async { not_found() })
+        .with_state(Arc::clone(app));
+    protect(routes, REQUEST_TIMEOUT)
+}
+
+/// Only for this machine and the named networks. Who is at the other end of the
+/// connection counts, whatever a header says.
+async fn metrics(State(app): State<Arc<App>>, Extension(peer): Extension<Peer>) -> Response {
+    let allowed = match peer {
+        Peer::Unix => true,
+        Peer::Tcp(ip) => {
+            let ip = canonical(ip);
+            let mut nets = app.config.metrics.allow_from.iter();
+            ip.is_loopback() || nets.any(|net| net.contains(&ip))
+        }
+    };
+    if !allowed {
+        return not_found();
+    }
+    let published = app.published();
+    let keeper = !app.lost.load(Ordering::Relaxed);
+    let now = Now {
+        offered: published.catalog.packages.len(),
+        refused: published.catalog.rejected.len(),
+        ready: published.ready && keeper,
+        keeper,
+        seconds: app.started.elapsed().as_secs(),
+    };
+    (
+        [
+            (
+                header::CONTENT_TYPE,
+                "text/plain; version=0.0.4; charset=utf-8",
+            ),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        app.metrics.render(now),
+    )
+        .into_response()
+}
+
+/// Counts requests by purpose and result. Nothing of what was asked for is kept.
+async fn count(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
+    let path = request.uri().path().to_owned();
+    let response = next.run(request).await;
+    let kind = response.headers().get(header::CONTENT_TYPE);
+    let html = kind.is_some_and(|kind| kind.as_bytes().starts_with(b"text/html"));
+    app.metrics.request(&path, response.status().as_u16(), html);
+    response
 }
 
 /// Wraps routes in the protections that apply to every request.
@@ -474,14 +624,24 @@ async fn isolate(State(time): State<Duration>, request: Request, next: Next) -> 
     }
 }
 
-const STYLE: &str = "body{font-family:system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;line-height:1.5}code{background:#8882;padding:.1rem .3rem;border-radius:.2rem;word-break:break-all}table{border-collapse:collapse}td,th{padding:.2rem .8rem .2rem 0;text-align:left}@media(prefers-color-scheme:dark){body{background:#1b1b1b;color:#ddd}}";
-
 async fn security_headers(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
-    let hash = base64::engine::general_purpose::STANDARD.encode(Sha256::digest(STYLE.as_bytes()));
-    let policy = format!(
-        "default-src 'none'; style-src 'sha256-{hash}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; sandbox"
-    );
+    let html = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|kind| kind.as_bytes().starts_with(b"text/html"));
+    // Pages may show icons, be searched and offer packages, and nothing else. All
+    // other answers are not meant to be looked at.
+    let policy = if html {
+        let hash = Sha256::digest(web::STYLE.as_bytes());
+        let hash = base64::engine::general_purpose::STANDARD.encode(hash);
+        format!(
+            "default-src 'none'; style-src 'sha256-{hash}'; img-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; sandbox allow-forms allow-downloads"
+        )
+    } else {
+        "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; sandbox"
+            .to_owned()
+    };
     let headers = response.headers_mut();
     for (name, value) in [
         ("x-content-type-options", "nosniff"),
@@ -582,11 +742,114 @@ fn public_feed(app: &App, asked: &Asked, channel: Channel) -> Response {
         return not_found();
     }
     let base = app.base(&asked.headers);
-    let address = match channel {
+    let address = address_of(&base, None, channel);
+    list(app, asked, &View::public(channel), None, &address)
+}
+
+/// What a visitor may ask a page for.
+#[derive(Debug, Default, serde::Deserialize)]
+struct Wishes {
+    q: Option<String>,
+    page: Option<usize>,
+    lang: Option<String>,
+}
+
+/// Makes a page, if pages are wanted at all.
+fn page(
+    app: &App,
+    asked: &Asked,
+    view: &View,
+    key: Option<&Key>,
+    address: &str,
+    package: Option<&str>,
+) -> Response {
+    if !app.config.catalog {
+        return not_found();
+    }
+    let wishes = Query::<Wishes>::try_from_uri(&asked.uri).map_or_default(|query| query.0);
+    let chosen = ["en", "de"]
+        .into_iter()
+        .find(|lang| wishes.lang.as_deref() == Some(lang));
+    let accept = asked.headers.get(header::ACCEPT_LANGUAGE);
+    let accept = accept.and_then(|value| value.to_str().ok());
+    let published = app.published();
+    let totals = app.totals();
+    let place = web::Place {
+        view,
+        address,
+        key,
+        end: view::link_end(storage::now()),
+        lang: chosen.unwrap_or_else(|| i18n::negotiate(accept.unwrap_or_default())),
+        chosen: chosen.is_some(),
+        totals: &totals,
+        counted: app.counted(),
+    };
+    let html = if let Some(name) = package {
+        let Some(html) = web::package(&place, &published.catalog, name) else {
+            return not_found();
+        };
+        html
+    } else {
+        let page = wishes.page.unwrap_or(1).saturating_sub(1);
+        let query = wishes.q.unwrap_or_default();
+        web::index(&place, &published.catalog, &query, page)
+    };
+    (
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::VARY, "Accept, Accept-Language"),
+        ],
+        html,
+    )
+        .into_response()
+}
+
+async fn package_page(
+    State(app): State<Arc<App>>,
+    Path(path): Path<HashMap<String, String>>,
+    asked: Asked,
+) -> Response {
+    let name = path.get("channel").map_or("stable", String::as_str);
+    let Some(channel) = Channel::from_name(name).filter(|_| app.config.main_feed) else {
+        return not_found();
+    };
+    let address = address_of(&app.base(&asked.headers), None, channel);
+    let package = path.get("package").map(String::as_str);
+    page(
+        &app,
+        &asked,
+        &View::public(channel),
+        None,
+        &address,
+        package,
+    )
+}
+
+/// What people enter in Package Center.
+fn address_of(base: &str, key: Option<&str>, channel: Channel) -> String {
+    let base = match key {
+        Some(key) => format!("{base}/f/{key}"),
+        None => base.to_owned(),
+    };
+    match channel {
         Channel::Stable => format!("{base}/"),
         other => format!("{base}/{}/", other.name()),
+    }
+}
+
+async fn private_package_page(
+    State(app): State<Arc<App>>,
+    Extension(peer): Extension<Peer>,
+    Path(path): Path<HashMap<String, String>>,
+    asked: Asked,
+) -> Response {
+    let (key, view, address) = match opened(&app, peer, &path, &asked) {
+        Ok(opened) => opened,
+        Err(response) => return *response,
     };
-    list(app, asked, &View::public(channel), None, &address)
+    let package = path.get("package").map(String::as_str);
+    page(&app, &asked, &view, Some(&key), &address, package)
 }
 
 async fn private_feed(
@@ -595,34 +858,44 @@ async fn private_feed(
     Path(path): Path<HashMap<String, String>>,
     asked: Asked,
 ) -> Response {
+    match opened(&app, peer, &path, &asked) {
+        Ok((key, view, address)) => list(&app, &asked, &view, Some(&key), &address),
+        Err(response) => *response,
+    }
+}
+
+/// The private feed that the key in an address opens.
+fn opened(
+    app: &App,
+    peer: Peer,
+    path: &HashMap<String, String>,
+    asked: &Asked,
+) -> Result<(Key, View, String), Box<Response>> {
     let ip = app.client(peer, &asked.headers);
     let text = path.get("key").map_or("", String::as_str);
     let published = app.published();
     let secret = Secret::parse_key(text);
     let key = secret.and_then(|secret| published.catalog.feeds.open(&secret, ip).cloned());
     let Some(key) = key else {
+        app.metrics.wrong();
         // Whoever has a good key is never refused because of somebody else, for
         // example behind the same proxy. Guessing is hopeless either way.
-        return if app.failures.allow(ip) {
+        return Err(Box::new(if app.failures.allow(ip) {
             not_found()
         } else {
             too_many()
-        };
+        }));
     };
     let name = path.get("channel").map_or("stable", String::as_str);
     let Some(channel) = Channel::from_name(name) else {
-        return not_found();
+        return Err(Box::new(not_found()));
     };
     let view = View {
         feed: Some(key.feed.clone()),
         channel,
     };
-    let base = app.base(&asked.headers);
-    let address = match channel {
-        Channel::Stable => format!("{base}/f/{text}/"),
-        other => format!("{base}/f/{text}/{}/", other.name()),
-    };
-    list(&app, &asked, &view, Some(&key), &address)
+    let address = address_of(&app.base(&asked.headers), Some(text), channel);
+    Ok((key, view, address))
 }
 
 /// Whether a request may have a package: everybody may have what is public, and
@@ -665,7 +938,7 @@ fn list(app: &App, asked: &Asked, view: &View, key: Option<&Key>, address: &str)
     let device = match Device::from_query(&query) {
         Ok(device) => device,
         Err(DeviceError::Missing) if wants_html(headers) => {
-            return page(app, headers, view, address);
+            return page(app, asked, view, key, address, None);
         }
         Err(DeviceError::Missing) => {
             return error(StatusCode::BAD_REQUEST, "http-missing-params");
@@ -690,13 +963,18 @@ fn list(app: &App, asked: &Asked, view: &View, key: Option<&Key>, address: &str)
         .known
         .get(&key)
         .cloned();
+    let totals = app.totals();
     let answer = cached.unwrap_or_else(|| {
         let (device, base, _) = &key;
         let packages: Vec<_> = published
             .catalog
             .select(device, app.config.beta, view)
             .into_iter()
-            .map(|package| feed::render(package, device, base, &sign(&package.spk.sha256)))
+            .map(|package| {
+                let counts = totals.get(package.spk.package()).copied();
+                let proof = sign(&package.spk.sha256);
+                feed::render(package, device, base, &proof, counts.unwrap_or_default())
+            })
             .collect();
         let answer = Bytes::from(serde_json::json!({ "packages": packages }).to_string());
         let mut answers = published
@@ -721,67 +999,6 @@ fn wants_html(headers: &HeaderMap) -> bool {
         .get(header::ACCEPT)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.contains("text/html"))
-}
-
-fn escape(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#39;"),
-            c => out.push(c),
-        }
-    }
-    out
-}
-
-/// A short page for people who open the address in a browser.
-fn page(app: &App, headers: &HeaderMap, view: &View, address: &str) -> Response {
-    let accept = headers
-        .get(header::ACCEPT_LANGUAGE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or_default();
-    let lang = i18n::negotiate(accept);
-    let published = app.published();
-    let mut rows = String::new();
-    let catalog = &published.catalog;
-    for package in catalog.packages.iter().filter(|p| catalog.shows(p, view)) {
-        let spk = &package.spk;
-        let name = spk.info.get("displayname").unwrap_or_else(|| spk.package());
-        let shown = |text: &str| escape(&spk_format::printable(text));
-        let _ = write!(
-            rows,
-            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-            shown(name),
-            shown(spk.version()),
-            shown(&spk.archs().join(" ")),
-            if package.beta { "β" } else { "" }
-        );
-    }
-    let tr = |id: &str| escape(&i18n::tr_in(lang, id, &[]));
-    let html = format!(
-        "<!doctype html><html lang=\"{lang}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><meta name=\"robots\" content=\"noindex\"><title>{title}</title><style>{STYLE}</style></head><body><h1>{title}</h1><p>{intro}</p><p><code>{address}</code></p><p>{steps}</p><h2>{packages}</h2><table><tr><th>{name}</th><th>{version}</th><th>{arch}</th><th></th></tr>{rows}</table><p><small>{note}</small></p></body></html>",
-        title = tr("page-title"),
-        intro = tr("page-intro"),
-        steps = tr("page-steps"),
-        packages = tr("page-packages"),
-        name = tr("page-name"),
-        version = tr("page-version"),
-        arch = tr("page-arch"),
-        note = tr("page-note"),
-        address = escape(address),
-    );
-    (
-        [
-            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-            (header::CACHE_CONTROL, "no-store"),
-        ],
-        html,
-    )
-        .into_response()
 }
 
 async fn download(
@@ -830,6 +1047,8 @@ async fn download(
         }
     };
     tracing::info!("{}", t!("http-download", file = name));
+    let asked = Query::<statistics::Asked>::try_from_uri(&uri).map_or_default(|query| query.0);
+    let mut missing = package.spk.size;
     let expected = package.stamp;
     let probe = file.try_clone();
     let content = ReaderStream::with_capacity(tokio::fs::File::from_std(file), 64 * 1024);
@@ -837,9 +1056,22 @@ async fn download(
         let _held = &permit;
         // Aborts the transfer if somebody writes to the file meanwhile.
         match probe.as_ref().map(std::fs::File::metadata) {
-            Ok(Ok(meta)) if stamp_of(&meta) == expected => chunk,
-            _ => Err(std::io::Error::other("file changed")),
+            Ok(Ok(meta)) if stamp_of(&meta) == expected => {}
+            _ => return Err(std::io::Error::other("file changed")),
         }
+        if let Ok(chunk) = &chunk {
+            let size = chunk.len() as u64;
+            app.metrics.sent(size);
+            missing = missing.saturating_sub(size);
+            // Only what was delivered to the end counts.
+            if missing == 0 && size > 0 {
+                app.metrics.delivered();
+                if app.config.statistics.enabled {
+                    app.statistics.add(&package.spk, &asked);
+                }
+            }
+        }
+        chunk
     });
     response
         .body(Body::from_stream(checked))
@@ -977,12 +1209,100 @@ mod tests {
         assert!(!answers.known.contains_key(&key(1000)));
     }
 
+    /// Keeps numbers, or cannot.
+    #[derive(Debug)]
+    struct Counting {
+        kept: Arc<Mutex<Vec<Vec<smartspk_db::Download>>>>,
+        broken: Arc<AtomicBool>,
+    }
+
+    impl Source for Counting {
+        fn read(&mut self, _: &std::path::Path) -> Result<catalog::Outcome, String> {
+            Err(String::new())
+        }
+
+        fn releases(&mut self) -> Result<Vec<smartspk_db::Release>, String> {
+            Ok(Vec::new())
+        }
+
+        fn feeds(&mut self) -> Result<(Vec<smartspk_db::Feed>, Vec<Key>), String> {
+            Ok((Vec::new(), Vec::new()))
+        }
+
+        fn count(&mut self, all: &[smartspk_db::Download], _: i64) -> Result<(), String> {
+            if self.broken.load(Ordering::Relaxed) {
+                return Err("broken".into());
+            }
+            self.kept.lock().unwrap().push(all.to_vec());
+            Ok(())
+        }
+
+        fn totals(&mut self) -> Result<statistics::Totals, String> {
+            let kept = self.kept.lock().unwrap().concat();
+            Ok(statistics::totals(&kept))
+        }
+
+        fn release(
+            &mut self,
+            _: &str,
+            _: &std::path::Path,
+            _: smartspk_db::Stamp,
+        ) -> Result<catalog::Outcome, String> {
+            Err(String::new())
+        }
+
+        fn finish(&mut self, _: &[std::path::PathBuf]) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
     #[test]
-    fn escapes_html() {
-        assert_eq!(
-            escape("<a href=\"x\">&'"),
-            "&lt;a href=&quot;x&quot;&gt;&amp;&#39;"
-        );
+    fn numbers_are_written_once_and_never_for_nothing() {
+        use crate::catalog::tests::{info, write};
+        let dir = tempfile::tempdir().unwrap();
+        let file = write(dir.path(), "a.spk", &info("demo", "1.0-1", ""));
+        let data = std::fs::File::open(&file).unwrap();
+        let spk = spk_format::read(data, &spk_format::Limits::default()).unwrap();
+        let (kept, broken) = (Arc::default(), Arc::default());
+        let mut config = Config::default();
+        config.statistics.enabled = true;
+        config.statistics.publish = true;
+        let source = Counting {
+            kept: Arc::clone(&kept),
+            broken: Arc::clone(&broken),
+        };
+        let app = App::new(config, Box::new(source));
+        // Nobody downloaded anything, so nobody is woken.
+        app.write_statistics();
+        assert!(kept.lock().unwrap().is_empty());
+        // What could not be written is not lost.
+        broken.store(true, Ordering::Relaxed);
+        app.statistics.add(&spk, &statistics::Asked::default());
+        app.write_statistics();
+        assert!(app.totals().is_empty());
+        app.statistics.add(&spk, &statistics::Asked::default());
+        broken.store(false, Ordering::Relaxed);
+        let device = Device {
+            platform: "r1000".into(),
+            major: 7,
+            minor: 2,
+            build: 1,
+            language: "enu".into(),
+            unique: None,
+            beta: false,
+        };
+        let published = app.published();
+        let mut answers = published.answers.lock().unwrap();
+        answers.insert((device, String::new(), None), Bytes::from_static(b"old"));
+        drop(answers);
+        app.write_statistics();
+        assert_eq!(app.totals()["demo"], (2, 2));
+        // Prepared answers with the old numbers are gone.
+        assert!(published.answers.lock().unwrap().known.is_empty());
+        app.write_statistics();
+        let kept = kept.lock().unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0][0].count, 2);
     }
 
     /// A file that appears in a folder after it was read and before it is

@@ -93,6 +93,11 @@ pub fn printable_path(path: &std::path::Path) -> String {
     escape(&path.display().to_string(), MAX)
 }
 
+/// Like [`printable`], with a limit of one's own: for texts people want to read.
+pub fn printable_to(value: &str, most: usize) -> String {
+    escape(value, most)
+}
+
 fn escape(value: &str, max: usize) -> String {
     let mut out = String::new();
     for (count, c) in value.chars().enumerate() {

@@ -133,6 +133,17 @@ sleep 8
 if journalctl -u smartspk --no-pager | grep -E "try could not be asked" | grep -v "answers with"; then
     fail "the service cannot ask another server"
 fi
+# Pages, statistics and metrics, also with everything the unit forbids.
+printf '\n[statistics]\nenabled = true\n[metrics]\nlisten = "127.0.0.1:9100"\n' >> /etc/smartspk/smartspk.toml
+systemctl restart smartspk
+wait_for offered || fail "does not come back with statistics"
+curl -s -m 5 -H "Accept: text/html" "http://127.0.0.1:8080/p/$package" | grep -q "SHA-256" || fail "has no page for the package"
+curl -s -m 60 -o /dev/null "$(list | sed -E 's/.*"link":"([^"]*)".*/\1/')"
+curl -s -m 5 http://127.0.0.1:9100/metrics | grep -q '^smartspk_downloads_total 1$' || fail "has no metrics"
+systemctl stop smartspk
+admin stats --format json | grep -q '"count":1' || fail "does not keep what was counted"
+systemctl start smartspk
+wait_for offered || fail "does not come back after counting"
 runuser -u smartspk -- smartspk verify --data /var/lib/smartspk
 if smartspk list --data /var/lib/smartspk; then fail "root writes into the data folder"; fi
 [ "$(stat -c '%a %U' /var/lib/smartspk)" = "700 smartspk" ] || fail "the data folder is open"

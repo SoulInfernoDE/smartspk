@@ -24,7 +24,7 @@ mod version;
 pub use arch::{Family, compatible, family_of, is_known, is_noarch, platforms};
 pub use archive::{ArchiveError, Entry, EntryKind};
 pub use device::{Device, DeviceError, DeviceQuery, Mismatch, check, newer, suits};
-pub use finding::{Finding, Severity, printable, printable_path};
+pub use finding::{Finding, Severity, printable, printable_path, printable_to};
 pub use info::Info;
 pub use lint::{CODES, lint};
 pub use png::PngError;

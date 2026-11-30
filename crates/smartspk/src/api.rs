@@ -111,6 +111,7 @@ fn enter(
     }
     let Some(secret) = secret(headers) else {
         app.failures.allow(ip);
+        app.metrics.wrong();
         return Err(unauthorized());
     };
     match app.intake() {
@@ -131,6 +132,7 @@ async fn ask<T: Send + 'static>(
     result.map_err(|denial| {
         if denial == Denial::Unauthorized {
             app.failures.allow(ip);
+            app.metrics.wrong();
         }
         denied(&denial)
     })
@@ -317,6 +319,7 @@ async fn hook(
         .map(str::to_owned)
     else {
         app.failures.allow(ip);
+        app.metrics.wrong();
         return unauthorized();
     };
     let Some(intake) = app.intake() else {

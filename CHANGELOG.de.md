@@ -7,6 +7,17 @@ Patch-Versionen bringen nur Korrekturen.
 
 ## Unveröffentlicht
 
+## 0.6.0
+
+- Seiten für Menschen, je Kanal und privatem Feed: Suche, Einzelheiten zu jedem Paket,
+  Versionen, Änderungen, Herkunft. Keine Skripte. `catalog = false` schaltet sie ab.
+- Jede Seite eines Pakets sagt, dass die Prüfung kein Virenscanner ist.
+- Statistik ohne personenbezogene Daten, ab Werk aus: `[statistics]`, `stats`.
+- Metriken für Prometheus auf eigener Adresse, ab Werk aus: `[metrics]`.
+- Wie ein Paket hierher kam, wird vermerkt (`origin` in `list`), ohne Namen.
+- Tokennamen, die mit `source-` beginnen, sind Quellen vorbehalten.
+- Das Beenden wird nicht mehr als Verlust eines Prozesses gemeldet.
+
 ## 0.5.1
 
 - Behoben: Nach einem Neustart von smartspk schlug das Installieren aus einem privaten
