@@ -39,7 +39,9 @@ endless, broken and wrong answers, forged webhooks, files that change.
 ## Tried by hand
 
 - **Asking real servers for releases:** GitHub and Codeberg (Forgejo), and a server with an
-  expired certificate, which was refused. No package was taken over from a real server yet.
+  expired certificate, which was refused. From GitHub, with the program of release 0.5.0, a
+  free package was taken over: it is identical to what a browser gets, waits for its
+  release and is not fetched again.
 - **Package Center of Virtual DSM 7.4.1:** list, icons and filtering by platform,
   excluded platform and DSM version; beta channel; installing, updating and
   installing a beta version, through the interfaces Package Center uses. What was
@@ -78,6 +80,8 @@ endless, broken and wrong answers, forged webhooks, files that change.
 ## Not tested yet
 
 - Clicking through Package Center; the tests called the interfaces behind it.
+- Taking over packages from a real Forgejo or Gitea, webhooks sent by a real server.
+- Channels and private feeds with Package Center.
 - Uploads with a real build of spksrc; what it sends was rebuilt from its source.
 - Power failures and faulty disks; only killed processes and damaged files.
 - Real Synology devices and other DSM versions; arm64 beyond the automatic tests.

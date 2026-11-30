@@ -41,8 +41,9 @@ Dateien, die sich ändern.
 ## Von Hand ausprobiert
 
 - **Echte Server nach Releases fragen:** GitHub und Codeberg (Forgejo), und ein Server mit
-  abgelaufenem Zertifikat, der abgelehnt wurde. Ein Paket wurde von einem echten Server noch
-  nicht übernommen.
+  abgelaufenem Zertifikat, der abgelehnt wurde. Von GitHub wurde mit dem
+  Programm von Release 0.5.0 ein freies Paket übernommen: Es ist identisch mit dem, was ein
+  Browser bekommt, wartet auf die Freigabe und wird nicht noch einmal geholt.
 - **Das Paket-Zentrum von Virtual DSM 7.4.1:** Liste, Symbole und Filter nach
   Plattform, ausgeschlossener Plattform und DSM-Version; Beta-Kanal;
   Installieren, Aktualisieren und Installieren einer Beta-Version, über die
@@ -85,6 +86,8 @@ Dateien, die sich ändern.
 ## Noch nicht getestet
 
 - Das Klicken im Paket-Zentrum; die Tests riefen die Schnittstellen dahinter auf.
+- Pakete von einem echten Forgejo oder Gitea übernehmen, Webhooks eines echten Servers.
+- Kanäle und private Feeds mit dem Paket-Zentrum.
 - Uploads mit einem echten spksrc-Bau; was es schickt, wurde nach dem Quelltext
   nachgebildet.
 - Stromausfälle und defekte Platten; nur beendete Prozesse und beschädigte Dateien.
