@@ -4,6 +4,7 @@
 //! smartspk.db          database
 //! blobs/ab/ab12….spk   packages, named by their SHA-256
 //! incoming/            packages that are not complete yet
+//! secrets/             what sources need, readable for this user alone
 //! waiting/             uploaded packages that nobody released yet
 //! smartspk.revision    replaced after every change, so that servers notice
 //! ```
@@ -21,7 +22,7 @@ use smartspk_db::{
 use spk_format::printable;
 
 use crate::catalog::{Outcome, Package, Reason, Rejected, blob_path, open_regular, stamp_of};
-use crate::config::{LimitsConfig, explain, uid};
+use crate::config::{LimitsConfig, UploadsConfig, explain, uid};
 use crate::{check, i18n, record, t};
 
 /// Replaced after every change.
@@ -29,6 +30,9 @@ pub const REVISION: &str = "smartspk.revision";
 const BLOBS: &str = "blobs";
 const INCOMING: &str = "incoming";
 const WAITING: &str = "waiting";
+const SECRETS: &str = "secrets";
+/// Secrets and certificates are short.
+const MAX_SECRET: u64 = 256 * 1024;
 
 /// Files in `incoming` that are older were left by an interrupted attempt.
 const ABANDONED: Duration = Duration::from_hours(24);
@@ -105,7 +109,7 @@ pub fn prepare(data: &Path) -> Result<PathBuf, String> {
     }
     let data = std::fs::canonicalize(data).map_err(|error| explain(data, &error))?;
     check_folder(&data)?;
-    for name in [BLOBS, INCOMING, WAITING] {
+    for name in [BLOBS, INCOMING, WAITING, SECRETS] {
         let folder = data.join(name);
         match std::fs::create_dir(&folder) {
             Err(error) if error.kind() != std::io::ErrorKind::AlreadyExists => {
@@ -335,6 +339,11 @@ impl Upload {
         self.hash.update(part);
         self.size = size;
         Ok(())
+    }
+
+    /// Checksum of what arrived so far.
+    pub fn sha256(&self) -> String {
+        hex(&self.hash.clone().finalize())
     }
 
     /// What is still to come.
@@ -688,6 +697,61 @@ impl Storage {
         // The entry decides. A file without one is harmless.
         let _ = std::fs::remove_file(self.waiting_path(&held.sha256));
         Ok(())
+    }
+
+    fn secret_path(&self, source: &str, kind: &str) -> PathBuf {
+        self.data.join(SECRETS).join(format!("{source}.{kind}"))
+    }
+
+    /// Something a source needs, without the line ends around it.
+    pub fn secret(&self, source: &str, kind: &str) -> Result<Option<String>, String> {
+        let path = self.secret_path(source, kind);
+        let mut text = String::new();
+        match open_regular(&path) {
+            Ok((file, _)) => {
+                let read = file.take(MAX_SECRET).read_to_string(&mut text);
+                read.map_err(|error| explain(&path, &error))?;
+                Ok(Some(text.trim().to_owned()))
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(explain(&path, &error)),
+        }
+    }
+
+    /// Keeps something a source needs.
+    pub fn keep_secret(&self, source: &str, kind: &str, text: &str) -> Result<(), String> {
+        let path = self.secret_path(source, kind);
+        let write = || -> std::io::Result<()> {
+            let mut file = create_new(&path)?;
+            file.write_all(text.as_bytes())?;
+            file.sync_all()?;
+            sync_folder(&self.data.join(SECRETS))
+        };
+        write().map_err(|error| explain(&path, &error))
+    }
+
+    pub fn forget_secrets(&self, source: &str) {
+        for kind in ["token", "hook", "ca"] {
+            let _ = std::fs::remove_file(self.secret_path(source, kind));
+        }
+    }
+
+    /// Whether there is room for so many bytes more.
+    pub fn room(&mut self, coming: u64, uploads: &UploadsConfig) -> Result<bool, String> {
+        let releases = self.db.releases().map_err(|e| self.explain(&e))?;
+        let waiting = self.db.waiting().map_err(|e| self.explain(&e))?;
+        let total = releases
+            .iter()
+            .map(|release| release.size)
+            .chain(waiting.iter().map(|held| held.size))
+            .fold(coming, u64::saturating_add);
+        let free = self.free_bytes();
+        let room = total <= uploads.max_total_bytes
+            && free.saturating_sub(coming) >= uploads.min_free_bytes;
+        if !room {
+            tracing::warn!("{}", t!("upload-full-log"));
+        }
+        Ok(room)
     }
 
     /// Bytes that are free on the drive of the data folder.
@@ -1059,6 +1123,35 @@ mod tests {
             draft: &Draft,
         ) -> Result<(), DbError> {
             self.inner.set_channel(sha, channel, draft)
+        }
+
+        fn add_source(
+            &mut self,
+            source: &smartspk_db::Source,
+            token: &Token,
+            draft: &Draft,
+        ) -> Result<(), DbError> {
+            self.inner.add_source(source, token, draft)
+        }
+
+        fn sources(&mut self) -> Result<Vec<smartspk_db::Source>, DbError> {
+            self.inner.sources()
+        }
+
+        fn remove_source(&mut self, name: &str, token: &str, draft: &Draft) -> Result<(), DbError> {
+            self.inner.remove_source(name, token, draft)
+        }
+
+        fn imported(&mut self, source: &str) -> Result<Vec<smartspk_db::Imported>, DbError> {
+            self.inner.imported(source)
+        }
+
+        fn remember_import(&mut self, one: &smartspk_db::Imported) -> Result<(), DbError> {
+            self.inner.remember_import(one)
+        }
+
+        fn forget_imports(&mut self, source: &str, draft: &Draft) -> Result<(), DbError> {
+            self.inner.forget_imports(source, draft)
         }
 
         fn add_feed(&mut self, name: &str, draft: &Draft) -> Result<(), DbError> {

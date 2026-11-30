@@ -36,6 +36,9 @@ pub fn examine(config: &Config) -> Vec<(Mark, String)> {
     if !config.main_feed {
         out.push((Mark::Good, t!("doctor-main-feed-off")));
     }
+    if config.imports.enabled {
+        out.push((Mark::Good, t!("doctor-imports")));
+    }
     if config.uploads.enabled {
         uploads(config, &mut out);
     }

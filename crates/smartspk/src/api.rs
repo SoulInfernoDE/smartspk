@@ -34,6 +34,7 @@ pub(crate) fn routes(app: &Arc<App>) -> Router {
         .route("/api/packages", post(upload).put(upload))
         .route("/api/packages/{sha256}/{decision}", post(decide))
         .route("/api/waiting", get(waiting))
+        .route("/api/hooks/{source}", post(hook))
         .with_state(Arc::clone(app))
 }
 
@@ -287,6 +288,47 @@ async fn decide(
     });
     match done.await {
         Ok(()) => answer(StatusCode::OK, &json!({ "message": t!("http-done") })),
+        Err(response) => response,
+    }
+}
+
+/// Another server says that there is something new. Only who sends it counts,
+/// not what: the source is then asked as usual.
+async fn hook(
+    State(app): State<Arc<App>>,
+    Extension(peer): Extension<Peer>,
+    headers: HeaderMap,
+    Path(source): Path<String>,
+    body: Body,
+) -> Response {
+    let ip = app.client(peer, &headers);
+    if app.failures.exhausted(ip) {
+        return too_many();
+    }
+    let names = [
+        "x-hub-signature-256",
+        "x-forgejo-signature",
+        "x-gitea-signature",
+    ];
+    let mut given = names.iter().filter_map(|name| headers.get(*name));
+    let signature = given.next().and_then(|value| value.to_str().ok());
+    let Some(signature) = signature
+        .filter(|text| text.len() <= 100)
+        .map(str::to_owned)
+    else {
+        app.failures.allow(ip);
+        return unauthorized();
+    };
+    let Some(intake) = app.intake() else {
+        return not_found();
+    };
+    let body = match tokio::time::timeout(IDLE, axum::body::to_bytes(body, PIECE)).await {
+        Ok(Ok(body)) => body,
+        Ok(Err(_)) => return error(StatusCode::PAYLOAD_TOO_LARGE, "archive-too-large"),
+        Err(_) => return error(StatusCode::REQUEST_TIMEOUT, "http-timeout"),
+    };
+    match ask(&app, ip, move || intake.hook(&source, &signature, &body)).await {
+        Ok(()) => answer(StatusCode::ACCEPTED, &json!({ "message": t!("http-done") })),
         Err(response) => response,
     }
 }

@@ -8,6 +8,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{Read as _, Write as _};
 use std::net::IpAddr;
 use std::os::unix::net::UnixStream;
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -16,6 +17,7 @@ use smartspk_db::{Channel, Token, Waiting};
 use spk_format::printable;
 
 use crate::config::{LimitsConfig, UploadsConfig};
+use crate::import::Trigger;
 use crate::keeper::{receive, send};
 use crate::storage::{Held, Storage, Upload, actor_of, now};
 use crate::t;
@@ -112,6 +114,12 @@ enum Request {
     Abort {
         upload: u64,
     },
+    /// Another server says that something happened. Followed by so many bytes.
+    Hook {
+        source: String,
+        signature: String,
+        length: usize,
+    },
     List {
         token: String,
         ip: IpAddr,
@@ -201,6 +209,15 @@ impl Intake {
         let _ = self.ask(&Request::Abort { upload }, &[]);
     }
 
+    pub fn hook(&self, source: &str, signature: &str, body: &[u8]) -> Result<(), Denial> {
+        let request = Request::Hook {
+            source: source.to_owned(),
+            signature: signature.to_owned(),
+            length: body.len(),
+        };
+        self.ask(&request, body).map(|_| ())
+    }
+
     pub fn list(&self, secret: &Secret, ip: IpAddr) -> Result<Vec<Described>, Denial> {
         let request = Request::List {
             token: secret.reveal().to_owned(),
@@ -252,10 +269,17 @@ pub struct Desk {
     next: u64,
     /// When which token began an upload within the last hour.
     recent: HashMap<String, VecDeque<Instant>>,
+    /// Where wishes to ask a source go.
+    wishes: Option<Sender<Trigger>>,
 }
 
 impl Desk {
-    pub fn new(storage: Storage, limits: LimitsConfig, uploads: UploadsConfig) -> Self {
+    pub fn new(
+        storage: Storage,
+        limits: LimitsConfig,
+        uploads: UploadsConfig,
+        wishes: Option<Sender<Trigger>>,
+    ) -> Self {
         Self {
             storage,
             limits,
@@ -263,6 +287,7 @@ impl Desk {
             running: HashMap::new(),
             next: 1,
             recent: HashMap::new(),
+            wishes,
         }
     }
 
@@ -289,6 +314,9 @@ impl Desk {
                 channel,
             } => {
                 let token = self.authorize(&token, ip, token::UPLOAD)?;
+                if !self.uploads.enabled {
+                    return Err(Denial::Missing.into());
+                }
                 let channel = named(&channel, Channel::Stable)?;
                 Ok(Answer::Begun(self.begin(token, size, channel)?))
             }
@@ -320,6 +348,21 @@ impl Desk {
             }
             Request::Abort { upload } => {
                 self.running.remove(&upload);
+                Ok(Answer::Done)
+            }
+            Request::Hook {
+                source,
+                signature,
+                length,
+            } => {
+                if length > PIECE {
+                    return Err(Broken::Stream);
+                }
+                let mut body = vec![0u8; length];
+                if stream.read_exact(&mut body).is_err() {
+                    return Err(Broken::Stream);
+                }
+                self.hook(&source, &signature, &body)?;
                 Ok(Answer::Done)
             }
             Request::List { token, ip } => {
@@ -400,7 +443,13 @@ impl Desk {
         if mine.saturating_add(coming) >= self.uploads.max_waiting {
             return Err(Denial::Limited(t!("upload-too-many-waiting")));
         }
-        self.room(size, &waiting)?;
+        let coming = self.running.values().fold(size, |sum, running| {
+            sum.saturating_add(running.upload.missing())
+        });
+        let room = self.storage.room(coming, &self.uploads);
+        if !room.map_err(Denial::Failed)? {
+            return Err(Denial::Full);
+        }
         let upload = self.storage.begin_upload(size).map_err(Denial::Failed)?;
         let number = self.next;
         self.next = self.next.saturating_add(1);
@@ -414,25 +463,26 @@ impl Desk {
         Ok(number)
     }
 
-    /// Whether there is room for so many bytes more.
-    fn room(&mut self, size: u64, waiting: &[Waiting]) -> Result<(), Denial> {
-        let releases = self.storage.db.releases().map_err(|e| self.failed(&e))?;
-        let coming = self.running.values().fold(size, |sum, running| {
-            sum.saturating_add(running.upload.missing())
-        });
-        let total = releases
-            .iter()
-            .map(|release| release.size)
-            .chain(waiting.iter().map(|held| held.size))
-            .fold(coming, u64::saturating_add);
-        let free = self.storage.free_bytes();
-        if total > self.uploads.max_total_bytes
-            || free.saturating_sub(coming) < self.uploads.min_free_bytes
-        {
-            tracing::warn!("{}", t!("upload-full-log"));
-            return Err(Denial::Full);
+    /// Whoever knows the secret of a source may have it asked. Nothing of what
+    /// they send is used for anything else.
+    fn hook(&mut self, source: &str, signature: &str, body: &[u8]) -> Result<(), Denial> {
+        let sources = self.storage.db.sources().map_err(|e| self.failed(&e))?;
+        let known = sources.iter().any(|s| s.name == source && !s.removed);
+        let wishes = self.wishes.as_ref().filter(|_| known);
+        let wishes = wishes.ok_or(Denial::Unauthorized)?;
+        let secret = self
+            .storage
+            .secret(source, "hook")
+            .map_err(Denial::Failed)?;
+        let secret = secret.filter(|secret| secret.len() >= 32);
+        let secret = secret.ok_or(Denial::Unauthorized)?;
+        let signature = signature.strip_prefix("sha256=").unwrap_or(signature);
+        if !crate::view::signed(secret.as_bytes(), body, signature) {
+            return Err(Denial::Unauthorized);
         }
-        Ok(())
+        wishes
+            .send(source.to_owned())
+            .map_err(|_| Denial::Failed(t!("fetch-lost")))
     }
 
     /// What nobody wanted for a long time makes room.
@@ -595,7 +645,11 @@ mod tests {
     fn desk(dir: &std::path::Path) -> Desk {
         let data = storage::prepare(&dir.join("data")).unwrap();
         let storage = Storage::open(&data).unwrap();
-        Desk::new(storage, LimitsConfig::default(), UploadsConfig::default())
+        let uploads = UploadsConfig {
+            enabled: true,
+            ..UploadsConfig::default()
+        };
+        Desk::new(storage, LimitsConfig::default(), uploads, None)
     }
 
     fn token(desk: &mut Desk, right: &str) -> String {

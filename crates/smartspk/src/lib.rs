@@ -10,7 +10,11 @@ pub mod config;
 pub mod conn;
 pub mod doctor;
 pub mod feed;
+#[cfg(unix)]
+pub mod fetch;
 pub mod i18n;
+#[cfg(unix)]
+pub mod import;
 #[cfg(unix)]
 pub mod intake;
 #[cfg(unix)]

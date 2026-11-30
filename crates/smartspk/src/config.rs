@@ -42,6 +42,8 @@ pub struct Config {
     pub limits: LimitsConfig,
     /// Packages sent over the network. Off unless it is switched on.
     pub uploads: UploadsConfig,
+    /// Packages taken over from other servers. Off unless it is switched on.
+    pub imports: ImportsConfig,
     /// Language of log messages (`en`, `de`).
     pub language: Option<String>,
 }
@@ -64,6 +66,7 @@ impl Default for Config {
             rescan_seconds: None,
             limits: LimitsConfig::default(),
             uploads: UploadsConfig::default(),
+            imports: ImportsConfig::default(),
             language: None,
         }
     }
@@ -143,6 +146,31 @@ impl Default for UploadsConfig {
             max_total_bytes: 50 * 1024 * 1024 * 1024,
             min_free_bytes: 1024 * 1024 * 1024,
         }
+    }
+}
+
+/// Whether other servers are asked for releases, and how often.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ImportsConfig {
+    pub enabled: bool,
+    /// Minutes between two looks. 0: only when a webhook asks for it.
+    pub every_minutes: u32,
+}
+
+impl Default for ImportsConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            every_minutes: 60,
+        }
+    }
+}
+
+impl ImportsConfig {
+    pub fn every(&self) -> Option<std::time::Duration> {
+        (self.every_minutes > 0)
+            .then(|| std::time::Duration::from_secs(u64::from(self.every_minutes) * 60))
     }
 }
 
@@ -251,17 +279,21 @@ impl Config {
 
     fn check_uploads(&self) -> Result<(), String> {
         let uploads = &self.uploads;
-        if !uploads.enabled {
+        if !uploads.enabled && !self.imports.enabled {
             return Ok(());
         }
         if self.data.is_none() {
             return Err(t!("config-uploads-data"));
         }
+        if (1..5).contains(&self.imports.every_minutes) {
+            return Err(t!("config-imports-often"));
+        }
         // A token that travels readable is a stolen token.
-        if self
-            .public_url
-            .as_deref()
-            .is_some_and(|url| !url.starts_with("https://"))
+        if uploads.enabled
+            && self
+                .public_url
+                .as_deref()
+                .is_some_and(|url| !url.starts_with("https://"))
             && !uploads.allow_http
         {
             return Err(t!("config-uploads-http"));
@@ -326,7 +358,7 @@ fn overlap(a: &Path, b: &Path) -> bool {
 }
 
 /// An `http(s)` origin with an optional path, without credentials or query.
-fn valid_url(url: &str) -> bool {
+pub fn valid_url(url: &str) -> bool {
     let Some(rest) = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))

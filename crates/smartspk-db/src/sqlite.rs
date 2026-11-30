@@ -10,7 +10,8 @@ use rusqlite::config::DbConfig;
 use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension as _, TransactionBehavior};
 
 use crate::{
-    Channel, Database, DbError, Draft, Event, Feed, Key, Release, Seen, Stamp, Token, Waiting,
+    Channel, Database, DbError, Draft, Event, Feed, Imported, Key, Release, Seen, Source, Stamp,
+    Token, Waiting,
 };
 
 /// Name of the file in the data folder.
@@ -161,6 +162,37 @@ const STEPS: &[&str] = &[
     CREATE TRIGGER feed_key_is_not_revived BEFORE UPDATE OF revoked ON feed_key
         WHEN OLD.revoked = 1 AND NEW.revoked <> 1
         BEGIN SELECT RAISE(ABORT, 'revoked keys stay revoked'); END;
+",
+    "
+    CREATE TABLE source (
+        name TEXT PRIMARY KEY CHECK (name <> ''),
+        kind TEXT NOT NULL CHECK (kind IN ('github', 'forgejo', 'gitea')),
+        base TEXT NOT NULL CHECK (base LIKE 'https://%'),
+        repository TEXT NOT NULL CHECK (repository <> ''),
+        pattern TEXT NOT NULL,
+        prereleases TEXT NOT NULL CHECK (prereleases IN ('skip', 'stable', 'beta', 'canary')),
+        newest INTEGER NOT NULL CHECK (newest > 0),
+        networks TEXT NOT NULL,
+        removed INTEGER NOT NULL CHECK (removed IN (0, 1))
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE imported (
+        id INTEGER PRIMARY KEY,
+        source TEXT NOT NULL REFERENCES source (name),
+        asset TEXT NOT NULL CHECK (asset <> ''),
+        name TEXT NOT NULL,
+        outcome TEXT NOT NULL,
+        time INTEGER NOT NULL,
+        UNIQUE (source, asset)
+    ) STRICT;
+    CREATE TRIGGER source_stays BEFORE DELETE ON source
+        BEGIN SELECT RAISE(ABORT, 'sources are never deleted'); END;
+    CREATE TRIGGER source_is_fixed
+        BEFORE UPDATE OF name, kind, base, repository, pattern, prereleases, newest, networks
+        ON source
+        BEGIN SELECT RAISE(ABORT, 'sources are never changed'); END;
+    CREATE TRIGGER source_is_not_revived BEFORE UPDATE OF removed ON source
+        WHEN OLD.removed = 1 AND NEW.removed <> 1
+        BEGIN SELECT RAISE(ABORT, 'removed sources stay removed'); END;
 ",
 ];
 
@@ -431,6 +463,33 @@ fn insert_release(db: &Connection, release: &Release, record: &[u8]) -> Result<(
     Ok(())
 }
 
+fn insert_token(db: &Connection, token: &Token) -> Result<(), DbError> {
+    let used: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM token WHERE name = ?1)",
+        [&token.name],
+        |row| row.get(0),
+    )?;
+    if used {
+        return Err(DbError::NameTaken);
+    }
+    db.execute(
+        "INSERT INTO token
+         (name, hash, rights, packages, networks, created, expires, revoked)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        (
+            &token.name,
+            &token.hash,
+            token.rights.join(" "),
+            token.packages.join(" "),
+            token.networks.join(" "),
+            token.created,
+            token.expires,
+            token.revoked,
+        ),
+    )?;
+    Ok(())
+}
+
 fn words(text: &str) -> Vec<String> {
     text.split_whitespace().map(str::to_owned).collect()
 }
@@ -625,29 +684,7 @@ impl Database for Sqlite {
 
     fn add_token(&mut self, token: &Token, draft: &Draft) -> Result<(), DbError> {
         self.write(|db| {
-            let used: bool = db.query_row(
-                "SELECT EXISTS (SELECT 1 FROM token WHERE name = ?1)",
-                [&token.name],
-                |row| row.get(0),
-            )?;
-            if used {
-                return Err(DbError::NameTaken);
-            }
-            db.execute(
-                "INSERT INTO token
-                 (name, hash, rights, packages, networks, created, expires, revoked)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                (
-                    &token.name,
-                    &token.hash,
-                    token.rights.join(" "),
-                    token.packages.join(" "),
-                    token.networks.join(" "),
-                    token.created,
-                    token.expires,
-                    token.revoked,
-                ),
-            )?;
+            insert_token(db, token)?;
             append(db, draft)
         })
     }
@@ -871,6 +908,108 @@ impl Database for Sqlite {
             if changed != 1 {
                 return Err(DbError::Missing);
             }
+            append(db, draft)
+        })
+    }
+
+    fn add_source(&mut self, source: &Source, token: &Token, draft: &Draft) -> Result<(), DbError> {
+        self.write(|db| {
+            let used: bool = db.query_row(
+                "SELECT EXISTS (SELECT 1 FROM source WHERE name = ?1)",
+                [&source.name],
+                |row| row.get(0),
+            )?;
+            if used {
+                return Err(DbError::NameTaken);
+            }
+            insert_token(db, token)?;
+            db.execute(
+                "INSERT INTO source VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                (
+                    &source.name,
+                    &source.kind,
+                    &source.base,
+                    &source.repository,
+                    &source.pattern,
+                    &source.prereleases,
+                    source.newest,
+                    source.networks.join(" "),
+                    source.removed,
+                ),
+            )?;
+            append(db, draft)
+        })
+    }
+
+    fn sources(&mut self) -> Result<Vec<Source>, DbError> {
+        let mut query = self.db.prepare(
+            "SELECT name, kind, base, repository, pattern, prereleases, newest, networks, removed
+             FROM source ORDER BY name",
+        )?;
+        let rows = query.query_map([], |row| {
+            Ok(Source {
+                name: row.get(0)?,
+                kind: row.get(1)?,
+                base: row.get(2)?,
+                repository: row.get(3)?,
+                pattern: row.get(4)?,
+                prereleases: row.get(5)?,
+                newest: row.get(6)?,
+                networks: words(&row.get::<_, String>(7)?),
+                removed: row.get(8)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn remove_source(&mut self, name: &str, token: &str, draft: &Draft) -> Result<(), DbError> {
+        self.write(|db| {
+            let changed = db.execute(
+                "UPDATE source SET removed = 1 WHERE name = ?1 AND removed = 0",
+                [name],
+            )?;
+            if changed != 1 {
+                return Err(DbError::Missing);
+            }
+            db.execute("UPDATE token SET revoked = 1 WHERE name = ?1", [token])?;
+            append(db, draft)
+        })
+    }
+
+    fn imported(&mut self, source: &str) -> Result<Vec<Imported>, DbError> {
+        let mut query = self.db.prepare(
+            "SELECT source, asset, name, outcome, time FROM imported WHERE source = ?1 ORDER BY id",
+        )?;
+        let rows = query.query_map([source], |row| {
+            Ok(Imported {
+                source: row.get(0)?,
+                asset: row.get(1)?,
+                name: row.get(2)?,
+                outcome: row.get(3)?,
+                time: row.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn remember_import(&mut self, one: &Imported) -> Result<(), DbError> {
+        self.write(|db| {
+            let added = db.execute(
+                "INSERT OR IGNORE INTO imported (source, asset, name, outcome, time)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                (&one.source, &one.asset, &one.name, &one.outcome, one.time),
+            )?;
+            if added == 1 {
+                Ok(())
+            } else {
+                Err(DbError::NameTaken)
+            }
+        })
+    }
+
+    fn forget_imports(&mut self, source: &str, draft: &Draft) -> Result<(), DbError> {
+        self.write(|db| {
+            db.execute("DELETE FROM imported WHERE source = ?1", [source])?;
             append(db, draft)
         })
     }

@@ -3,7 +3,7 @@
 [Deutsch](../de/threat-model.md)
 
 What smartspk protects, against whom, and where the protection ends. Failures
-without an attacker are in the [FMEA](fmea.md). Written for version 0.4; it is
+without an attacker are in the [FMEA](fmea.md). Written for version 0.5; it is
 reviewed before every minor version.
 
 ## What is worth protecting
@@ -40,6 +40,10 @@ whoever may write to the folder or, as its owner, to the data folder.
 | Elevation of privilege | Upload under the name of a foreign package | Names only from whoever runs the server, names of Synology refused |
 | Information disclosure | Private packages in a list, a link, an icon or the page for browsers | Feed and channel are checked for each of them; links are signed and bound to package, key, network and time |
 | Information disclosure | Key of a private feed in a log | Nothing logs addresses; links do not contain it; keys can be revoked one by one |
+| Information disclosure | Asking another server reaches something in one's own network | Only public addresses unless others are named, checked after the name was looked up and for every redirect |
+| Information disclosure | Access token of a source | Only to its own server over verified TLS, in a file of its own, in no backup |
+| Spoofing | Forged webhook | Signature with a secret per source; the content is not used |
+| Elevation of privilege | Answer of another server takes over the process | It has the network and nothing else; what it brings is examined and waits |
 | Information disclosure | Files outside of the folder | No links, no paths from requests, file sandbox |
 | Spoofing | Foreign user on a Unix socket | Access rights from the start, the kernel names the user, nobody stands for strangers |
 | Information disclosure | Assistant reads foreign files | Released folders only, uniform answers |
@@ -66,6 +70,10 @@ whoever may write to the folder or, as its owner, to the data folder.
   and a release.
 - **Whoever has the address of a private feed** sees it, until its key is revoked. A proxy
   that logs addresses logs keys, see [Private feeds](feeds.md).
+- **Whoever takes over the account of a source** can make packages wait. Whether they are
+  released is up to a person. Attestations are checked from 0.7 on.
+- **The process that asks other servers** may read `/etc`, because looking up names takes
+  that. Nothing secret that belongs to smartspk is there.
 - **A server that was taken over** sees tokens that pass through it and can use them.
   It gets nothing from the quarantine, and nothing without a token.
 - **Assistants** can be influenced by texts in packages, see [MCP](mcp.md).

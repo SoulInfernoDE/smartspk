@@ -7,6 +7,14 @@ Patch-Versionen bringen nur Korrekturen.
 
 ## Unveröffentlicht
 
+## 0.5.0
+
+- Releases aus GitHub, Forgejo und Gitea werden in die Quarantäne übernommen, regelmäßig
+  oder per Webhook, ab Werk aus: `source`, `imports`.
+- Ein eigener Prozess spricht mit anderen Servern. Er hat keine Dateien und keine
+  Datenbank.
+- TLS mit rustls ist eingebaut, mit Mozillas Liste der Zertifizierungsstellen.
+
 ## 0.4.0
 
 - Kanäle `stable`, `beta` und `canary` unter eigenen Adressen: `--channel`, `move` und

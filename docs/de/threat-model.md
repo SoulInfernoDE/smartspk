@@ -3,7 +3,7 @@
 [English](../en/threat-model.md)
 
 Was smartspk schützt, vor wem, und wo der Schutz endet. Fehler ohne Angreifer
-stehen in der [FMEA](fmea.md). Geschrieben für Version 0.4; es wird vor jeder
+stehen in der [FMEA](fmea.md). Geschrieben für Version 0.5; es wird vor jeder
 Minor-Version überprüft.
 
 ## Was schützenswert ist
@@ -41,6 +41,10 @@ den Ordner oder, als dessen Besitzer, in den Datenordner schreiben darf.
 | Rechteausweitung | Upload unter dem Namen eines fremden Pakets | Namen nur vom Betreiber, Namen von Synology werden abgelehnt |
 | Offenlegung | Private Pakete in einer Liste, einem Link, einem Symbol oder der Seite für Browser | Feed und Kanal werden für jedes davon geprüft; Links sind signiert und an Paket, Schlüssel, Netz und Zeit gebunden |
 | Offenlegung | Schlüssel eines privaten Feeds in einem Log | Nichts protokolliert Adressen; Links enthalten ihn nicht; Schlüssel sind einzeln widerrufbar |
+| Offenlegung | Das Fragen eines anderen Servers erreicht etwas im eigenen Netz | Nur öffentliche Adressen, sofern keine anderen genannt sind, geprüft nach dem Nachschlagen des Namens und bei jeder Weiterleitung |
+| Offenlegung | Zugriffstoken einer Quelle | Nur an den eigenen Server über geprüftes TLS, in einer eigenen Datei, in keinem Backup |
+| Vortäuschung | Gefälschter Webhook | Signatur mit einem Geheimnis je Quelle; der Inhalt wird nicht verwendet |
+| Rechteausweitung | Antwort eines anderen Servers übernimmt den Prozess | Er hat das Netz und sonst nichts; was er bringt, wird geprüft und wartet |
 | Offenlegung | Dateien außerhalb des Ordners | Keine Verknüpfungen, keine Pfade aus Anfragen, Datei-Sandbox |
 | Vortäuschung | Fremder Benutzer an einem Unix-Socket | Rechte von Anfang an, der Kernel nennt den Benutzer, niemand steht für Fremde |
 | Offenlegung | Assistent liest fremde Dateien | Nur freigegebene Ordner, einheitliche Antworten |
@@ -68,6 +72,10 @@ den Ordner oder, als dessen Besitzer, in den Datenordner schreiben darf.
 - **Wer die Adresse eines privaten Feeds hat,** sieht ihn, bis ihr Schlüssel widerrufen
   ist. Ein Proxy, der Adressen protokolliert, protokolliert Schlüssel, siehe
   [Private Feeds](feeds.md).
+- **Wer das Konto einer Quelle übernimmt,** kann Pakete warten lassen. Ob sie freigegeben
+  werden, entscheidet ein Mensch. Attestierungen werden ab 0.7 geprüft.
+- **Der Prozess, der andere Server fragt,** darf `/etc` lesen, weil das Nachschlagen von
+  Namen es braucht. Nichts Geheimes von smartspk liegt dort.
 - **Ein übernommener Server** sieht Tokens, die ihn durchlaufen, und kann sie benutzen.
   Aus der Quarantäne bekommt er nichts, und ohne Token nichts.
 - **Assistenten** können durch Texte in Paketen beeinflusst werden, siehe

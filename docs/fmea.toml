@@ -611,7 +611,7 @@ since = "0.5.0"
 severity = 8
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 2, detection = 2 }
-tests = []
+tests = ["crates/smartspk/tests/imports.rs::private_networks_are_out_of_reach_unless_named", "crates/smartspk/src/fetch.rs::only_the_public_network_is_reachable", "crates/smartspk/src/fetch.rs::only_https_addresses_without_login_are_used"]
 en = { failure = "Fetching reaches internal services (SSRF)", effect = "Internal services exposed", cause = "Redirect, changing DNS answer", measure = "Address checked after resolution and kept, private networks only if named" }
 de = { failure = "Abruf erreicht interne Dienste (SSRF)", effect = "Interne Dienste offengelegt", cause = "Weiterleitung, wechselnde DNS-Antwort", measure = "Adresse nach Auflösung geprüft und festgehalten, private Netze nur ausdrücklich" }
 
@@ -624,6 +624,66 @@ after = { occurrence = 2, detection = 4 }
 tests = []
 en = { failure = "A source release was taken over", effect = "Malicious code is imported", cause = "Account of the source stolen", measure = "Same check and release as uploads, attestation can be required" }
 de = { failure = "Übernommenes Quell-Release", effect = "Schadcode wird eingespielt", cause = "Konto der Quelle gestohlen", measure = "Gleiche Prüfung und Freigabe wie beim Upload, Attestierung erzwingbar" }
+
+[[area.row]]
+id = "Q3"
+since = "0.5.0"
+severity = 9
+before = { occurrence = 4, detection = 7 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/imports.rs::the_access_token_does_not_follow_a_redirect", "crates/smartspk/tests/imports.rs::the_access_token_stays_with_its_server", "crates/smartspk/tests/imports.rs::only_https_to_a_server_that_can_prove_who_it_is", "crates/smartspk/src/fetch.rs::an_own_authority_replaces_the_usual_ones"]
+en = { failure = "An access token reaches somebody else", effect = "Foreign access to private repositories", cause = "Redirect to another server, unverified certificate, logged or backed up", measure = "Sent only to the host and port it is for, only over verified TLS; kept in a file of its own and in no output" }
+de = { failure = "Ein Zugriffstoken gelangt an andere", effect = "Fremder Zugriff auf private Repositories", cause = "Weiterleitung zu einem anderen Server, ungeprüftes Zertifikat, protokolliert oder gesichert", measure = "Geht nur an Host und Port, für die es ist, nur über geprüftes TLS; liegt in einer eigenen Datei und in keiner Ausgabe" }
+
+[[area.row]]
+id = "Q4"
+since = "0.5.0"
+severity = 8
+before = { occurrence = 4, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/imports.rs::a_webhook_has_its_source_asked_and_nothing_else", "crates/smartspk/tests/imports.rs::guessing_signatures_is_stopped_early", "crates/smartspk/src/view.rs::the_signature_is_hmac_sha256"]
+en = { failure = "A forged webhook has something imported", effect = "Foreign package, load on other servers", cause = "Signature not checked, or content believed", measure = "HMAC compared in constant time, content unused, a pause between two looks, limits for attempts" }
+de = { failure = "Ein gefälschter Webhook lässt etwas importieren", effect = "Fremdes Paket, Last auf anderen Servern", cause = "Signatur nicht geprüft oder Inhalt geglaubt", measure = "HMAC in konstanter Zeit verglichen, Inhalt ungenutzt, Pause zwischen zwei Blicken, Grenzen für Versuche" }
+
+[[area.row]]
+id = "Q5"
+since = "0.5.0"
+severity = 7
+before = { occurrence = 5, detection = 5 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk/tests/imports.rs::a_server_that_behaves_badly_achieves_nothing", "crates/smartspk/tests/imports.rs::something_passing_is_tried_again", "crates/smartspk/tests/imports.rs::what_a_source_may_bring_is_limited"]
+en = { failure = "The other server answers with nonsense or without end", effect = "Memory or disk fills up, process hangs", cause = "No limits, answers believed", measure = "Limits for lists, files, time, speed and redirects; size and checksum have to be as announced" }
+de = { failure = "Der andere Server antwortet mit Unsinn oder ohne Ende", effect = "Speicher oder Platte läuft voll, Prozess hängt", cause = "Keine Grenzen, Antworten geglaubt", measure = "Grenzen für Listen, Dateien, Zeit, Tempo und Weiterleitungen; Größe und Prüfsumme müssen der Ankündigung entsprechen" }
+
+[[area.row]]
+id = "Q6"
+since = "0.5.0"
+severity = 5
+before = { occurrence = 6, detection = 5 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk/tests/imports.rs::releases_are_taken_over_into_the_quarantine_and_only_once", "crates/smartspk/tests/imports.rs::sources_are_asked_regularly_and_unchanged_lists_cost_nothing", "crates/smartspk/src/import.rs::a_list_counts_as_known_only_when_everything_is_done"]
+en = { failure = "The same file is fetched again and again", effect = "Wear, traffic, blocked by the other server", cause = "What was rejected is not remembered", measure = "Every file is remembered with what became of it; unchanged lists are recognized; asking writes nothing" }
+de = { failure = "Dieselbe Datei wird immer wieder geholt", effect = "Verschleiß, Datenverkehr, Sperre durch den anderen Server", cause = "Abgelehntes wird nicht gemerkt", measure = "Jede Datei wird mit ihrem Ergebnis gemerkt; unveränderte Listen werden erkannt; Fragen schreibt nichts" }
+
+[[area.row]]
+id = "Q7"
+since = "0.5.0"
+severity = 10
+before = { occurrence = 3, detection = 7 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/imports.rs::the_process_with_the_network_has_nothing_else", "crates/smartspk/src/import.rs::a_lying_fetcher_is_not_believed", "crates/smartspk/src/sandbox.rs::the_fetcher_connects_and_does_nothing_else"]
+en = { failure = "The process that asks other servers is taken over", effect = "Data folder manipulated, packages released", cause = "It has more rights than it needs", measure = "A process of its own without files, database and programs; what it brings is examined and waits" }
+de = { failure = "Der Prozess, der andere Server fragt, wird übernommen", effect = "Datenordner manipuliert, Pakete freigegeben", cause = "Er hat mehr Rechte, als er braucht", measure = "Eigener Prozess ohne Dateien, Datenbank und Programme; was er bringt, wird geprüft und wartet" }
+
+[[area.row]]
+id = "Q8"
+since = "0.5.0"
+severity = 9
+before = { occurrence = 4, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/imports.rs::a_revoked_or_removed_source_brings_nothing", "crates/smartspk-db/src/sqlite/tests.rs::sources_cannot_be_changed_even_directly"]
+en = { failure = "A source brings packages it is not for, or goes on after it was removed", effect = "Foreign package under a known name", cause = "Names not bound, or the source can be changed", measure = "Names are fixed in a token of its own; sources cannot be changed or revived" }
+de = { failure = "Eine Quelle bringt Pakete, für die sie nicht gilt, oder läuft nach dem Entfernen weiter", effect = "Fremdes Paket unter bekanntem Namen", cause = "Namen nicht gebunden, oder die Quelle ist änderbar", measure = "Namen stehen fest in einem eigenen Token; Quellen lassen sich weder ändern noch wiederbeleben" }
 
 [[area]]
 en = "Operation"

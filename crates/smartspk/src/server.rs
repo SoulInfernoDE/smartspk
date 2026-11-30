@@ -384,7 +384,9 @@ pub fn router(app: &Arc<App>) -> Router {
         .layer(middleware::from_fn_with_state(Arc::clone(app), guard));
     let feed = protect(feed, REQUEST_TIMEOUT);
     #[cfg(unix)]
-    if app.config.uploads.enabled && app.config.uploads.listen.is_none() {
+    let config = &app.config;
+    #[cfg(unix)]
+    if (config.uploads.enabled || config.imports.enabled) && config.uploads.listen.is_none() {
         return feed.merge(uploads(app));
     }
     feed

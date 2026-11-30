@@ -33,8 +33,16 @@ Schlüssel, mit fremden, widerrufenen und abgelaufenen, aus anderen Netzen, mit 
 veränderten oder für ein anderes Paket gemachten Links, über Symbole, die Seite für
 Browser, den Ordner, gemerkte Antworten, Backups und Logs.
 
+Das Übernehmen von Releases wird gegen einen eigenen Server ausprobiert, der sich gut,
+schlecht und wie ein Angreifer verhält: falsche Zertifikate, Weiterleitungen in andere
+Netze und zu anderen Servern, endlose, kaputte und falsche Antworten, gefälschte Webhooks,
+Dateien, die sich ändern.
+
 ## Von Hand ausprobiert
 
+- **Echte Server nach Releases fragen:** GitHub und Codeberg (Forgejo), und ein Server mit
+  abgelaufenem Zertifikat, der abgelehnt wurde. Ein Paket wurde von einem echten Server noch
+  nicht übernommen.
 - **Das Paket-Zentrum von Virtual DSM 7.4.1:** Liste, Symbole und Filter nach
   Plattform, ausgeschlossener Plattform und DSM-Version; Beta-Kanal;
   Installieren, Aktualisieren und Installieren einer Beta-Version, über die
@@ -45,7 +53,7 @@ Browser, den Ordner, gemerkte Antworten, Backups und Logs.
   und abgewiesenen Benutzern. Dabei fiel ein echter Fehler auf: Mit
   `PrivateUsers=yes` meldet der Kernel alle Fremden als einen Benutzer, und einer
   von ihnen wurde eingelassen.
-- **Das statische amd64-Programm:** 7,6 MB. Mit 300 Paketen zu 1 MB, ohne Symbole,
+- **Das statische amd64-Programm:** 7,6 MB, ab 0.5 mit TLS 9,8 MB. Mit 300 Paketen zu 1 MB, ohne Symbole,
   braucht der Server 6 MB Speicher und der Keeper weitere 6 MB. Der erste Start
   dauert 4 s (0.1.1: 1,4 bis 2,6 s), weil jedes Paket einen eigenen Prozess bekommt;
   ein Neustart mit Datenordner dauert 0,4 s.

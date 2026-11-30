@@ -32,8 +32,14 @@ foreign, revoked and expired ones, from other networks, with links that were cut
 or made for another package, through icons, the page for browsers, the folder, remembered
 answers, backups and logs.
 
+Taking over releases is tried against a server of our own that behaves well, badly and
+like an attacker: wrong certificates, redirects into other networks and to other servers,
+endless, broken and wrong answers, forged webhooks, files that change.
+
 ## Tried by hand
 
+- **Asking real servers for releases:** GitHub and Codeberg (Forgejo), and a server with an
+  expired certificate, which was refused. No package was taken over from a real server yet.
 - **Package Center of Virtual DSM 7.4.1:** list, icons and filtering by platform,
   excluded platform and DSM version; beta channel; installing, updating and
   installing a beta version, through the interfaces Package Center uses. What was
@@ -42,7 +48,7 @@ answers, backups and logs.
   socket activation without any network, and MCP over its socket, with admitted
   and refused users. This uncovered a real mistake: with `PrivateUsers=yes` the
   kernel reports all strangers as one user, and one of them was let in.
-- **The static amd64 program:** 7.6 MB. With 300 packages of 1 MB, without icons, the
+- **The static amd64 program:** 7.6 MB, from 0.5 on 9.8 MB with TLS. With 300 packages of 1 MB, without icons, the
   server needs 6 MB of memory and the keeper another 6 MB. The first start takes 4 s
   (0.1.1: 1.4 to 2.6 s), because every package gets a process of its own; a restart
   with a data folder takes 0.4 s.

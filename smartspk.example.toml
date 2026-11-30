@@ -80,3 +80,11 @@ min_free_bytes = 1073741824
 
 # Accept tokens although public_url is not https. They can then be read on the way.
 # allow_http = false
+
+# Releases of other servers, taken over into the same quarantine. smartspk then
+# connects to them. Needs a data folder. See docs/en/sources.md.
+[imports]
+enabled = false
+
+# Minutes between two looks, at least 5. 0: only when a webhook asks for it.
+every_minutes = 60

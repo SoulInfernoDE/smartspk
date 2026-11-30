@@ -146,6 +146,89 @@ fn feed_command() -> Command {
         )
 }
 
+/// Other servers whose releases are taken over.
+fn source_command() -> Command {
+    let name = || Arg::new("name").required(true).help(t!("cli-source-name"));
+    let file = |name: &'static str, help: &str| path_arg(name, help).long(name);
+    Command::new("source")
+        .about(t!("cli-source"))
+        .subcommand_required(true)
+        .arg_required_else_help(true)
+        .subcommand(
+            storage_command("add", "cli-source-add")
+                .arg(name())
+                .arg(
+                    Arg::new("kind")
+                        .long("kind")
+                        .required(true)
+                        .value_parser(PossibleValuesParser::new(["github", "forgejo", "gitea"]))
+                        .help(t!("cli-source-kind")),
+                )
+                .arg(Arg::new("url").long("url").help(t!("cli-source-url")))
+                .arg(
+                    Arg::new("repository")
+                        .long("repository")
+                        .required(true)
+                        .help(t!("cli-source-repository")),
+                )
+                .arg(
+                    Arg::new("packages")
+                        .long("package")
+                        .action(ArgAction::Append)
+                        .required(true)
+                        .help(t!("cli-token-package")),
+                )
+                .arg(
+                    Arg::new("files")
+                        .long("files")
+                        .default_value("*.spk")
+                        .help(t!("cli-source-files")),
+                )
+                .arg(
+                    Arg::new("prereleases")
+                        .long("prereleases")
+                        .value_parser(PossibleValuesParser::new([
+                            "skip", "stable", "beta", "canary",
+                        ]))
+                        .default_value("skip")
+                        .help(t!("cli-source-prereleases")),
+                )
+                .arg(
+                    Arg::new("newest")
+                        .long("newest")
+                        .value_parser(value_parser!(u32).range(1..=30))
+                        .default_value("3")
+                        .help(t!("cli-source-newest")),
+                )
+                .arg(file("token-file", "cli-source-token"))
+                .arg(file("ca-file", "cli-source-ca"))
+                .arg(
+                    Arg::new("networks")
+                        .long("allow-network")
+                        .action(ArgAction::Append)
+                        .help(t!("cli-source-network")),
+                )
+                .arg(
+                    Arg::new("reserved")
+                        .long("allow-reserved")
+                        .action(ArgAction::SetTrue)
+                        .help(t!("cli-token-reserved")),
+                ),
+        )
+        .subcommand(storage_command("list", "cli-source-list").arg(plain_format_arg()))
+        .subcommand(
+            storage_command("show", "cli-source-show")
+                .arg(name())
+                .arg(plain_format_arg()),
+        )
+        .subcommand(
+            storage_command("check", "cli-source-check")
+                .arg(Arg::new("name").help(t!("cli-source-name"))),
+        )
+        .subcommand(storage_command("forget", "cli-source-forget").arg(name()))
+        .subcommand(storage_command("remove", "cli-source-remove").arg(name()))
+}
+
 /// Who may do what over the network.
 fn token_command() -> Command {
     let many = |name: &'static str, long: &'static str, help: &str| {
@@ -318,6 +401,7 @@ fn cli() -> Command {
             release_args(storage_command("move", "cli-move")).arg(channel_arg().required(true)),
         )
         .subcommand(feed_command())
+        .subcommand(source_command())
         .subcommand(release_args(storage_command("unyank", "cli-unyank")))
         .subcommand(storage_command("waiting", "cli-waiting").arg(plain_format_arg()))
         .subcommand(
@@ -349,6 +433,7 @@ fn cli() -> Command {
         )
         // Started by the program itself.
         .subcommand(Command::new("keeper").hide(true))
+        .subcommand(Command::new("fetch").hide(true))
         .subcommand(
             Command::new("check").hide(true).arg(
                 Arg::new("max-bytes")
@@ -438,6 +523,18 @@ fn main() -> ExitCode {
             log_to_stderr();
             Ok(smartspk::keeper::run())
         }
+        #[cfg(unix)]
+        Some(("fetch", _)) => Ok(smartspk::fetch::run()),
+        #[cfg(unix)]
+        Some(("source", args)) => match args.subcommand() {
+            Some(("add", args)) => store::add_source(args),
+            Some(("list", args)) => store::list_sources(args),
+            Some(("show", args)) => store::show_source(args),
+            Some(("check", args)) => store::check_sources(args),
+            Some(("forget", args)) => store::forget_source(args),
+            Some(("remove", args)) => store::remove_source(args),
+            _ => Ok(ExitCode::from(2)),
+        },
         Some(("check", args)) => Ok(check::run(
             args.get_one::<u64>("max-bytes").copied().unwrap_or(0),
         )),
@@ -706,7 +803,8 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
         sockets.push((socket, address));
     }
     let mut upload_sockets = Vec::new();
-    if let (true, Some(listen)) = (config.uploads.enabled, &config.uploads.listen) {
+    let used = config.uploads.enabled || config.imports.enabled;
+    if let (true, Some(listen)) = (used, &config.uploads.listen) {
         for socket in listen::bind(listen, config.socket_mode)? {
             let address = socket.address().map_err(|error| error.to_string())?;
             upload_sockets.push((socket, address));
@@ -718,7 +816,8 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
         folder.as_deref(),
         data.as_deref(),
         &config.limits,
-        Some(&config.uploads).filter(|uploads| uploads.enabled),
+        &config.uploads,
+        &config.imports,
     )?;
     #[cfg(not(unix))]
     let source = smartspk::catalog::Direct(config.limits);

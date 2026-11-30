@@ -76,13 +76,14 @@ fn suite(db: &mut dyn Database) {
     suite_of_tokens(db);
     suite_of_waiting(db);
     suite_of_feeds(db);
+    suite_of_sources(db);
     db.log(&draft("backup")).unwrap();
     let events = db.events(0, 100).unwrap();
     let actions: Vec<_> = events.iter().map(|e| e.draft.action.as_str()).collect();
     let expected = "add add yank token-create token-create token-revoke \
                     upload upload release reject upload \
                     move feed-create feed-create feed-change feed-change key-create key-create \
-                    key-create key-revoke backup";
+                    key-create key-revoke source-add source-remove source-forget backup";
     assert_eq!(actions.join(" "), expected);
     assert_eq!(db.events(2, 1).unwrap()[0].seq, 3);
     db.examine().unwrap();
@@ -242,6 +243,84 @@ fn suite_of_feeds(db: &mut dyn Database) {
     assert_eq!(revoked, [true, false, false]);
     let missing = db.revoke_key("family", "until", &draft("key-revoke"));
     assert!(matches!(missing, Err(DbError::Missing)));
+}
+
+fn source(name: &str) -> Source {
+    Source {
+        name: name.into(),
+        kind: "forgejo".into(),
+        base: "https://git.example.com/api/v1".into(),
+        repository: "team/demo".into(),
+        pattern: "*.spk".into(),
+        prereleases: "beta".into(),
+        newest: 3,
+        networks: vec!["192.0.2.0/24".into()],
+        removed: false,
+    }
+}
+
+fn suite_of_sources(db: &mut dyn Database) {
+    let add = draft("source-add");
+    let demo = source("demo");
+    db.add_source(&demo, &token("source-demo", 50), &add)
+        .unwrap();
+    assert_eq!(db.sources().unwrap(), std::slice::from_ref(&demo));
+    // Neither its name nor that of its token may have been there before, and
+    // then nothing is left of the attempt.
+    let again = db.add_source(&demo, &token("source-x", 51), &add);
+    assert!(matches!(again, Err(DbError::NameTaken)));
+    let again = db.add_source(&source("other"), &token("source-demo", 52), &add);
+    assert!(matches!(again, Err(DbError::NameTaken)));
+    assert_eq!(db.sources().unwrap().len(), 1);
+    assert_eq!(db.token(&"33".repeat(32)).unwrap(), None);
+    let one = |asset: &str| Imported {
+        source: "demo".into(),
+        asset: asset.into(),
+        name: "a.spk".into(),
+        outcome: "waits".into(),
+        time: 7,
+    };
+    db.remember_import(&one("1 5")).unwrap();
+    db.remember_import(&one("2 5")).unwrap();
+    let again = db.remember_import(&one("1 5"));
+    assert!(matches!(again, Err(DbError::NameTaken)));
+    assert_eq!(db.imported("demo").unwrap(), [one("1 5"), one("2 5")]);
+    assert_eq!(db.imported("unknown").unwrap(), []);
+    db.remove_source("demo", "source-demo", &draft("source-remove"))
+        .unwrap();
+    assert!(db.sources().unwrap()[0].removed);
+    assert!(db.token(&"32".repeat(32)).unwrap().unwrap().revoked);
+    for missing in ["demo", "unknown"] {
+        let gone = db.remove_source(missing, "source-demo", &draft("source-remove"));
+        assert!(matches!(gone, Err(DbError::Missing)));
+    }
+    db.forget_imports("demo", &draft("source-forget")).unwrap();
+    assert_eq!(db.imported("demo").unwrap(), []);
+}
+
+#[test]
+fn sources_cannot_be_changed_even_directly() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Sqlite::open(dir.path()).unwrap();
+    let add = draft("source-add");
+    db.add_source(&source("demo"), &token("source-demo", 1), &add)
+        .unwrap();
+    db.remove_source("demo", "source-demo", &draft("source-remove"))
+        .unwrap();
+    for attempt in [
+        "DELETE FROM source",
+        "UPDATE source SET removed = 0",
+        "UPDATE source SET base = 'https://evil.example.com'",
+        "UPDATE source SET repository = 'evil/demo'",
+        "UPDATE source SET networks = '0.0.0.0/0'",
+        "INSERT INTO source VALUES ('x', 'svn', 'https://x', 'a/b', '', 'skip', 1, '', 0)",
+        "INSERT INTO source VALUES ('x', 'gitea', 'http://x', 'a/b', '', 'skip', 1, '', 0)",
+        "INSERT INTO source VALUES ('x', 'gitea', 'https://x', 'a/b', '', 'x', 1, '', 0)",
+        "INSERT INTO imported VALUES (1, 'unknown', 'a', 'a', 'a', 0)",
+    ] {
+        assert!(db.db.execute_batch(attempt).is_err(), "{attempt}");
+    }
+    db.examine().unwrap();
 }
 
 #[test]
@@ -685,6 +764,8 @@ fn published_steps_are_never_changed() {
         "f32b34a6c56b583f1b04033fabca48870b9d7ed2bd702156070a9ec25c276a88",
         // 0.4.0
         "965e1d1d0b5e3464d51229a10f06ad528f7c2e35089fc95f5fa44c8fb0d493f2",
+        // 0.5.0
+        "1927b94ef95a6f6ac740ce14491df16359f6e87c5312115f8ce1b3f346a73692",
     ];
     assert_eq!(STEPS.len(), published.len());
     for (step, expected) in STEPS.iter().zip(published) {

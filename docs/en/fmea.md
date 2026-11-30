@@ -10,7 +10,7 @@ Priority is *high* if S ≥ 9 and (O ≥ 3 or D ≥ 5), or if RPN ≥ 125; *medi
 
 **All ratings are estimates.** They order the work and prove nothing. They are reviewed before every minor version and after every incident.
 
-Without measures high / medium / low: 66 / 9 / 0. With measures: 0 / 5 / 70.
+Without measures high / medium / low: 72 / 9 / 0. With measures: 0 / 5 / 76.
 
 ## Upload
 
@@ -108,8 +108,14 @@ Without measures high / medium / low: 66 / 9 / 0. With measures: 0 / 5 / 70.
 
 | ID | Failure → effect | Cause | S | O·D | RPN | Measure | Tests | Since | O·D | RPN |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Q1 | Fetching reaches internal services (SSRF) → Internal services exposed | Redirect, changing DNS answer | 8 | 4·6 | **192** high | Address checked after resolution and kept, private networks only if named | – | 0.5.0 | 2·2 | **32** low |
+| Q1 | Fetching reaches internal services (SSRF) → Internal services exposed | Redirect, changing DNS answer | 8 | 4·6 | **192** high | Address checked after resolution and kept, private networks only if named | `private_networks_are_out_of_reach_unless_named`, `only_the_public_network_is_reachable`, `only_https_addresses_without_login_are_used` | 0.5.0 | 2·2 | **32** low |
 | Q2 | A source release was taken over → Malicious code is imported | Account of the source stolen | 10 | 3·8 | **240** high | Same check and release as uploads, attestation can be required | – | 0.7.0 | 2·4 | **80** medium |
+| Q3 | An access token reaches somebody else → Foreign access to private repositories | Redirect to another server, unverified certificate, logged or backed up | 9 | 4·7 | **252** high | Sent only to the host and port it is for, only over verified TLS; kept in a file of its own and in no output | `the_access_token_does_not_follow_a_redirect`, `the_access_token_stays_with_its_server`, `only_https_to_a_server_that_can_prove_who_it_is`, `an_own_authority_replaces_the_usual_ones` | 0.5.0 | 1·2 | **18** low |
+| Q4 | A forged webhook has something imported → Foreign package, load on other servers | Signature not checked, or content believed | 8 | 4·6 | **192** high | HMAC compared in constant time, content unused, a pause between two looks, limits for attempts | `a_webhook_has_its_source_asked_and_nothing_else`, `guessing_signatures_is_stopped_early`, `the_signature_is_hmac_sha256` | 0.5.0 | 1·2 | **16** low |
+| Q5 | The other server answers with nonsense or without end → Memory or disk fills up, process hangs | No limits, answers believed | 7 | 5·5 | **175** high | Limits for lists, files, time, speed and redirects; size and checksum have to be as announced | `a_server_that_behaves_badly_achieves_nothing`, `something_passing_is_tried_again`, `what_a_source_may_bring_is_limited` | 0.5.0 | 2·2 | **28** low |
+| Q6 | The same file is fetched again and again → Wear, traffic, blocked by the other server | What was rejected is not remembered | 5 | 6·5 | **150** high | Every file is remembered with what became of it; unchanged lists are recognized; asking writes nothing | `releases_are_taken_over_into_the_quarantine_and_only_once`, `sources_are_asked_regularly_and_unchanged_lists_cost_nothing`, `a_list_counts_as_known_only_when_everything_is_done` | 0.5.0 | 2·2 | **20** low |
+| Q7 | The process that asks other servers is taken over → Data folder manipulated, packages released | It has more rights than it needs | 10 | 3·7 | **210** high | A process of its own without files, database and programs; what it brings is examined and waits | `the_process_with_the_network_has_nothing_else`, `a_lying_fetcher_is_not_believed`, `the_fetcher_connects_and_does_nothing_else` | 0.5.0 | 1·2 | **20** low |
+| Q8 | A source brings packages it is not for, or goes on after it was removed → Foreign package under a known name | Names not bound, or the source can be changed | 9 | 4·6 | **216** high | Names are fixed in a token of its own; sources cannot be changed or revived | `a_revoked_or_removed_source_brings_nothing`, `sources_cannot_be_changed_even_directly` | 0.5.0 | 1·2 | **18** low |
 
 ## Operation
 

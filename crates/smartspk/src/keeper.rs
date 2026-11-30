@@ -23,7 +23,8 @@ use serde::{Deserialize, Serialize};
 use smartspk_db::{Channel, Feed, Key, Release, Seen, Stamp};
 
 use crate::catalog::{Outcome, Reason, Source, is_spk, open_regular};
-use crate::config::{LimitsConfig, UploadsConfig, explain};
+use crate::config::{ImportsConfig, LimitsConfig, UploadsConfig, explain};
+use crate::import::{Fetcher, Importer};
 use crate::intake::{Desk, Intake};
 use crate::sandbox::Sandbox;
 use crate::storage::{self, Storage};
@@ -46,6 +47,7 @@ enum Request {
         limits: LimitsConfig,
         /// Whether the second connection is used, and how.
         uploads: Option<UploadsConfig>,
+        imports: ImportsConfig,
         language: String,
     },
     Read {
@@ -165,7 +167,8 @@ impl Keeper {
         folder: Option<&Path>,
         data: Option<&Path>,
         limits: &LimitsConfig,
-        uploads: Option<&UploadsConfig>,
+        uploads: &UploadsConfig,
+        imports: &ImportsConfig,
     ) -> Result<(Self, Process, Option<Intake>), String> {
         let program = check::this_program();
         let failed = |error: &std::io::Error| explain(&program, error);
@@ -178,6 +181,7 @@ impl Keeper {
         // Uploads have a connection of their own, so that a slow one does not
         // hold up everything else. It takes the place of standard output, which
         // nobody needs here.
+        let uploads = Some(uploads).filter(|uploads| uploads.enabled || imports.enabled);
         let mut intake = None;
         command.stdout(Stdio::null());
         if uploads.is_some() {
@@ -197,6 +201,7 @@ impl Keeper {
             data: data.map(to_text),
             limits: *limits,
             uploads: uploads.cloned(),
+            imports: *imports,
             language: i18n::language().to_owned(),
         });
         match answer {
@@ -327,6 +332,7 @@ pub fn run() -> ExitCode {
         data,
         limits,
         uploads,
+        imports,
         language,
     })) = receive(&mut stream)
     else {
@@ -335,6 +341,17 @@ pub fn run() -> ExitCode {
     i18n::set_language(&language);
     let folder = folder.as_deref().and_then(to_path);
     let data = data.as_deref().and_then(to_path);
+    // It needs the network, which this process gives up now.
+    let mut fetcher = None;
+    if imports.enabled {
+        match Fetcher::start() {
+            Ok(started) => fetcher = Some(started),
+            Err(message) => {
+                let _ = send(&mut stream, &Answer::Failed(message));
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     let (mut work, sandbox) = match Work::start(folder, data.as_deref(), limits) {
         Ok(started) => started,
         Err(message) => {
@@ -343,11 +360,25 @@ pub fn run() -> ExitCode {
         }
     };
     let mut desk = None;
+    let mut importer = None;
+    let (wish, wishes) = std::sync::mpsc::channel();
+    if let (Some(fetcher), Some(data), Some(uploads)) = (fetcher, &data, &uploads) {
+        match Storage::open(data) {
+            Ok(storage) => {
+                importer = Some(Importer::new(storage, limits, uploads.clone(), fetcher));
+            }
+            Err(message) => {
+                let _ = send(&mut stream, &Answer::Failed(message));
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     if let (Some(uploads), Some(data)) = (uploads, &data) {
         let stdout = std::io::stdout().as_fd().try_clone_to_owned();
         match (stdout, Storage::open(data)) {
             (Ok(stream), Ok(storage)) => {
-                let one = Desk::new(storage, limits, uploads);
+                let wish = importer.as_ref().map(|_| wish);
+                let one = Desk::new(storage, limits, uploads, wish);
                 desk = Some((one, UnixStream::from(stream)));
             }
             (_, Err(message)) => {
@@ -366,6 +397,11 @@ pub fn run() -> ExitCode {
     }
     // Threads inherit the sandbox.
     let desk = desk.map(|(desk, stream)| std::thread::spawn(move || desk.run(stream)));
+    // It only waits for what comes over the network, and is not waited for.
+    if let Some(importer) = importer {
+        let every = imports.every();
+        std::thread::spawn(move || importer.run(&wishes, every));
+    }
     while let Ok(Some(request)) = receive(&mut stream) {
         let answer = work.answer(&request).unwrap_or_else(Answer::Failed);
         if send(&mut stream, &answer).is_err() {

@@ -25,6 +25,7 @@ verweigert smartspk.
 | `smartspk waiting` | Zeigt Uploads; `approve` und `reject` entscheiden, siehe [Uploads](uploads.md) |
 | `smartspk move` | Verschiebt eine Version in einen anderen Kanal, siehe [Kanäle](feeds.md) |
 | `smartspk feed` | Verwaltet private Feeds und ihre Schlüssel |
+| `smartspk source` | Verwaltet andere Server, deren Releases übernommen werden, siehe [Quellen](sources.md) |
 | `smartspk token` | Verwaltet Tokens für Uploads |
 | `smartspk audit` | Zeigt, wer wann was getan hat |
 | `smartspk verify` | Untersucht die Datenbank und liest jedes abgelegte Paket |
@@ -93,8 +94,8 @@ smartspk verify --data ./probe
 smartspk list --data ./probe
 ```
 
-Tokens, Schlüssel privater Feeds und was noch niemand freigegeben hat, gehören nicht zum
-Backup.
+Tokens, Schlüssel privater Feeds, Quellen und was noch niemand freigegeben hat, gehören
+nicht zum Backup.
 
 Jedes Paket wird beim Einspielen erneut geprüft. Eine einzelne Backup-Datei statt
 des Ordners stellt einen älteren Stand her.
@@ -105,6 +106,7 @@ des Ordners stellt einen älteren Stand her.
 |---|---|---|
 | Server | mit dem Netz sprechen, freigegebene Pakete lesen | schreiben, Programme starten, Datenbank oder Quarantäne lesen |
 | Keeper | im Datenordner schreiben, Pakete im Ordner lesen, Tokens prüfen | das Netz benutzen, alles andere |
+| Holen, nur mit `imports` | Verbindungen öffnen, Namen nachschlagen | schreiben, Pakete oder Datenbank lesen, Programme starten |
 | Prüfung, je Paket einer | die eine geöffnete Datei lesen | etwas öffnen, schreiben, das Netz benutzen |
 
 Der Server fragt den Keeper, und keiner glaubt dem anderen blind. Geht der Keeper

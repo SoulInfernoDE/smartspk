@@ -16,7 +16,7 @@ trap 'docker rm -f "$name" >/dev/null 2>&1 || true; docker rmi -f "$name" >/dev/
 
 cat > "$work/Dockerfile" <<DOCKERFILE
 FROM $image
-RUN apt-get update -q && apt-get install -qy --no-install-recommends systemd systemd-sysv curl procps
+RUN apt-get update -q && apt-get install -qy --no-install-recommends systemd systemd-sysv curl procps openssl ca-certificates
 CMD ["/sbin/init"]
 DOCKERFILE
 docker build --tag "$name" "$work" >"$work/build.log" 2>&1 || { cat "$work/build.log" >&2; exit 1; }
@@ -114,6 +114,25 @@ admin approve "$package" "$(sed -E 's/.*"version":"([^"]*)".*/\1/' /root/answer)
 wait_for offered || fail "does not offer what was released"
 [ "$(upload "$(cat /root/token)")" = 409 ] || fail "accepts a version twice"
 admin add /tmp/try.spk
+# Asking another server takes names, TLS and the sandbox of the process for it. Any
+# answer of the server will do; it may have had enough of these questions.
+printf '\n[imports]\nenabled = true\nevery_minutes = 0\n' >> /etc/smartspk/smartspk.toml
+admin source add try --kind github --repository SoulInfernoDE/smartspk --package "$package" > /root/hook
+systemctl restart smartspk
+wait_for offered || fail "does not come back with imports"
+asked=$(admin source check try || true)
+echo "$asked" | grep -qE "Nothing new|answers with" || fail "cannot ask another server: $asked"
+signature=$(printf '{}' | openssl dgst -sha256 -hmac "$(cat /root/hook)" | sed 's/.* //')
+hook() {
+    curl -s -m 20 -o /dev/null -w '%{http_code}' -H "X-Hub-Signature-256: sha256=$1" \
+        --data '{}' http://127.0.0.1:8080/api/hooks/try
+}
+[ "$(hook "$(echo "$signature" | tr 0-9a-f 1-9a-f0)")" = 401 ] || fail "accepts a wrong signature"
+[ "$(hook "$signature")" = 202 ] || fail "refuses a webhook"
+sleep 8
+if journalctl -u smartspk --no-pager | grep -E "try could not be asked" | grep -v "answers with"; then
+    fail "the service cannot ask another server"
+fi
 runuser -u smartspk -- smartspk verify --data /var/lib/smartspk
 if smartspk list --data /var/lib/smartspk; then fail "root writes into the data folder"; fi
 [ "$(stat -c '%a %U' /var/lib/smartspk)" = "700 smartspk" ] || fail "the data folder is open"

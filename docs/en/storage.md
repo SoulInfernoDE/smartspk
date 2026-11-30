@@ -24,6 +24,7 @@ and must not be inside the folder with packages. smartspk refuses anything else.
 | `smartspk waiting` | Shows uploads; `approve` and `reject` decide, see [Uploads](uploads.md) |
 | `smartspk move` | Moves a version into another channel, see [Channels](feeds.md) |
 | `smartspk feed` | Manages private feeds and their keys |
+| `smartspk source` | Manages other servers whose releases are taken over, see [Sources](sources.md) |
 | `smartspk token` | Manages tokens for uploads |
 | `smartspk audit` | Shows who did what and when |
 | `smartspk verify` | Examines the database and reads every stored package |
@@ -88,7 +89,8 @@ smartspk verify --data ./trial
 smartspk list --data ./trial
 ```
 
-Tokens, keys of private feeds and what nobody released yet are not part of a backup.
+Tokens, keys of private feeds, sources and what nobody released yet are not part of a
+backup.
 
 Every package is checked again while it is restored. A single backup file instead
 of the folder restores an older state.
@@ -99,6 +101,7 @@ of the folder restores an older state.
 |---|---|---|
 | Server | talk to the network, read released packages | write, start programs, read the database or the quarantine |
 | Keeper | write in the data folder, read packages in the folder, check tokens | use the network, anything else |
+| Fetch, only with `imports` | open connections, look up names | write, read packages or the database, start programs |
 | Check, one per package | read the one opened file | open anything, write, use the network |
 
 The server asks the keeper, and neither believes the other blindly. If the keeper

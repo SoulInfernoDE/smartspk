@@ -154,6 +154,38 @@ pub struct Token {
     pub revoked: bool,
 }
 
+/// Another server whose releases are taken over.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Source {
+    pub name: String,
+    /// `github`, `forgejo` or `gitea`.
+    pub kind: String,
+    /// Address of the API.
+    pub base: String,
+    pub repository: String,
+    /// Which files are packages, `*` stands for anything.
+    pub pattern: String,
+    /// Channel of what is not finished, or `skip`.
+    pub prereleases: String,
+    /// So many releases are looked at.
+    pub newest: u32,
+    /// Networks besides the public one.
+    pub networks: Vec<String>,
+    pub removed: bool,
+}
+
+/// What became of a file of a release, so that it is not fetched again.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Imported {
+    pub source: String,
+    /// What the other server identifies the file with.
+    pub asset: String,
+    pub name: String,
+    pub outcome: String,
+    /// Seconds since 1970.
+    pub time: i64,
+}
+
 /// An uploaded package that nobody released yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Waiting {
@@ -239,6 +271,19 @@ pub trait Database: fmt::Debug + Send {
     fn keys(&mut self) -> Result<Vec<Key>, DbError>;
     /// Makes a key worthless for good.
     fn revoke_key(&mut self, feed: &str, name: &str, draft: &Draft) -> Result<(), DbError>;
+
+    /// Adds a source together with the token it uploads with. Fails with
+    /// [`DbError::NameTaken`] if there ever was one of this name.
+    fn add_source(&mut self, source: &Source, token: &Token, draft: &Draft) -> Result<(), DbError>;
+    /// All sources, ordered by name.
+    fn sources(&mut self) -> Result<Vec<Source>, DbError>;
+    /// Gives up a source for good, and its token with it.
+    fn remove_source(&mut self, name: &str, token: &str, draft: &Draft) -> Result<(), DbError>;
+    /// What is known about the files of a source, oldest first.
+    fn imported(&mut self, source: &str) -> Result<Vec<Imported>, DbError>;
+    fn remember_import(&mut self, imported: &Imported) -> Result<(), DbError>;
+    /// Forgets what is known, so that everything is looked at again.
+    fn forget_imports(&mut self, source: &str, draft: &Draft) -> Result<(), DbError>;
 
     /// Appends to the audit log.
     fn log(&mut self, draft: &Draft) -> Result<(), DbError>;

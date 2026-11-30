@@ -591,3 +591,231 @@ pub(crate) fn revoke_key(args: &ArgMatches) -> Result<ExitCode, String> {
     print(|out| writeln!(out, "✓ {text}"))?;
     Ok(ExitCode::SUCCESS)
 }
+
+/// What an option names, as text.
+fn read_option(args: &ArgMatches, name: &str) -> Result<Option<String>, String> {
+    let path = args.get_one::<PathBuf>(name);
+    path.map(|path| smartspk::config::read_text(path))
+        .transpose()
+}
+
+#[cfg(unix)]
+pub(crate) fn add_source(args: &ArgMatches) -> Result<ExitCode, String> {
+    let name = text(args, "name");
+    let kind = text(args, "kind");
+    let repository = text(args, "repository");
+    let parts: Vec<&str> = repository.split('/').collect();
+    let dots = |part: &&str| part.chars().all(|c| c == '.');
+    if parts.len() != 2 || parts.iter().any(|part| !token::plain(part) || dots(part)) {
+        return Err(t!("source-bad-repository"));
+    }
+    let given = args
+        .get_one::<String>("url")
+        .map(|url| url.trim_end_matches('/'));
+    let base = match (kind.as_str(), given) {
+        ("github", None) => "https://api.github.com".to_owned(),
+        // GitHub on a server of one's own has its API below the address.
+        ("github", Some(url)) => format!("{url}/api/v3"),
+        (_, Some(url)) => format!("{url}/api/v1"),
+        (_, None) => return Err(t!("source-no-url")),
+    };
+    if !base.starts_with("https://") || !smartspk::config::valid_url(&base) {
+        return Err(t!("source-bad-url"));
+    }
+    let wish = Wish {
+        name: smartspk::import::token_name(&name),
+        rights: vec![token::UPLOAD.to_owned()],
+        packages: texts(args, "packages"),
+        networks: Vec::new(),
+        days: token::MAX_DAYS,
+        reserved: args.get_flag("reserved"),
+    };
+    // Nobody ever learns this one: it only says what the source may bring.
+    let mut token = wish.grant(&Secret::generate()?)?;
+    token.expires = i64::MAX;
+    let source = smartspk_db::Source {
+        name: name.clone(),
+        kind,
+        base,
+        repository,
+        pattern: text(args, "files"),
+        prereleases: text(args, "prereleases"),
+        newest: args.get_one::<u32>("newest").copied().unwrap_or(1),
+        networks: token::networks(&texts(args, "networks"))?,
+        removed: false,
+    };
+    let secret = read_option(args, "token-file")?;
+    let authority = read_option(args, "ca-file")?;
+    if let Some(authority) = &authority {
+        smartspk::fetch::check_authority(authority)?;
+    }
+    let (mut storage, config) = open_storage(args, true, &[], &[])?;
+    let detail = format!("{} {}", source.base, source.repository);
+    let draft = Storage::draft("source-add", name.clone(), detail);
+    let known = storage.db.sources().map_err(|e| storage.explain(&e))?;
+    if known.iter().any(|source| source.name == name) {
+        return Err(t!("source-exists"));
+    }
+    // Left over from an attempt that was interrupted.
+    storage.forget_secrets(&name);
+    let hook = Secret::generate()?;
+    storage.keep_secret(&name, "hook", hook.reveal())?;
+    if let Some(secret) = secret {
+        storage.keep_secret(&name, "token", secret.trim())?;
+    }
+    if let Some(authority) = authority {
+        storage.keep_secret(&name, "ca", &authority)?;
+    }
+    match storage.db.add_source(&source, &token, &draft) {
+        Err(smartspk_db::DbError::NameTaken) => return Err(t!("source-exists")),
+        done => done.map_err(|e| storage.explain(&e))?,
+    }
+    let base = config.base_url().unwrap_or_default();
+    let address = format!("{base}/api/hooks/{name}");
+    let _ = writeln!(
+        std::io::stderr(),
+        "{}",
+        t!("source-added", address = address)
+    );
+    print(|out| writeln!(out, "{}", hook.reveal()))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(unix)]
+fn find_source(storage: &mut Storage, name: &str) -> Result<smartspk_db::Source, String> {
+    let all = storage.db.sources().map_err(|e| storage.explain(&e))?;
+    let found = all.into_iter().find(|source| source.name == name);
+    found.ok_or_else(|| t!("source-missing"))
+}
+
+#[cfg(unix)]
+pub(crate) fn list_sources(args: &ArgMatches) -> Result<ExitCode, String> {
+    let (mut storage, _) = open_storage(args, false, &[], &[])?;
+    let sources = storage.db.sources().map_err(|e| storage.explain(&e))?;
+    let json = wants_json(args);
+    print(|out| {
+        for source in &sources {
+            if json {
+                let line = serde_json::json!({
+                    "name": source.name,
+                    "kind": source.kind,
+                    "base": source.base,
+                    "repository": source.repository,
+                    "files": source.pattern,
+                    "prereleases": source.prereleases,
+                    "newest": source.newest,
+                    "networks": source.networks,
+                    "removed": source.removed,
+                });
+                writeln!(out, "{line}")?;
+                continue;
+            }
+            let (sign, note) = if source.removed {
+                ('–', t!("source-removed-note"))
+            } else {
+                ('✓', String::new())
+            };
+            let (base, repository) = (printable(&source.base), printable(&source.repository));
+            writeln!(
+                out,
+                "{sign} {}: {base} {repository} {note}",
+                printable(&source.name)
+            )?;
+        }
+        Ok(())
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(unix)]
+pub(crate) fn show_source(args: &ArgMatches) -> Result<ExitCode, String> {
+    let (mut storage, _) = open_storage(args, false, &[], &[])?;
+    let source = find_source(&mut storage, &text(args, "name"))?;
+    let all = storage.db.imported(&source.name);
+    let all = all.map_err(|e| storage.explain(&e))?;
+    let json = wants_json(args);
+    print(|out| {
+        for one in &all {
+            if json {
+                let line = serde_json::json!({
+                    "asset": one.asset,
+                    "name": one.name,
+                    "outcome": one.outcome,
+                    "time": one.time,
+                });
+                writeln!(out, "{line}")?;
+            } else {
+                let time = backup::readable_time(one.time);
+                writeln!(
+                    out,
+                    "{time} {}: {}",
+                    printable(&one.name),
+                    printable(&one.outcome)
+                )?;
+            }
+        }
+        Ok(())
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Asks sources now, in this process.
+#[cfg(unix)]
+pub(crate) fn check_sources(args: &ArgMatches) -> Result<ExitCode, String> {
+    use smartspk::import::{Fetcher, Importer};
+    // Before the sandbox, which takes the network away.
+    let fetcher = Fetcher::start()?;
+    let (mut storage, config) = open_storage(args, false, &[], &[])?;
+    let sources = match args.get_one::<String>("name") {
+        Some(name) => vec![find_source(&mut storage, name)?],
+        None => storage.db.sources().map_err(|e| storage.explain(&e))?,
+    };
+    let mut importer = Importer::new(storage, config.limits, config.uploads, fetcher);
+    let mut failed = false;
+    for source in sources.iter().filter(|source| !source.removed) {
+        let name = printable(&source.name);
+        match importer.check(source) {
+            Ok(results) if results.is_empty() => {
+                print(|out| writeln!(out, "✓ {name}: {}", t!("source-nothing-new")))?;
+            }
+            Ok(results) => print(|out| {
+                for (file, outcome) in &results {
+                    writeln!(out, "{name}: {}: {outcome}", printable(file))?;
+                }
+                Ok(())
+            })?,
+            Err(error) => {
+                failed = true;
+                print(|out| writeln!(out, "✗ {name}: {error}"))?;
+            }
+        }
+    }
+    Ok(ExitCode::from(u8::from(failed)))
+}
+
+#[cfg(unix)]
+pub(crate) fn forget_source(args: &ArgMatches) -> Result<ExitCode, String> {
+    let name = text(args, "name");
+    let (mut storage, _) = open_storage(args, false, &[], &[])?;
+    let source = find_source(&mut storage, &name)?;
+    let draft = Storage::draft("source-forget", name, String::new());
+    let done = storage.db.forget_imports(&source.name, &draft);
+    done.map_err(|e| storage.explain(&e))?;
+    print(|out| writeln!(out, "✓ {}", t!("source-forgotten")))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(unix)]
+pub(crate) fn remove_source(args: &ArgMatches) -> Result<ExitCode, String> {
+    let name = text(args, "name");
+    let (mut storage, _) = open_storage(args, false, &[], &[])?;
+    let token = smartspk::import::token_name(&name);
+    let draft = Storage::draft("source-remove", name.clone(), String::new());
+    match storage.db.remove_source(&name, &token, &draft) {
+        Err(smartspk_db::DbError::Missing) => return Err(t!("source-missing")),
+        done => done.map_err(|e| storage.explain(&e))?,
+    }
+    storage.forget_secrets(&name);
+    print(|out| writeln!(out, "✓ {}", t!("source-removed")))?;
+    Ok(ExitCode::SUCCESS)
+}

@@ -10,7 +10,7 @@ Priorität ist *hoch*, wenn S ≥ 9 und (A ≥ 3 oder E ≥ 5), oder wenn RPZ �
 
 **Alle Bewertungen sind Schätzungen.** Sie ordnen die Arbeit und beweisen nichts. Sie werden vor jeder Minor-Version und nach jedem Vorfall überprüft.
 
-Ohne Maßnahmen hoch / mittel / niedrig: 66 / 9 / 0. Mit Maßnahmen: 0 / 5 / 70.
+Ohne Maßnahmen hoch / mittel / niedrig: 72 / 9 / 0. Mit Maßnahmen: 0 / 5 / 76.
 
 ## Upload
 
@@ -108,8 +108,14 @@ Ohne Maßnahmen hoch / mittel / niedrig: 66 / 9 / 0. Mit Maßnahmen: 0 / 5 / 70.
 
 | ID | Fehler → Folge | Ursache | S | A·E | RPZ | Maßnahme | Tests | Ab | A·E | RPZ |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Q1 | Abruf erreicht interne Dienste (SSRF) → Interne Dienste offengelegt | Weiterleitung, wechselnde DNS-Antwort | 8 | 4·6 | **192** hoch | Adresse nach Auflösung geprüft und festgehalten, private Netze nur ausdrücklich | – | 0.5.0 | 2·2 | **32** niedrig |
+| Q1 | Abruf erreicht interne Dienste (SSRF) → Interne Dienste offengelegt | Weiterleitung, wechselnde DNS-Antwort | 8 | 4·6 | **192** hoch | Adresse nach Auflösung geprüft und festgehalten, private Netze nur ausdrücklich | `private_networks_are_out_of_reach_unless_named`, `only_the_public_network_is_reachable`, `only_https_addresses_without_login_are_used` | 0.5.0 | 2·2 | **32** niedrig |
 | Q2 | Übernommenes Quell-Release → Schadcode wird eingespielt | Konto der Quelle gestohlen | 10 | 3·8 | **240** hoch | Gleiche Prüfung und Freigabe wie beim Upload, Attestierung erzwingbar | – | 0.7.0 | 2·4 | **80** mittel |
+| Q3 | Ein Zugriffstoken gelangt an andere → Fremder Zugriff auf private Repositories | Weiterleitung zu einem anderen Server, ungeprüftes Zertifikat, protokolliert oder gesichert | 9 | 4·7 | **252** hoch | Geht nur an Host und Port, für die es ist, nur über geprüftes TLS; liegt in einer eigenen Datei und in keiner Ausgabe | `the_access_token_does_not_follow_a_redirect`, `the_access_token_stays_with_its_server`, `only_https_to_a_server_that_can_prove_who_it_is`, `an_own_authority_replaces_the_usual_ones` | 0.5.0 | 1·2 | **18** niedrig |
+| Q4 | Ein gefälschter Webhook lässt etwas importieren → Fremdes Paket, Last auf anderen Servern | Signatur nicht geprüft oder Inhalt geglaubt | 8 | 4·6 | **192** hoch | HMAC in konstanter Zeit verglichen, Inhalt ungenutzt, Pause zwischen zwei Blicken, Grenzen für Versuche | `a_webhook_has_its_source_asked_and_nothing_else`, `guessing_signatures_is_stopped_early`, `the_signature_is_hmac_sha256` | 0.5.0 | 1·2 | **16** niedrig |
+| Q5 | Der andere Server antwortet mit Unsinn oder ohne Ende → Speicher oder Platte läuft voll, Prozess hängt | Keine Grenzen, Antworten geglaubt | 7 | 5·5 | **175** hoch | Grenzen für Listen, Dateien, Zeit, Tempo und Weiterleitungen; Größe und Prüfsumme müssen der Ankündigung entsprechen | `a_server_that_behaves_badly_achieves_nothing`, `something_passing_is_tried_again`, `what_a_source_may_bring_is_limited` | 0.5.0 | 2·2 | **28** niedrig |
+| Q6 | Dieselbe Datei wird immer wieder geholt → Verschleiß, Datenverkehr, Sperre durch den anderen Server | Abgelehntes wird nicht gemerkt | 5 | 6·5 | **150** hoch | Jede Datei wird mit ihrem Ergebnis gemerkt; unveränderte Listen werden erkannt; Fragen schreibt nichts | `releases_are_taken_over_into_the_quarantine_and_only_once`, `sources_are_asked_regularly_and_unchanged_lists_cost_nothing`, `a_list_counts_as_known_only_when_everything_is_done` | 0.5.0 | 2·2 | **20** niedrig |
+| Q7 | Der Prozess, der andere Server fragt, wird übernommen → Datenordner manipuliert, Pakete freigegeben | Er hat mehr Rechte, als er braucht | 10 | 3·7 | **210** hoch | Eigener Prozess ohne Dateien, Datenbank und Programme; was er bringt, wird geprüft und wartet | `the_process_with_the_network_has_nothing_else`, `a_lying_fetcher_is_not_believed`, `the_fetcher_connects_and_does_nothing_else` | 0.5.0 | 1·2 | **20** niedrig |
+| Q8 | Eine Quelle bringt Pakete, für die sie nicht gilt, oder läuft nach dem Entfernen weiter → Fremdes Paket unter bekanntem Namen | Namen nicht gebunden, oder die Quelle ist änderbar | 9 | 4·6 | **216** hoch | Namen stehen fest in einem eigenen Token; Quellen lassen sich weder ändern noch wiederbeleben | `a_revoked_or_removed_source_brings_nothing`, `sources_cannot_be_changed_even_directly` | 0.5.0 | 1·2 | **18** niedrig |
 
 ## Betrieb
 

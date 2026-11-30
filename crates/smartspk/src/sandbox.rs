@@ -4,10 +4,11 @@
 //! - Landlock confines the process to the folders it was given.
 //! - A system call filter (seccomp) forbids what the role never does.
 //!
-//! There are three roles. The one that talks to the network can read packages
+//! There are four roles. The one that talks to the network can read packages
 //! and change nothing ([`enter`]). The one that keeps the database can write in
 //! the data folder and has no network ([`enter_keeper`]). The one that examines
-//! a package can open nothing at all ([`enter_check`]). What a role cannot do,
+//! a package can open nothing at all ([`enter_check`]). The one that asks other
+//! servers may open connections and nothing else ([`enter_fetch`]). What a role cannot do,
 //! no process started by it can do either.
 
 use std::path::PathBuf;
@@ -51,6 +52,8 @@ struct Rights<'a> {
     read: &'a [PathBuf],
     write: &'a [PathBuf],
     run: &'a [PathBuf],
+    /// Connections to anywhere.
+    connect: bool,
 }
 
 /// What a role may do besides reading what is already open.
@@ -59,6 +62,7 @@ enum Role {
     Reader,
     Keeper,
     Check,
+    Fetch,
 }
 
 /// From now on this thread and every thread it starts can read `folders` and
@@ -88,10 +92,35 @@ pub fn enter_keeper(read: &[PathBuf], write: &[PathBuf]) -> Sandbox {
             "/lib64".into(),
             "/usr/lib".into(),
         ],
+        connect: false,
     };
     Sandbox {
         files: confine(&rights),
         calls: filter(Role::Keeper),
+    }
+}
+
+/// For the process that asks other servers: opens connections, looks up names.
+pub fn enter_fetch() -> Sandbox {
+    let rights = Rights {
+        // What looking up names takes. Files there are replaced now and then, so
+        // naming single ones would not last.
+        read: &[
+            "/etc".into(),
+            "/run/systemd/resolve".into(),
+            "/run/resolvconf".into(),
+            "/run/NetworkManager".into(),
+            // Only for builds that use the libraries of the system.
+            "/lib".into(),
+            "/lib64".into(),
+            "/usr/lib".into(),
+        ],
+        connect: true,
+        ..Rights::default()
+    };
+    Sandbox {
+        files: confine(&rights),
+        calls: filter(Role::Fetch),
     }
 }
 
@@ -114,7 +143,11 @@ fn confine(rights: &Rights<'_>) -> Files {
         let mut rules = Ruleset::default()
             .set_compatibility(CompatLevel::BestEffort)
             .handle_access(AccessFs::from_all(VERSION))?
-            .handle_access(AccessNet::from_all(VERSION))?
+            .handle_access(if rights.connect {
+                AccessNet::BindTcp.into()
+            } else {
+                AccessNet::from_all(VERSION)
+            })?
             .scope(Scope::from_all(VERSION))?
             .create()?;
         let random = if rights.write.is_empty() {
@@ -178,6 +211,12 @@ fn filter(role: Role) -> bool {
     let build = || -> Option<BpfProgram> {
         let mut rules: BTreeMap<i64, Vec<SeccompRule>> =
             ALWAYS.iter().map(|call| (*call, Vec::new())).collect();
+        if role == Role::Fetch {
+            // Looking up names needs a port for the answer.
+            for call in [libc::SYS_socket, libc::SYS_connect, libc::SYS_bind] {
+                rules.remove(&call);
+            }
+        }
         if role != Role::Keeper {
             rules.extend(CHANGING.iter().map(|call| (*call, Vec::new())));
         }
@@ -188,7 +227,7 @@ fn filter(role: Role) -> bool {
                 // No condition: not at all.
                 Role::Check => {}
                 // Opening files stays possible, but only for reading.
-                Role::Reader => {
+                Role::Reader | Role::Fetch => {
                     for (mask, value) in [
                         (libc::O_ACCMODE, libc::O_WRONLY),
                         (libc::O_ACCMODE, libc::O_RDWR),
@@ -465,6 +504,35 @@ mod tests {
                 assert!(std::fs::read(other.join("a")).is_err());
                 assert!(std::fs::write(other.join("a"), "b").is_err());
                 assert!(std::process::Command::new("/bin/true").status().is_err());
+            }
+        });
+    }
+
+    #[test]
+    fn the_fetcher_connects_and_does_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a");
+        std::fs::write(&path, "content").unwrap();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        inside(move || {
+            let sandbox = enter_fetch();
+            assert!(sandbox.calls || !required("seccomp"));
+            assert!(sandbox.files != Files::None || !required("landlock"));
+            // What it is there for.
+            assert!(std::net::TcpStream::connect(address).is_ok());
+            assert!(std::fs::read("/etc/hosts").is_ok());
+            assert!(std::net::ToSocketAddrs::to_socket_addrs(&("localhost", 1)).is_ok());
+            if sandbox.calls {
+                assert!(std::net::TcpListener::bind("127.0.0.1:0").is_err());
+                assert!(std::fs::write(&path, "x").is_err());
+                assert!(std::fs::remove_file(&path).is_err());
+                assert!(std::process::Command::new("/bin/true").status().is_err());
+            }
+            if sandbox.files != Files::None {
+                assert!(std::fs::read(&path).is_err());
+                assert!(std::fs::read("/proc/self/status").is_err());
+                assert!(std::fs::write(&path, "x").is_err());
             }
         });
     }

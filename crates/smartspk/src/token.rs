@@ -303,7 +303,7 @@ impl Wish {
     }
 }
 
-fn networks(texts: &[String]) -> Result<Vec<String>, String> {
+pub fn networks(texts: &[String]) -> Result<Vec<String>, String> {
     let mut networks = Vec::new();
     for text in texts {
         let net = text

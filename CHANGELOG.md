@@ -7,6 +7,13 @@ patch versions only bring corrections.
 
 ## Unreleased
 
+## 0.5.0
+
+- Releases of GitHub, Forgejo and Gitea are taken over into the quarantine, regularly or
+  by webhook, off by default: `source`, `imports`.
+- A process of its own talks to other servers. It has no files and no database.
+- TLS with rustls is built in, with Mozilla's list of certificate authorities.
+
 ## 0.4.0
 
 - Channels `stable`, `beta` and `canary` under addresses of their own: `--channel`,

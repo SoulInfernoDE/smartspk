@@ -151,6 +151,17 @@ pub struct Link {
     s: Option<String>,
 }
 
+/// Whether a signature (HMAC-SHA256 as hexadecimal text) belongs to a message.
+pub(crate) fn signed(secret: &[u8], message: &[u8], signature: &str) -> bool {
+    let (Some(given), Ok(mut mac)) = (unhex(signature), Hmac::<Sha256>::new_from_slice(secret))
+    else {
+        return false;
+    };
+    mac.update(message);
+    // Compares in constant time.
+    mac.verify_slice(&given).is_ok()
+}
+
 fn unhex(text: &str) -> Option<Vec<u8>> {
     if text.len() != 64 || !text.is_ascii() {
         return None;
@@ -279,5 +290,11 @@ mod tests {
         mac.update(b"what do ya want for nothing?");
         let sum = hex(&mac.finalize().into_bytes());
         assert!(sum.starts_with("5bdcc146bf60754e6a042426089575c7"), "{sum}");
+        let message = b"what do ya want for nothing?";
+        assert!(signed(b"Jefe", message, &sum));
+        assert!(signed(b"Jefe", message, &sum.to_uppercase()));
+        assert!(!signed(b"jefe", message, &sum));
+        assert!(!signed(b"Jefe", b"what", &sum));
+        assert!(!signed(b"Jefe", message, &sum[..62]) && !signed(b"Jefe", message, ""));
     }
 }
