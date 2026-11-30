@@ -111,6 +111,17 @@ fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
+/// Like [`wait_for`], for keys: wrong ones are counted, so one cannot ask often.
+fn patiently(what: &str, mut done: impl FnMut() -> bool) {
+    for _ in 0..9 {
+        std::thread::sleep(Duration::from_secs(2));
+        if done() {
+            return;
+        }
+    }
+    panic!("{what}");
+}
+
 /// Paths of everything a list links to.
 fn links(server: &Server, path: &str) -> Vec<String> {
     let mut all = Vec::new();
@@ -288,7 +299,7 @@ fn a_revoked_key_takes_its_links_with_it() {
     assert_eq!(again.status.code(), Some(2));
     // A package that leaves the feed leaves the links as well.
     let key = place.key("team", "second", &[]);
-    wait_for("second key", || status(&server, &at(&key)) == 200);
+    patiently("second key", || status(&server, &at(&key)) == 200);
     let link = links(&server, &key)[0].clone();
     place.good(&["feed", "create", "other"]);
     place.good(&["feed", "add", "other", "secret"]);
@@ -470,7 +481,7 @@ fn private_stays_private_after_a_restore() {
     assert_eq!(listed(&server, "/canary/"), ["demo 1.0-1"]);
     assert_eq!(status(&server, &at(&old)), 404);
     let new = place.key("team", "nas", &[]);
-    wait_for("new key", || status(&server, &at(&new)) == 200);
+    patiently("new key", || status(&server, &at(&new)) == 200);
     assert_eq!(listed(&server, &format!("{new}/beta/")), ["secret 1.0-1"]);
 }
 
