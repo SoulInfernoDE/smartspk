@@ -66,6 +66,19 @@ verwendet.
 - **Downloads** bekommen `unique`, `build`, `major`, `minor`, `micro`, `nano`,
   `pkg_version` und `mode` angehängt, mit `&`, wenn der Link schon Parameter hat.
 
+- **Adressen** dürfen einen Pfad haben, die Parameter werden daran angehängt, mit und
+  ohne Schrägstrich am Ende. Beim Hinzufügen einer Quelle fragt DSM mit `GET` und, wenn
+  das scheitert, mit `POST`; scheitert auch das, wird die Quelle abgelehnt (4590). Später
+  fehlt eine Quelle, die mit 404 antwortet, ohne Meldung in der Liste und wird ebenfalls
+  jedes Mal zweimal gefragt.
+- **Listen werden aufbewahrt** in `/run/synopkg/pkglist` und samt der Links darin
+  wiederverwendet, sofern keine neue verlangt wird: nach 12 Minuten noch, nach 31 nicht
+  mehr. Links müssen also eine Zeit lang funktionieren, auch nach einem Neustart des
+  Servers.
+- **Ein Link, der nicht funktioniert,** beendet die Installation mit dem Fehler 4501.
+- **Eine zurückgezogene Version** verschwindet aus der Liste und bleibt installiert. An
+  ihrer Stelle wird nichts angeboten.
+
 ## Nicht geprüft
 
 - die Frage, die das Paket-Zentrum vor dem Installieren eines Pakets stellt, das

@@ -10,7 +10,7 @@ Priority is *high* if S ≥ 9 and (O ≥ 3 or D ≥ 5), or if RPN ≥ 125; *medi
 
 **All ratings are estimates.** They order the work and prove nothing. They are reviewed before every minor version and after every incident.
 
-Without measures high / medium / low: 72 / 9 / 0. With measures: 0 / 5 / 76.
+Without measures high / medium / low: 74 / 9 / 0. With measures: 0 / 5 / 78.
 
 ## Upload
 
@@ -54,6 +54,8 @@ Without measures high / medium / low: 72 / 9 / 0. With measures: 0 / 5 / 76.
 | F12 | A package becomes public by mistake → Data leak | Taken out of its feed, or forgotten | 8 | 5·6 | **240** high | Leaving the last private feed takes a decision of its own; the main feed can be switched off | `nothing_becomes_public_by_accident`, `a_private_server_tells_strangers_nothing` | 0.4.0 | 2·2 | **32** low |
 | F13 | A link or a key opens more than it should → Data leak | Signature not bound to package, key, time and network | 8 | 4·6 | **192** high | HMAC over package, key and end, compared in constant time; the key is looked up for every request; limits for guessing | `a_link_works_only_for_its_package_its_key_and_its_time`, `the_signature_is_hmac_sha256`, `keys_are_limited_to_networks_and_time`, `guessing_keys_is_stopped_early` | 0.4.0 | 1·2 | **16** low |
 | F14 | An immature version reaches all devices → Failures on many devices | Channel chosen by whoever uploads, or confused | 7 | 5·6 | **210** high | Only whoever releases decides about the channel; an unknown channel is refused and never counts as stable | `channels_are_proposed_by_the_upload_and_decided_by_the_release`, `a_channel_contains_everything_that_is_more_mature` | 0.4.0 | 2·2 | **28** low |
+| F15 | Links in a list that a device still has do not work any more → Installing from a private feed fails | The secret for signatures ends with the process, but DSM keeps lists | 6 | 7·6 | **252** high | Signatures follow from the stored key and outlive a restart | `links_outlive_a_restart` | 0.5.1 | 1·2 | **12** low |
+| F16 | Wrong keys of one device lock out others → No updates from private feeds | Limit per address, several devices behind one proxy; DSM asks twice with a wrong key | 6 | 5·6 | **180** high | A good key is never refused; only wrong ones are counted and slowed down | `guessing_keys_is_stopped_early` | 0.5.1 | 2·2 | **24** low |
 
 ## Database
 

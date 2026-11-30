@@ -10,7 +10,7 @@ Priorität ist *hoch*, wenn S ≥ 9 und (A ≥ 3 oder E ≥ 5), oder wenn RPZ �
 
 **Alle Bewertungen sind Schätzungen.** Sie ordnen die Arbeit und beweisen nichts. Sie werden vor jeder Minor-Version und nach jedem Vorfall überprüft.
 
-Ohne Maßnahmen hoch / mittel / niedrig: 72 / 9 / 0. Mit Maßnahmen: 0 / 5 / 76.
+Ohne Maßnahmen hoch / mittel / niedrig: 74 / 9 / 0. Mit Maßnahmen: 0 / 5 / 78.
 
 ## Upload
 
@@ -54,6 +54,8 @@ Ohne Maßnahmen hoch / mittel / niedrig: 72 / 9 / 0. Mit Maßnahmen: 0 / 5 / 76.
 | F12 | Ein Paket wird aus Versehen öffentlich → Datenleck | Aus dem Feed genommen oder vergessen | 8 | 5·6 | **240** hoch | Das Verlassen des letzten privaten Feeds braucht eine eigene Entscheidung; der allgemeine Feed lässt sich ausschalten | `nothing_becomes_public_by_accident`, `a_private_server_tells_strangers_nothing` | 0.4.0 | 2·2 | **32** niedrig |
 | F13 | Ein Link oder Schlüssel öffnet mehr, als er soll → Datenleck | Signatur nicht an Paket, Schlüssel, Zeit und Netz gebunden | 8 | 4·6 | **192** hoch | HMAC über Paket, Schlüssel und Ende, in konstanter Zeit verglichen; der Schlüssel wird bei jeder Anfrage nachgeschlagen; Grenzen für das Raten | `a_link_works_only_for_its_package_its_key_and_its_time`, `the_signature_is_hmac_sha256`, `keys_are_limited_to_networks_and_time`, `guessing_keys_is_stopped_early` | 0.4.0 | 1·2 | **16** niedrig |
 | F14 | Eine unreife Version erreicht alle Geräte → Ausfälle auf vielen Geräten | Kanal vom Hochladenden gewählt oder verwechselt | 7 | 5·6 | **210** hoch | Nur wer freigibt, entscheidet über den Kanal; ein unbekannter wird abgelehnt und gilt nie als stable | `channels_are_proposed_by_the_upload_and_decided_by_the_release`, `a_channel_contains_everything_that_is_more_mature` | 0.4.0 | 2·2 | **28** niedrig |
+| F15 | Links in einer Liste, die ein Gerät noch hat, funktionieren nicht mehr → Installieren aus einem privaten Feed schlägt fehl | Das Geheimnis für Signaturen endet mit dem Prozess, DSM behält Listen aber | 6 | 7·6 | **252** hoch | Signaturen folgen aus dem gespeicherten Schlüssel und überleben einen Neustart | `links_outlive_a_restart` | 0.5.1 | 1·2 | **12** niedrig |
+| F16 | Falsche Schlüssel eines Geräts sperren andere aus → Keine Aktualisierungen aus privaten Feeds | Grenze je Adresse, mehrere Geräte hinter einem Proxy; DSM fragt mit falschem Schlüssel zweimal | 6 | 5·6 | **180** hoch | Ein guter Schlüssel wird nie abgewiesen; nur falsche werden gezählt und gebremst | `guessing_keys_is_stopped_early` | 0.5.1 | 2·2 | **24** niedrig |
 
 ## Datenbank
 

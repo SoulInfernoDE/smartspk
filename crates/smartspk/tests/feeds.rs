@@ -307,6 +307,31 @@ fn a_revoked_key_takes_its_links_with_it() {
     wait_for("removed", || status(&server, &link) == 404);
 }
 
+/// DSM keeps the list for a while and uses the links in it, also after a restart.
+#[test]
+fn links_outlive_a_restart() {
+    let place = Place::new();
+    place.add("secret", "1.0-1", &[]);
+    place.good(&["feed", "create", "team"]);
+    place.good(&["feed", "add", "team", "secret"]);
+    let key = place.key("team", "nas", &[]);
+    let config = format!("data = \"{}\"\n", place.path("data").display());
+    let server = Server::start(&place.path("folder"), &config);
+    let before = links(&server, &key);
+    drop(server);
+    let server = Server::start(&place.path("folder"), &config);
+    for link in &before {
+        assert_eq!(status(&server, link), 200, "{link}");
+    }
+    // What ends them is the key, then as well.
+    place.good(&["feed", "revoke", "team", "nas"]);
+    drop(server);
+    let server = Server::start(&place.path("folder"), &config);
+    for link in &before {
+        assert_eq!(status(&server, link), 404, "{link}");
+    }
+}
+
 #[test]
 fn keys_are_limited_to_networks_and_time() {
     let place = Place::new();
@@ -354,7 +379,11 @@ fn guessing_keys_is_stopped_early() {
     }
     assert_eq!(answers[..10], [404; 10]);
     assert_eq!(answers[11..], [429; 3]);
-    assert_eq!(status(&server, &at(&key)), 429);
+    // A device with a good key does not suffer from the one next to it.
+    assert_eq!(status(&server, &at(&key)), 200);
+    let wrong = smartspk::token::Secret::generate_key().unwrap();
+    let wrong = format!("/f/{}/", wrong.reveal());
+    assert_eq!(status(&server, &at(&wrong)), 429);
     assert_eq!(listed(&server, "/"), ["demo 1.0-1"]);
 }
 

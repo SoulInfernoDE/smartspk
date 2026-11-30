@@ -61,6 +61,18 @@ Measured on DSM 7.4.1 through the interfaces Package Center itself uses.
 - **Downloads** get `unique`, `build`, `major`, `minor`, `micro`, `nano`,
   `pkg_version` and `mode` appended, with `&` if the link has parameters already.
 
+- **Addresses** may have a path, and the parameters are appended to it, with and
+  without a slash at the end. When a source is added, DSM asks with `GET` and, if
+  that fails, with `POST`; if that fails as well, the source is refused (4590). Later
+  a source that answers with 404 is left out of the list without a message, and also
+  asked twice each time.
+- **Lists are kept** in `/run/synopkg/pkglist` and used again, with the links in them,
+  unless a new one is asked for: still after 12 minutes, not any more after 31. Links
+  therefore have to work for some time, also after the server was restarted.
+- **A link that does not work** ends the installation with the error 4501.
+- **A withdrawn version** disappears from the list and stays installed. Nothing is
+  offered in its place.
+
 ## Not verified
 
 - the question Package Center asks before it installs a package that is not from

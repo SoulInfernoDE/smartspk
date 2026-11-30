@@ -848,7 +848,7 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
             tracing::info!("{}", t!("upload-listening", address = address));
             upload_listeners.push(socket.start().map_err(|error| error.to_string())?);
         }
-        let app = App::new(config, source)?;
+        let app = App::new(config, source);
         #[cfg(unix)]
         if let Some(intake) = intake {
             app.accept_uploads(intake);

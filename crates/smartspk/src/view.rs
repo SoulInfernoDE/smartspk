@@ -87,60 +87,39 @@ fn short(key: &Key) -> &str {
     key.hash.get(..16).unwrap_or(&key.hash)
 }
 
-/// Signs links. The secret exists only in this process and only as long as it
-/// runs; devices fetch a new list anyway.
-#[derive(Clone)]
-pub struct Signer([u8; 32]);
-
-impl std::fmt::Debug for Signer {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Signer")
-    }
+/// What signs the links made for a key. It follows from what is stored about the
+/// key, so links outlive a restart: devices keep lists for a while and use the
+/// links in them. Whoever has the key could sign links as well, but only for what
+/// the key shows them anyway.
+fn mac(key: &Key, sha256: &str, end: i64) -> Option<Hmac<Sha256>> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key.hash.as_bytes()).ok()?;
+    let id = short(key);
+    mac.update(format!("smartspk-link-2\n{id}\n{sha256}\n{end}").as_bytes());
+    Some(mac)
 }
 
-impl Signer {
-    pub fn new() -> Result<Self, String> {
-        token::random().map(Self)
-    }
+/// When links that are made now stop working.
+pub fn link_end(now: i64) -> i64 {
+    let end = now.saturating_add(LINK).saturating_add(ROUND);
+    end.saturating_sub(end.rem_euclid(ROUND))
+}
 
-    fn mac(&self, key: &str, sha256: &str, end: i64) -> Option<Hmac<Sha256>> {
-        let mut mac = Hmac::<Sha256>::new_from_slice(&self.0).ok()?;
-        mac.update(format!("smartspk-link-1\n{key}\n{sha256}\n{end}").as_bytes());
-        Some(mac)
-    }
+/// What has to be appended to a link to a private package.
+pub fn sign(key: &Key, sha256: &str, end: i64) -> String {
+    let id = short(key);
+    let signature = mac(key, sha256, end).map(|mac| hex(&mac.finalize().into_bytes()));
+    format!("?k={id}&e={end}&s={}", signature.unwrap_or_default())
+}
 
-    /// When links that are made now stop working.
-    pub fn end(now: i64) -> i64 {
-        let end = now.saturating_add(LINK).saturating_add(ROUND);
-        end.saturating_sub(end.rem_euclid(ROUND))
-    }
-
-    /// What has to be appended to a link to a private package.
-    pub fn sign(&self, key: &Key, sha256: &str, end: i64) -> String {
-        let id = short(key);
-        let mac = self.mac(id, sha256, end);
-        let signature = mac.map(|mac| hex(&mac.finalize().into_bytes()));
-        format!("?k={id}&e={end}&s={}", signature.unwrap_or_default())
-    }
-
-    /// The feed a link was made for, if it still works.
-    pub fn check<'a>(
-        &self,
-        feeds: &'a Feeds,
-        link: &Link,
-        sha256: &str,
-        ip: IpAddr,
-    ) -> Option<&'a Key> {
-        let (id, end, signature) = (link.k.as_deref()?, link.e?, link.s.as_deref()?);
-        let given = unhex(signature)?;
-        // Compares in constant time.
-        self.mac(id, sha256, end)?.verify_slice(&given).ok()?;
-        if now() >= end {
-            return None;
-        }
-        // A key that was revoked since takes its links with it.
-        feeds.by_id(id, ip)
-    }
+/// The key a link was made for, if it still works. A key that was revoked since
+/// takes its links with it.
+pub fn check_link<'a>(feeds: &'a Feeds, link: &Link, sha256: &str, ip: IpAddr) -> Option<&'a Key> {
+    let (id, end, signature) = (link.k.as_deref()?, link.e?, link.s.as_deref()?);
+    let given = unhex(signature)?;
+    let key = feeds.by_id(id, ip)?;
+    // Compares in constant time.
+    mac(key, sha256, end)?.verify_slice(&given).ok()?;
+    (now() < end).then_some(key)
 }
 
 /// The part of a link that proves something. DSM appends more to it.
@@ -214,36 +193,29 @@ mod tests {
 
     #[test]
     fn a_link_works_only_for_its_package_its_key_and_its_time() {
-        let (feeds, _, key) = feeds();
-        let (signer, other) = (Signer::new().unwrap(), Signer::new().unwrap());
-        assert_eq!(format!("{signer:?}"), "Signer");
+        let (feeds, secret, key) = feeds();
         let ip = "192.0.2.1".parse().unwrap();
         let sha = "ab".repeat(32);
-        let end = Signer::end(now());
+        let end = link_end(now());
         assert!(end - now() >= LINK && end - now() <= LINK + ROUND);
         assert_eq!(end % ROUND, 0);
         let parse = |text: &str| -> Link {
             serde_urlencoded::from_str(text.trim_start_matches('?')).unwrap()
         };
-        let text = signer.sign(&key, &sha, end);
-        assert!(!text.contains(&key.hash));
-        let good = |feeds: &Feeds, signer: &Signer, text: &str, sha: &str| {
-            signer.check(feeds, &parse(text), sha, ip).is_some()
+        let text = sign(&key, &sha, end);
+        assert!(!text.contains(&key.hash) && !text.contains(secret.reveal()));
+        let good = |feeds: &Feeds, text: &str, sha: &str| {
+            check_link(feeds, &parse(text), sha, ip).is_some()
         };
-        assert!(good(&feeds, &signer, &text, &sha));
+        assert!(good(&feeds, &text, &sha));
+        // It follows from what is stored, so a restart does not end it.
+        assert_eq!(sign(&key.clone(), &sha, end), text);
         // DSM appends parameters.
-        assert!(good(
-            &feeds,
-            &signer,
-            &format!("{text}&unique=x&build=1"),
-            &sha
-        ));
-        assert!(!good(&feeds, &other, &text, &sha));
-        assert!(!good(&feeds, &signer, &text, &"cd".repeat(32)));
+        assert!(good(&feeds, &format!("{text}&unique=x&build=1"), &sha));
+        assert!(!good(&feeds, &text, &"cd".repeat(32)));
         let later = text.replace(&end.to_string(), &(end + ROUND).to_string());
-        assert!(!good(&feeds, &signer, &later, &sha));
-        let past = signer.sign(&key, &sha, now());
-        assert!(!good(&feeds, &signer, &past, &sha));
+        assert!(!good(&feeds, &later, &sha));
+        assert!(!good(&feeds, &sign(&key, &sha, now()), &sha));
         for bad in [
             "",
             "k=x",
@@ -251,34 +223,34 @@ mod tests {
             &text[..text.len() - 2],
             &text.replace("s=", "s=00"),
         ] {
-            assert!(!good(&feeds, &signer, bad, &sha), "{bad}");
+            assert!(!good(&feeds, bad, &sha), "{bad}");
         }
         let id = short(&key).to_owned();
-        assert!(!good(
-            &feeds,
-            &signer,
-            &text.replace(&id, "0123456789abcdef"),
-            &sha
-        ));
-        // Another key that is valid as well does not make it valid.
+        assert!(!good(&feeds, &text.replace(&id, "0123456789abcdef"), &sha));
+        // Another key that is valid as well does not make it valid, not even one
+        // that has the same short name.
         let second = token::key(&Secret::generate_key().unwrap(), "team", "b", &[], None).unwrap();
         let both = Feeds::new(Vec::new(), vec![key.clone(), second.clone()]);
-        assert!(good(&both, &signer, &text, &sha));
-        let swapped = text.replace(&id, short(&second));
-        assert!(!good(&both, &signer, &swapped, &sha));
+        assert!(good(&both, &text, &sha));
+        assert!(!good(&both, &text.replace(&id, short(&second)), &sha));
+        let twin = Key {
+            hash: format!("{id}{}", "0".repeat(48)),
+            ..second
+        };
+        assert!(!good(&Feeds::new(Vec::new(), vec![twin]), &text, &sha));
         // Revoked keys, other networks and keys that are gone end them at once.
         let with = |key: Key| Feeds::new(Vec::new(), vec![key]);
         let revoked = Key {
             revoked: true,
             ..key.clone()
         };
-        assert!(!good(&with(revoked), &signer, &text, &sha));
+        assert!(!good(&with(revoked), &text, &sha));
         let away = Key {
             networks: vec!["198.51.100.0/24".into()],
             ..key
         };
-        assert!(!good(&with(away), &signer, &text, &sha));
-        assert!(!good(&Feeds::default(), &signer, &text, &sha));
+        assert!(!good(&with(away), &text, &sha));
+        assert!(!good(&Feeds::default(), &text, &sha));
         assert!(unhex(&"+1".repeat(32)).is_none());
         assert!(unhex(&"ä".repeat(32)).is_none());
     }

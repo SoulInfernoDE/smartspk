@@ -30,7 +30,7 @@ use crate::conn::Peer;
 use crate::limiter::Limiter;
 use crate::storage;
 use crate::token::Secret;
-use crate::view::{Link, Signer, View};
+use crate::view::{self, Link, View};
 use crate::watch::Watcher;
 use crate::{feed, i18n, t};
 
@@ -95,7 +95,6 @@ pub struct App {
     source: Mutex<Box<dyn Source>>,
     /// The process that knows about changes is gone.
     lost: AtomicBool,
-    signer: Signer,
     pub(crate) failures: Limiter,
     #[cfg(unix)]
     intake: Mutex<Option<Arc<crate::intake::Intake>>>,
@@ -103,14 +102,13 @@ pub struct App {
 
 impl App {
     /// `config` names the folder and the data folder as absolute paths.
-    pub fn new(config: Config, source: Box<dyn Source>) -> Result<Arc<Self>, String> {
+    pub fn new(config: Config, source: Box<dyn Source>) -> Arc<Self> {
         let folder = Some(&config.folder).filter(|folder| !folder.as_os_str().is_empty());
         let places = Places {
             folder: folder.cloned(),
             blobs: config.data.as_deref().map(storage::blobs),
         };
-        Ok(Arc::new(Self {
-            signer: Signer::new()?,
+        Arc::new(Self {
             requests: Limiter::new(config.limits.requests_per_minute),
             downloads: Limiter::new(config.limits.downloads_per_minute),
             slots: Arc::new(Semaphore::new(config.limits.concurrent_downloads)),
@@ -123,7 +121,7 @@ impl App {
             #[cfg(unix)]
             intake: Mutex::new(None),
             config,
-        }))
+        })
     }
 
     /// Opens the way for uploads.
@@ -598,16 +596,18 @@ async fn private_feed(
     asked: Asked,
 ) -> Response {
     let ip = app.client(peer, &asked.headers);
-    if app.failures.exhausted(ip) {
-        return too_many();
-    }
     let text = path.get("key").map_or("", String::as_str);
     let published = app.published();
     let secret = Secret::parse_key(text);
     let key = secret.and_then(|secret| published.catalog.feeds.open(&secret, ip).cloned());
     let Some(key) = key else {
-        app.failures.allow(ip);
-        return not_found();
+        // Whoever has a good key is never refused because of somebody else, for
+        // example behind the same proxy. Guessing is hopeless either way.
+        return if app.failures.allow(ip) {
+            not_found()
+        } else {
+            too_many()
+        };
     };
     let name = path.get("channel").map_or("stable", String::as_str);
     let Some(channel) = Channel::from_name(name) else {
@@ -640,7 +640,7 @@ fn may_have(
         return true;
     }
     let link = Query::<Link>::try_from_uri(uri).map_or_default(|query| query.0);
-    let key = app.signer.check(feeds, &link, &package.spk.sha256, ip);
+    let key = view::check_link(feeds, &link, &package.spk.sha256, ip);
     key.is_some_and(|key| {
         shown(&View {
             feed: Some(key.feed.clone()),
@@ -676,12 +676,12 @@ fn list(app: &App, asked: &Asked, view: &View, key: Option<&Key>, address: &str)
     };
     let published = app.published();
     let base = app.base(headers);
-    let end = Signer::end(storage::now());
+    let end = view::link_end(storage::now());
     let audience = Audience {
         view: view.clone(),
         key: key.map(|key| (key.hash.clone(), end)),
     };
-    let sign = |sha256: &str| key.map_or_default(|key| app.signer.sign(key, sha256, end));
+    let sign = |sha256: &str| key.map_or_default(|key| view::sign(key, sha256, end));
     let key = (device, base, Some(audience));
     let cached = published
         .answers
@@ -1000,8 +1000,7 @@ mod tests {
                 ..Config::default()
             },
             direct(),
-        )
-        .unwrap();
+        );
         let mut watcher = Watcher::new(&root, false);
         watcher.follow(std::slice::from_ref(&root));
         app.refresh().unwrap();

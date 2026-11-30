@@ -7,6 +7,13 @@ patch versions only bring corrections.
 
 ## Unreleased
 
+## 0.5.1
+
+- Fixed: after a restart of smartspk, installing from a private feed failed until DSM
+  fetched the list again, because the links in it had become invalid.
+- Fixed: wrong keys from one address also locked out devices with a good key there.
+- Channels, private feeds and uploads were tried with Package Center of Virtual DSM.
+
 ## 0.5.0
 
 - Releases of GitHub, Forgejo and Gitea are taken over into the quarantine, regularly or

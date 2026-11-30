@@ -49,6 +49,13 @@ Dateien, die sich ändern.
   Installieren, Aktualisieren und Installieren einer Beta-Version, über die
   Schnittstellen, die das Paket-Zentrum verwendet. Was dabei über DSM zu erfahren
   war, steht unter [Protokoll](protocol.md).
+- **Kanäle, private Feeds und Uploads mit dem Paket-Zentrum von Virtual DSM 7.4.1,** mit
+  0.5.0 und 0.5.1: Listen, Installieren und Aktualisieren über jede Art von Adresse, Wechsel
+  des Kanals, ein Upload vor und nach der Freigabe, Zurückziehen, Widerruf eines Schlüssels,
+  ein Schlüssel für ein anderes Netz, abgeschalteter allgemeiner Feed. Dabei fielen zwei
+  Fehler auf, beide in 0.5.1 behoben: Links wurden mit einem Neustart ungültig, obwohl DSM
+  Listen aufbewahrt, und falsche Schlüssel sperrten auch Geräte mit gutem Schlüssel hinter
+  derselben Adresse aus.
 - **Die systemd-Units** unter Debian 13, aus dem `.deb`: der Dienst mit Port,
   Socket-Aktivierung ganz ohne Netz und MCP über seinen Socket, mit zugelassenen
   und abgewiesenen Benutzern. Dabei fiel ein echter Fehler auf: Mit
@@ -87,7 +94,6 @@ Dateien, die sich ändern.
 
 - Das Klicken im Paket-Zentrum; die Tests riefen die Schnittstellen dahinter auf.
 - Pakete von einem echten Forgejo oder Gitea übernehmen, Webhooks eines echten Servers.
-- Kanäle und private Feeds mit dem Paket-Zentrum.
 - Uploads mit einem echten spksrc-Bau; was es schickt, wurde nach dem Quelltext
   nachgebildet.
 - Stromausfälle und defekte Platten; nur beendete Prozesse und beschädigte Dateien.

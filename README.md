@@ -126,7 +126,7 @@ there is a container image. Every file carries an attestation that names the
 workflow and the commit it was built from:
 
 ```sh
-gh attestation verify smartspk_0.5.0_linux_amd64 --repo SoulInfernoDE/smartspk
+gh attestation verify smartspk_0.5.1_linux_amd64 --repo SoulInfernoDE/smartspk
 ```
 
 This takes a recent version of `gh`; the 2.45 that Ubuntu 24.04 ships does not
@@ -137,7 +137,7 @@ as in [compose.yaml](deploy/docker/compose.yaml) or on the command line:
 
 ```sh
 docker run --read-only --cap-drop ALL -p 127.0.0.1:8085:8080 \
-  -v "$PWD/packages:/packages:ro" ghcr.io/soulinfernode/smartspk:0.5.0 \
+  -v "$PWD/packages:/packages:ro" ghcr.io/soulinfernode/smartspk:0.5.1 \
   serve /packages --listen 0.0.0.0:8080 --public --public-url http://127.0.0.1:8085
 ```
 

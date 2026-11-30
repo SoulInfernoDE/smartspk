@@ -1356,7 +1356,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "smartspk"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "axum",
  "base64",
@@ -1396,7 +1396,7 @@ dependencies = [
 
 [[package]]
 name = "smartspk-db"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "rusqlite",
  "sha2",
@@ -1415,7 +1415,7 @@ dependencies = [
 
 [[package]]
 name = "spk-format"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "md-5",
  "proptest",

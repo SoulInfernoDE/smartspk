@@ -70,11 +70,12 @@ deshalb abgelehnt, sofern nicht `--make-public` dabeisteht.
 
 - **Der Schlüssel steht nur in der Adresse der Liste.** Links zu Paketen und Symbolen
   tragen stattdessen eine Signatur. Sie gilt für ein Paket und mindestens 24 Stunden, und
-  nicht länger als der Schlüssel: Wer ihn widerruft, beendet die Links sofort. Das
-  Geheimnis für Signaturen gibt es nur im Speicher, also beendet sie auch ein Neustart;
-  Geräte holen die Liste ohnehin.
+  nicht länger als der Schlüssel: Wer ihn widerruft, beendet die Links sofort. Ein
+  Neustart tut das nicht, denn DSM behält Listen eine Zeit lang und benutzt die Links
+  darin.
 - **Raten ist aussichtslos:** 256 zufällige Bits, zehn Fehlversuche je Minute und Adresse,
-  und eine Antwort, die aussieht wie jede falsche Adresse.
+  und eine Antwort, die aussieht wie jede falsche Adresse. Ein guter Schlüssel wird nie
+  wegen falscher Schlüssel anderer abgewiesen.
 - **Nichts wird verwechselt:** Vorbereitete Antworten werden je Kanal und je Schlüssel
   aufbewahrt.
 - **smartspk protokolliert keine Adressen.** Der Proxy schon. Bei nginx hält das die

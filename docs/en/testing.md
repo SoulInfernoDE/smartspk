@@ -46,6 +46,12 @@ endless, broken and wrong answers, forged webhooks, files that change.
   excluded platform and DSM version; beta channel; installing, updating and
   installing a beta version, through the interfaces Package Center uses. What was
   learned about DSM on the way is in [Protocol](protocol.md).
+- **Channels, private feeds and uploads with Package Center of Virtual DSM 7.4.1,** with
+  0.5.0 and 0.5.1: lists, installing and updating through every kind of address, changing
+  channels, an upload before and after its release, withdrawing, revoking a key, a key
+  for another network, the main feed switched off. This uncovered two mistakes, both
+  corrected in 0.5.1: links became invalid with a restart although DSM keeps lists, and
+  wrong keys also locked out devices with a good one behind the same address.
 - **The systemd units** on Debian 13, from the `.deb`: the service with a port,
   socket activation without any network, and MCP over its socket, with admitted
   and refused users. This uncovered a real mistake: with `PrivateUsers=yes` the
@@ -81,7 +87,6 @@ endless, broken and wrong answers, forged webhooks, files that change.
 
 - Clicking through Package Center; the tests called the interfaces behind it.
 - Taking over packages from a real Forgejo or Gitea, webhooks sent by a real server.
-- Channels and private feeds with Package Center.
 - Uploads with a real build of spksrc; what it sends was rebuilt from its source.
 - Power failures and faulty disks; only killed processes and damaged files.
 - Real Synology devices and other DSM versions; arm64 beyond the automatic tests.

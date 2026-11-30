@@ -295,6 +295,26 @@ tests = ["crates/smartspk/tests/uploads.rs::channels_are_proposed_by_the_upload_
 en = { failure = "An immature version reaches all devices", effect = "Failures on many devices", cause = "Channel chosen by whoever uploads, or confused", measure = "Only whoever releases decides about the channel; an unknown channel is refused and never counts as stable" }
 de = { failure = "Eine unreife Version erreicht alle Geräte", effect = "Ausfälle auf vielen Geräten", cause = "Kanal vom Hochladenden gewählt oder verwechselt", measure = "Nur wer freigibt, entscheidet über den Kanal; ein unbekannter wird abgelehnt und gilt nie als stable" }
 
+[[area.row]]
+id = "F15"
+since = "0.5.1"
+severity = 6
+before = { occurrence = 7, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/feeds.rs::links_outlive_a_restart"]
+en = { failure = "Links in a list that a device still has do not work any more", effect = "Installing from a private feed fails", cause = "The secret for signatures ends with the process, but DSM keeps lists", measure = "Signatures follow from the stored key and outlive a restart" }
+de = { failure = "Links in einer Liste, die ein Gerät noch hat, funktionieren nicht mehr", effect = "Installieren aus einem privaten Feed schlägt fehl", cause = "Das Geheimnis für Signaturen endet mit dem Prozess, DSM behält Listen aber", measure = "Signaturen folgen aus dem gespeicherten Schlüssel und überleben einen Neustart" }
+
+[[area.row]]
+id = "F16"
+since = "0.5.1"
+severity = 6
+before = { occurrence = 5, detection = 6 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk/tests/feeds.rs::guessing_keys_is_stopped_early"]
+en = { failure = "Wrong keys of one device lock out others", effect = "No updates from private feeds", cause = "Limit per address, several devices behind one proxy; DSM asks twice with a wrong key", measure = "A good key is never refused; only wrong ones are counted and slowed down" }
+de = { failure = "Falsche Schlüssel eines Geräts sperren andere aus", effect = "Keine Aktualisierungen aus privaten Feeds", cause = "Grenze je Adresse, mehrere Geräte hinter einem Proxy; DSM fragt mit falschem Schlüssel zweimal", measure = "Ein guter Schlüssel wird nie abgewiesen; nur falsche werden gezählt und gebremst" }
+
 [[area]]
 en = "Database"
 de = "Datenbank"

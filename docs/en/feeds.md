@@ -67,10 +67,11 @@ unless you add `--make-public`.
 
 - **The key is only in the address of the list.** Links to packages and icons carry a
   signature instead. It is valid for one package and at least 24 hours, and not longer
-  than the key: whoever revokes it ends the links at once. The secret for signatures
-  exists only in memory, so a restart ends them too; devices fetch the list anyway.
+  than the key: whoever revokes it ends the links at once. A restart does not, because
+  DSM keeps lists for a while and uses the links in them.
 - **Guessing is hopeless:** 256 random bits, ten wrong attempts per minute and address,
-  and an answer that looks like any wrong address.
+  and an answer that looks like any wrong address. A good key is never refused because of
+  somebody else's wrong ones.
 - **Nothing is mixed up:** prepared answers are kept per channel and per key.
 - **smartspk logs no addresses.** Your proxy does. For nginx, this keeps the keys out:
 
