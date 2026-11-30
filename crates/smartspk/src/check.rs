@@ -68,7 +68,7 @@ pub fn run(max_bytes: u64) -> ExitCode {
 }
 
 #[cfg(target_os = "linux")]
-fn limit(max_bytes: u64) {
+pub(crate) fn limit(max_bytes: u64) {
     use rustix::process::{Resource, Rlimit, setrlimit};
     let seconds = patience(max_bytes).as_secs();
     for (resource, value) in [
@@ -87,7 +87,7 @@ fn limit(max_bytes: u64) {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn limit(_max_bytes: u64) {}
+pub(crate) fn limit(_max_bytes: u64) {}
 
 /// Examines a file. The file must be the one `stamp` belongs to.
 pub fn check(
@@ -123,30 +123,34 @@ fn check_with(
             return Outcome::Refused(Reason::Unreadable(crate::config::explain(program, &error)));
         }
     };
-    let Some(output) = child.stdout.take() else {
-        return Outcome::Refused(Reason::Crashed);
-    };
+    let most = u64::try_from(record::MAX_BYTES).unwrap_or(u64::MAX);
+    answer(&mut child, patience, most)
+        .and_then(|answer| record::decode(&answer, path, stamp))
+        .unwrap_or(Outcome::Refused(Reason::Crashed))
+}
+
+/// What a process says, if it ends well and in time. It is gone afterwards.
+pub(crate) fn answer(
+    child: &mut std::process::Child,
+    patience: Duration,
+    most: u64,
+) -> Option<Vec<u8>> {
+    let output = child.stdout.take();
     let (send, receive) = std::sync::mpsc::channel();
     // The thread ends with the process, because then the pipe is closed.
     let reader = std::thread::spawn(move || {
         let mut answer = Vec::new();
-        let most = u64::try_from(record::MAX_BYTES).unwrap_or(u64::MAX);
-        let read = output.take(most).read_to_end(&mut answer);
-        let _ = send.send(read.map(|_| answer));
+        let read = output.map(|output| output.take(most).read_to_end(&mut answer));
+        let _ = send.send(matches!(read, Some(Ok(_))).then_some(answer));
     });
     let started = Instant::now();
     let answer = receive.recv_timeout(patience);
     let left = patience.saturating_sub(started.elapsed());
-    let succeeded = ended(&mut child, left.min(Duration::from_secs(5)));
+    let succeeded = ended(child, left.min(Duration::from_secs(5)));
     let _ = child.kill();
     let _ = child.wait();
     let _ = reader.join();
-    match answer {
-        Ok(Ok(answer)) if succeeded => {
-            record::decode(&answer, path, stamp).unwrap_or(Outcome::Refused(Reason::Crashed))
-        }
-        _ => Outcome::Refused(Reason::Crashed),
-    }
+    answer.ok().flatten().filter(|_| succeeded)
 }
 
 /// Whether the process ends successfully within some time.

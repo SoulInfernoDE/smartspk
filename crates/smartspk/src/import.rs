@@ -118,8 +118,30 @@ impl Fetcher {
         let target = target.clone();
         self.order(&Order::List { target, etag })?;
         match self.reply()? {
-            Reply::List { etag, assets } if assets.len() <= MAX_ASSETS => Ok(Some((etag, assets))),
+            Reply::List { etag, assets, date } if assets.len() <= MAX_ASSETS => {
+                if let Some(seconds) = crate::keyring::strange(date, now()) {
+                    tracing::warn!("{}", t!("clock-differs", seconds = seconds));
+                }
+                Ok(Some((etag, assets)))
+            }
             Reply::Unchanged => Ok(None),
+            Reply::Failed(message) => Err(message),
+            _ => Err(self.lose()),
+        }
+    }
+
+    /// A short text, and the time at the other server.
+    pub(crate) fn document(
+        &mut self,
+        target: &Target,
+        url: &str,
+    ) -> Result<(String, Option<i64>), String> {
+        self.order(&Order::Document {
+            target: target.clone(),
+            url: url.to_owned(),
+        })?;
+        match self.reply()? {
+            Reply::Document { text, date } => Ok((text, date)),
             Reply::Failed(message) => Err(message),
             _ => Err(self.lose()),
         }
@@ -351,11 +373,60 @@ impl Importer {
         let held =
             self.storage
                 .finish_upload(upload, &self.limits, &token.name, channel, allowed)?;
+        if let Held::New(held) | Held::Known(held) = &held {
+            self.vouch(target, held);
+        }
         Ok(match held {
             Held::New(_) | Held::Known(_) => t!("import-waiting"),
             Held::Exists(text) | Held::Refused(text) => text,
             Held::Forbidden => t!("import-forbidden"),
         })
+    }
+}
+
+impl Importer {
+    /// Asks GitHub for statements about a file that was taken over, if anybody here
+    /// cares. Without them the package waits all the same.
+    fn vouch(&mut self, target: &Target, held: &smartspk_db::Waiting) {
+        let cared = |identity: &smartspk_db::Identity| {
+            !identity.removed && identity.kind == crate::identity::GITHUB
+        };
+        match self.storage.db.identities() {
+            Ok(all) if target.kind == "github" && all.iter().any(cared) => {}
+            _ => return,
+        }
+        let url = format!(
+            "{}/repos/{}/attestations/sha256:{}",
+            target.base, target.repository, held.sha256
+        );
+        let done = self.fetcher.document(target, &url).and_then(|(text, _)| {
+            let all: serde_json::Value =
+                serde_json::from_str(&text).map_err(|_| t!("identity-unreadable"))?;
+            let all = all
+                .get("attestations")
+                .and_then(|all| all.as_array().cloned());
+            let all = all.unwrap_or_default();
+            let bundles: Vec<String> = all
+                .iter()
+                .filter_map(|one| one.get("bundle"))
+                .filter(|bundle| bundle.is_object())
+                .map(ToString::to_string)
+                .collect();
+            let actor = crate::storage::actor_of(&held.token);
+            self.storage.vouch(
+                &held.package,
+                &held.sha256,
+                &bundles.join("\n"),
+                Some(&actor),
+            )
+        });
+        if let Err(error) = done {
+            let package = printable(&held.package);
+            tracing::info!(
+                "{}",
+                t!("import-unattested", package = package, error = error)
+            );
+        }
     }
 }
 
@@ -374,7 +445,7 @@ fn wanted(source: &Source, asset: &Asset) -> Option<Channel> {
 }
 
 /// Whether a name fits a pattern in which `*` stands for anything.
-fn matches(pattern: &str, name: &str) -> bool {
+pub(crate) fn matches(pattern: &str, name: &str) -> bool {
     let mut parts = pattern.split('*');
     let Some(mut rest) = name.strip_prefix(parts.next().unwrap_or_default()) else {
         return false;
@@ -530,6 +601,7 @@ mod tests {
             sha256: None,
         };
         let many = Reply::List {
+            date: None,
             etag: None,
             assets: vec![asset; MAX_ASSETS + 1],
         };
@@ -598,6 +670,7 @@ mod tests {
                             sha256: None,
                         };
                         Reply::List {
+                            date: None,
                             etag: Some("x".into()),
                             assets: vec![asset],
                         }

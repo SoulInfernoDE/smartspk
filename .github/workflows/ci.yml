@@ -99,7 +99,7 @@ jobs:
           for image in debian:12 debian:13 ubuntu:22.04 ubuntu:24.04; do
             packaging/try-deb.sh "$image" dist/*_amd64.deb corpus/ok.spk
           done
-          for version in 0.1.1 0.2.0 0.3.0 0.4.0 0.5.1; do
+          for version in 0.1.1 0.2.0 0.3.0 0.4.0 0.5.1 0.6.0; do
             gh release download "v$version" --repo "$GITHUB_REPOSITORY" --pattern '*_amd64.deb' --dir old
             packaging/try-deb.sh debian:13 dist/*_amd64.deb corpus/ok.spk "old/smartspk_${version}_amd64.deb"
           done

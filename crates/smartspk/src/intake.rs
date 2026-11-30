@@ -17,8 +17,10 @@ use smartspk_db::{Channel, Token, Waiting};
 use spk_format::printable;
 
 use crate::config::{LimitsConfig, UploadsConfig};
+use crate::identity::{self, Statement};
 use crate::import::Trigger;
 use crate::keeper::{receive, send};
+use crate::keyring::Keyring;
 use crate::storage::{Held, Storage, Upload, actor_of, now};
 use crate::t;
 use crate::token::{self, DAY, Secret};
@@ -120,6 +122,13 @@ enum Request {
         signature: String,
         length: usize,
     },
+    /// A statement about a package that is waiting. Followed by so many bytes.
+    Attest {
+        token: String,
+        ip: IpAddr,
+        sha256: String,
+        length: usize,
+    },
     List {
         token: String,
         ip: IpAddr,
@@ -172,15 +181,9 @@ impl Intake {
         }
     }
 
-    pub fn begin(
-        &self,
-        secret: &Secret,
-        ip: IpAddr,
-        size: u64,
-        channel: &str,
-    ) -> Result<u64, Denial> {
+    pub fn begin(&self, token: &str, ip: IpAddr, size: u64, channel: &str) -> Result<u64, Denial> {
         let request = Request::Begin {
-            token: secret.reveal().to_owned(),
+            token: token.to_owned(),
             ip,
             size,
             channel: channel.to_owned(),
@@ -218,9 +221,19 @@ impl Intake {
         self.ask(&request, body).map(|_| ())
     }
 
-    pub fn list(&self, secret: &Secret, ip: IpAddr) -> Result<Vec<Described>, Denial> {
+    pub fn attest(&self, token: &str, ip: IpAddr, sha256: &str, body: &[u8]) -> Result<(), Denial> {
+        let request = Request::Attest {
+            token: token.to_owned(),
+            ip,
+            sha256: sha256.to_owned(),
+            length: body.len(),
+        };
+        self.ask(&request, body).map(|_| ())
+    }
+
+    pub fn list(&self, token: &str, ip: IpAddr) -> Result<Vec<Described>, Denial> {
         let request = Request::List {
-            token: secret.reveal().to_owned(),
+            token: token.to_owned(),
             ip,
         };
         match self.ask(&request, &[])? {
@@ -231,7 +244,7 @@ impl Intake {
 
     pub fn decide(
         &self,
-        secret: &Secret,
+        token: &str,
         ip: IpAddr,
         sha256: &str,
         decision: Decision,
@@ -239,7 +252,7 @@ impl Intake {
         reason: &str,
     ) -> Result<(), Denial> {
         let request = Request::Decide {
-            token: secret.reveal().to_owned(),
+            token: token.to_owned(),
             ip,
             sha256: sha256.to_owned(),
             decision,
@@ -257,6 +270,8 @@ struct Running {
     token: Token,
     channel: Channel,
     last: Instant,
+    /// Which run of a workflow it is, if one uploads.
+    run: Option<String>,
 }
 
 /// The keeper's side.
@@ -271,6 +286,8 @@ pub struct Desk {
     recent: HashMap<String, VecDeque<Instant>>,
     /// Where wishes to ask a source go.
     wishes: Option<Sender<Trigger>>,
+    /// For workflows that upload without a secret.
+    keyring: Option<Keyring>,
 }
 
 impl Desk {
@@ -279,6 +296,7 @@ impl Desk {
         limits: LimitsConfig,
         uploads: UploadsConfig,
         wishes: Option<Sender<Trigger>>,
+        keyring: Option<Keyring>,
     ) -> Self {
         Self {
             storage,
@@ -288,6 +306,7 @@ impl Desk {
             next: 1,
             recent: HashMap::new(),
             wishes,
+            keyring,
         }
     }
 
@@ -313,12 +332,12 @@ impl Desk {
                 size,
                 channel,
             } => {
-                let token = self.authorize(&token, ip, token::UPLOAD)?;
+                let (token, run) = self.authorize(&token, ip, token::UPLOAD)?;
                 if !self.uploads.enabled {
                     return Err(Denial::Missing.into());
                 }
                 let channel = named(&channel, Channel::Stable)?;
-                Ok(Answer::Begun(self.begin(token, size, channel)?))
+                Ok(Answer::Begun(self.begin(token, run, size, channel)?))
             }
             Request::Piece { upload, length } => {
                 // The bytes have to be read even if nobody wants them.
@@ -365,8 +384,25 @@ impl Desk {
                 self.hook(&source, &signature, &body)?;
                 Ok(Answer::Done)
             }
+            Request::Attest {
+                token,
+                ip,
+                sha256,
+                length,
+            } => {
+                if length > PIECE {
+                    return Err(Broken::Stream);
+                }
+                let mut text = vec![0u8; length];
+                if stream.read_exact(&mut text).is_err() {
+                    return Err(Broken::Stream);
+                }
+                let (token, _) = self.authorize(&token, ip, token::UPLOAD)?;
+                self.attest(&token, &sha256, text)?;
+                Ok(Answer::Done)
+            }
             Request::List { token, ip } => {
-                let token = self.known(&token, ip)?;
+                let (token, _) = self.known(&token, ip)?;
                 let all = self.storage.db.waiting();
                 let all = all.map_err(|e| self.failed(&e))?;
                 let mut mine = Vec::new();
@@ -385,7 +421,7 @@ impl Desk {
                 channel,
                 reason,
             } => {
-                let token = self.authorize(&token, ip, decision.right())?;
+                let (token, _) = self.authorize(&token, ip, decision.right())?;
                 self.decide(&token, &sha256, decision, &channel, &reason)?;
                 Ok(Answer::Done)
             }
@@ -396,26 +432,71 @@ impl Desk {
         Denial::Failed(self.storage.explain(error))
     }
 
-    /// The token, if it is good for anything at all.
-    fn known(&mut self, text: &str, ip: IpAddr) -> Result<Token, Denial> {
+    /// Who shows a statement of a CI is taken for the token of the identity it fits.
+    fn identified(&mut self, text: &str, ip: IpAddr) -> Result<(Token, Option<String>), Denial> {
+        let statement = Statement::parse(text).ok_or(Denial::Unauthorized)?;
+        let all = self.storage.db.identities().map_err(|e| self.failed(&e))?;
+        let mine = |identity: &smartspk_db::Identity| {
+            !identity.removed && identity.issuer == statement.issuer()
+        };
+        let all: Vec<_> = all.into_iter().filter(mine).collect();
+        let keyring = self.keyring.as_mut().ok_or(Denial::Unauthorized)?;
+        let audience = keyring.audience().to_owned();
+        let keys = keyring
+            .keys(&self.storage, &all, &statement)
+            .ok_or(Denial::Unauthorized)?;
+        let claims = statement
+            .examine(keys, &audience, now())
+            .ok_or(Denial::Unauthorized)?;
+        let fitting = all.iter().find(|one| identity::fits(one, &claims));
+        let name = identity::token_name(&fitting.ok_or(Denial::Unauthorized)?.name);
+        let tokens = self.storage.db.tokens().map_err(|e| self.failed(&e))?;
+        let token = tokens.into_iter().find(|token| token.name == name);
+        let token = token.filter(|token| token::valid(token, ip, now()));
+        let run = format!(
+            "run {} commit {} of {}",
+            printable(&claims.run),
+            printable(&claims.commit),
+            printable(&claims.repository)
+        );
+        Ok((token.ok_or(Denial::Unauthorized)?, Some(run)))
+    }
+
+    /// The token, if it is good for anything at all, and which run of a workflow
+    /// shows it.
+    fn known(&mut self, text: &str, ip: IpAddr) -> Result<(Token, Option<String>), Denial> {
+        if identity::looks_like(text) {
+            return self.identified(text, ip);
+        }
         let secret = Secret::parse(text).ok_or(Denial::Unauthorized)?;
         let found = self.storage.db.token(&secret.hash());
         match found.map_err(|e| self.failed(&e))? {
-            Some(token) if token::valid(&token, ip, now()) => Ok(token),
+            Some(token) if token::valid(&token, ip, now()) => Ok((token, None)),
             _ => Err(Denial::Unauthorized),
         }
     }
 
-    fn authorize(&mut self, text: &str, ip: IpAddr, right: &str) -> Result<Token, Denial> {
-        let token = self.known(text, ip)?;
+    fn authorize(
+        &mut self,
+        text: &str,
+        ip: IpAddr,
+        right: &str,
+    ) -> Result<(Token, Option<String>), Denial> {
+        let (token, run) = self.known(text, ip)?;
         if token::may(&token, right) {
-            Ok(token)
+            Ok((token, run))
         } else {
             Err(Denial::Forbidden)
         }
     }
 
-    fn begin(&mut self, token: Token, size: u64, channel: Channel) -> Result<u64, Denial> {
+    fn begin(
+        &mut self,
+        token: Token,
+        run: Option<String>,
+        size: u64,
+        channel: Channel,
+    ) -> Result<u64, Denial> {
         self.running
             .retain(|_, running| running.last.elapsed() < IDLE);
         if size > self.limits.max_spk_bytes {
@@ -458,6 +539,7 @@ impl Desk {
             token,
             channel,
             last: Instant::now(),
+            run,
         };
         self.running.insert(number, running);
         Ok(number)
@@ -503,6 +585,7 @@ impl Desk {
             upload,
             token,
             channel,
+            run,
             ..
         } = running;
         // It may have been revoked while the package was on its way.
@@ -523,6 +606,12 @@ impl Desk {
             Held::Forbidden => return Err(Denial::Forbidden),
             Held::Refused(text) => return Err(Denial::Invalid(text)),
         };
+        if let (Some(run), true) = (run, new) {
+            let subject = format!("{} {}", held.package, held.version);
+            let draft = Storage::draft_by(actor_of(&token.name), "built", subject, run);
+            let done = self.storage.db.log(&draft);
+            done.map_err(|e| self.failed(&e))?;
+        }
         // Whoever runs the server should learn about every upload.
         tracing::warn!(
             "{}",
@@ -536,6 +625,21 @@ impl Desk {
         );
         let package = held.into();
         Ok(Answer::Held { package, new })
+    }
+
+    /// Keeps a statement about a package that is waiting. Whoever may upload it may
+    /// bring one: what counts is who signed it.
+    fn attest(&mut self, token: &Token, sha256: &str, text: Vec<u8>) -> Result<(), Denial> {
+        let held = self.storage.held(sha256).map_err(Denial::Failed)?;
+        let held = held
+            .filter(|held| token::covers(token, &held.package, true))
+            .ok_or(Denial::Missing)?;
+        let text = String::from_utf8(text).map_err(|_| Denial::Invalid(t!("vouch-none")))?;
+        let actor = actor_of(&token.name);
+        let done = self
+            .storage
+            .vouch(&held.package, sha256, &text, Some(&actor));
+        done.map(|_| ()).map_err(Denial::Invalid)
     }
 
     /// Packages are named by their content, so nobody can decide about another
@@ -557,6 +661,10 @@ impl Desk {
                     .ok_or(Denial::Missing)?;
                 if what == Decision::Release {
                     let channel = named(channel, held.channel)?;
+                    let sound = self.storage.attested(&held.package, sha256);
+                    if !sound.map_err(Denial::Failed)? {
+                        return Err(Denial::Invalid(t!("db-unattested")));
+                    }
                     let done = self.storage.approve(&held, channel, actor);
                     done.map_err(Denial::Exists)
                 } else {
@@ -649,7 +757,7 @@ mod tests {
             enabled: true,
             ..UploadsConfig::default()
         };
-        Desk::new(storage, LimitsConfig::default(), uploads, None)
+        Desk::new(storage, LimitsConfig::default(), uploads, None, None)
     }
 
     fn token(desk: &mut Desk, right: &str) -> String {
@@ -782,8 +890,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut desk = desk(dir.path());
         let text = token(&mut desk, UPLOAD);
-        let found = desk.known(&text, IP.parse().unwrap()).unwrap();
-        let upload = desk.begin(found, 1, Channel::Stable).unwrap();
+        let (found, _) = desk.known(&text, IP.parse().unwrap()).unwrap();
+        let upload = desk.begin(found, None, 1, Channel::Stable).unwrap();
         let draft = Storage::draft("token-revoke", String::new(), String::new());
         desk.storage.db.revoke_token(UPLOAD, &draft).unwrap();
         let running = desk.running.remove(&upload).unwrap();
@@ -797,15 +905,15 @@ mod tests {
         let mut desk = desk(dir.path());
         desk.uploads.concurrent = 1;
         let text = token(&mut desk, UPLOAD);
-        let known = |desk: &mut Desk| desk.known(&text, IP.parse().unwrap()).unwrap();
+        let known = |desk: &mut Desk| desk.known(&text, IP.parse().unwrap()).unwrap().0;
         let first = known(&mut desk);
-        let number = desk.begin(first.clone(), 1, Channel::Stable).unwrap();
+        let number = desk.begin(first.clone(), None, 1, Channel::Stable).unwrap();
         assert!(matches!(
-            desk.begin(first.clone(), 1, Channel::Stable),
+            desk.begin(first.clone(), None, 1, Channel::Stable),
             Err(Denial::Limited(_))
         ));
         let long_ago = Instant::now().checked_sub(IDLE + Duration::from_secs(1));
         desk.running.get_mut(&number).unwrap().last = long_ago.unwrap();
-        assert!(desk.begin(first, 1, Channel::Stable).is_ok());
+        assert!(desk.begin(first, None, 1, Channel::Stable).is_ok());
     }
 }

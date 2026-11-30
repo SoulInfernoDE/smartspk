@@ -464,6 +464,70 @@ fn the_origin_is_kept_without_names() {
     assert!(list.contains("\"origin\":\"upload\"") && list.contains("\"origin\":\"local\""));
 }
 
+/// That a package is attested may be known, where it was built only if that was
+/// decided.
+#[test]
+fn provenance_is_shown_as_far_as_it_was_decided() {
+    let place = Place::new();
+    for (name, public) in [("open", true), ("quiet", false), ("plain", false)] {
+        place.add(name, "1.0-1", "", &[]);
+        let mut args = vec![
+            "identity",
+            "add",
+            name,
+            "--kind",
+            "github",
+            "--package",
+            name,
+        ];
+        args.extend([
+            "--repository",
+            "a/b",
+            "--repository-id",
+            "1",
+            "--owner-id",
+            "2",
+        ]);
+        let workflow = format!("{name}.yml");
+        args.extend(["--workflow", &workflow, "--ref", "refs/tags/*"]);
+        if public {
+            args.push("--public");
+        }
+        place.good(&args);
+    }
+    let mut storage = smartspk::storage::Storage::open(&place.path("data")).unwrap();
+    for release in storage.db.releases().unwrap() {
+        let attestation = smartspk_db::Attestation {
+            sha256: release.sha256,
+            identity: release.package.clone(),
+            repository: format!("https://github.com/secret/{}", release.package),
+            commit: "0123456789abcdef0123".into(),
+            reference: "refs/tags/v1".into(),
+            run: "https://github.com/secret/<b>/actions/runs/77".into(),
+            bundle: "{}".into(),
+            time: 1,
+        };
+        let draft = smartspk::storage::Storage::draft("attest", String::new(), String::new());
+        if release.package != "plain" {
+            storage.db.attest(&attestation, &draft).unwrap();
+        }
+    }
+    drop(storage);
+    let server = place.serve("");
+    let open = html(&server, "/p/open");
+    assert!(open.contains("attested by a trusted workflow"));
+    assert!(open.contains("https://github.com/secret/open") && open.contains(">0123456789ab<"));
+    assert!(open.contains("runs/77") && !open.contains("/<b>/"));
+    let quiet = html(&server, "/p/quiet");
+    assert!(quiet.contains("attested by a trusted workflow"));
+    assert!(!quiet.contains("secret") && !quiet.contains("runs/77"));
+    assert!(!html(&server, "/p/plain").contains("attested"));
+    place.good(&["identity", "remove", "open"]);
+    wait_for("not trusted any more", || {
+        !html(&server, "/p/open").contains("attested")
+    });
+}
+
 /// Path of the only download in the list for a device.
 fn link(server: &Server, path: &str) -> String {
     let query = DEVICE.trim_start_matches('/');

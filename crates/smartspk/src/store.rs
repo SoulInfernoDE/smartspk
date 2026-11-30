@@ -355,8 +355,10 @@ pub(crate) fn create_token(args: &ArgMatches) -> Result<ExitCode, String> {
         days: args.get_one::<u32>("days").copied().unwrap_or_default(),
         reserved: args.get_flag("reserved"),
     };
-    if name.starts_with(token::SOURCE) {
-        return Err(t!("token-source-name", prefix = token::SOURCE));
+    for prefix in [token::SOURCE, token::IDENTITY] {
+        if name.starts_with(prefix) {
+            return Err(t!("token-source-name", prefix = prefix));
+        }
     }
     let secret = Secret::generate()?;
     let token = wish.grant(&secret)?;
@@ -880,5 +882,289 @@ pub(crate) fn stats(args: &ArgMatches) -> Result<ExitCode, String> {
         }
         Ok(())
     })?;
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(unix)]
+pub(crate) fn add_identity(args: &ArgMatches) -> Result<ExitCode, String> {
+    use smartspk::identity;
+    let name = text(args, "name");
+    let kind = text(args, "kind");
+    let repository = text(args, "repository");
+    let parts: Vec<&str> = repository.split('/').collect();
+    if parts.len() != 2 || parts.iter().any(|part| !token::plain(part)) {
+        return Err(t!("source-bad-repository"));
+    }
+    let given = args
+        .get_one::<String>("url")
+        .map(|url| url.trim_end_matches('/'));
+    let issuer = match (kind.as_str(), given) {
+        (identity::GITHUB, None) => identity::GITHUB_ISSUER.to_owned(),
+        (identity::GITHUB, Some(url)) => format!("{url}/_services/token"),
+        (_, Some(url)) => format!("{url}/api/actions"),
+        (_, None) => return Err(t!("source-no-url")),
+    };
+    if !issuer.starts_with("https://") || !smartspk::config::valid_url(&issuer) {
+        return Err(t!("source-bad-url"));
+    }
+    let one = smartspk_db::Identity {
+        name: name.clone(),
+        kind,
+        issuer,
+        repository,
+        repository_id: text(args, "repository-id"),
+        owner_id: text(args, "owner-id"),
+        workflow: text(args, "workflow"),
+        reference: text(args, "ref"),
+        environment: text(args, "environment"),
+        self_hosted: args.get_flag("self-hosted"),
+        public: args.get_flag("public"),
+        networks: token::networks(&texts(args, "networks"))?,
+        removed: false,
+    };
+    identity::check(&one)?;
+    let wish = Wish {
+        name: identity::token_name(&name),
+        rights: vec![token::UPLOAD.to_owned()],
+        packages: texts(args, "packages"),
+        networks: texts(args, "from"),
+        days: token::MAX_DAYS,
+        reserved: args.get_flag("reserved"),
+    };
+    // Nobody ever learns this one: it only says what the workflow may bring.
+    let mut token = wish.grant(&Secret::generate()?)?;
+    token.expires = i64::MAX;
+    let authority = read_option(args, "ca-file")?;
+    if let Some(authority) = &authority {
+        smartspk::fetch::check_authority(authority)?;
+    }
+    let (mut storage, _) = open_storage(args, true, &[], &[])?;
+    let known = storage.db.identities().map_err(|e| storage.explain(&e))?;
+    if known.iter().any(|known| known.name == name) {
+        return Err(t!("identity-exists"));
+    }
+    // Two for the same run: nobody could tell which of them counts.
+    let same = |known: &&smartspk_db::Identity| {
+        !known.removed
+            && known.issuer == one.issuer
+            && known.repository_id == one.repository_id
+            && known.workflow == one.workflow
+    };
+    if let Some(known) = known.iter().find(same) {
+        return Err(t!("identity-same", name = printable(&known.name)));
+    }
+    let secrets = smartspk::keyring::secret_name(&name);
+    storage.forget_secrets(&secrets);
+    if let Some(authority) = authority {
+        storage.keep_secret(&secrets, "ca", &authority)?;
+    }
+    let detail = format!(
+        "{} {} {} {} {}",
+        one.issuer, one.repository_id, one.owner_id, one.workflow, one.reference
+    );
+    let draft = Storage::draft("identity-add", name, detail);
+    match storage.db.add_identity(&one, &token, &draft) {
+        Err(smartspk_db::DbError::NameTaken) => return Err(t!("identity-exists")),
+        done => done.map_err(|e| storage.explain(&e))?,
+    }
+    print(|out| writeln!(out, "✓ {}", t!("identity-added")))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(unix)]
+pub(crate) fn list_identities(args: &ArgMatches) -> Result<ExitCode, String> {
+    let (mut storage, _) = open_storage(args, false, &[], &[])?;
+    let all = storage.db.identities().map_err(|e| storage.explain(&e))?;
+    let json = wants_json(args);
+    print(|out| {
+        for one in &all {
+            if json {
+                let line = serde_json::json!({
+                    "name": one.name,
+                    "kind": one.kind,
+                    "issuer": one.issuer,
+                    "repository": one.repository,
+                    "repository_id": one.repository_id,
+                    "owner_id": one.owner_id,
+                    "workflow": one.workflow,
+                    "ref": one.reference,
+                    "environment": one.environment,
+                    "self_hosted": one.self_hosted,
+                    "public": one.public,
+                    "networks": one.networks,
+                    "removed": one.removed,
+                });
+                writeln!(out, "{line}")?;
+                continue;
+            }
+            let (sign, note) = if one.removed {
+                ('–', t!("identity-removed-note"))
+            } else {
+                ('✓', String::new())
+            };
+            writeln!(
+                out,
+                "{sign} {}: {} ({}) {} {} {} {note}",
+                printable(&one.name),
+                printable(&one.repository),
+                printable(&one.repository_id),
+                printable(&one.workflow),
+                printable(&one.reference),
+                printable(&one.environment)
+            )?;
+        }
+        Ok(())
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(unix)]
+pub(crate) fn remove_identity(args: &ArgMatches) -> Result<ExitCode, String> {
+    let name = text(args, "name");
+    let (mut storage, _) = open_storage(args, false, &[], &[])?;
+    let token = smartspk::identity::token_name(&name);
+    let draft = Storage::draft("identity-remove", name.clone(), String::new());
+    match storage.db.remove_identity(&name, &token, &draft) {
+        Err(smartspk_db::DbError::Missing) => return Err(t!("identity-missing")),
+        done => done.map_err(|e| storage.explain(&e))?,
+    }
+    storage.forget_secrets(&smartspk::keyring::secret_name(&name));
+    storage.announce()?;
+    let demands = storage.db.demands().map_err(|e| storage.explain(&e))?;
+    print(|out| {
+        writeln!(out, "✓ {}", t!("identity-removed"))?;
+        for (package, _) in demands.iter().filter(|(_, by)| *by == name) {
+            writeln!(
+                out,
+                "! {}",
+                t!("identity-demanded", package = printable(package))
+            )?;
+        }
+        Ok(())
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Keeps a statement about a file, whether it is waiting or about to be added.
+#[cfg(unix)]
+pub(crate) fn attest(args: &ArgMatches) -> Result<ExitCode, String> {
+    let path = |name: &str| {
+        let path = args.get_one::<PathBuf>(name).cloned().unwrap_or_default();
+        absolute(&path)
+    };
+    let (file, statement) = (path("file")?, path("statement")?);
+    let read = [file.clone(), statement.clone()];
+    let (mut storage, config) = open_storage(args, true, &read, &[])?;
+    let package = match storage.examine(&file, &config.limits)? {
+        Ok(package) => package,
+        Err(reason) => return Err(t!("add-refused", reason = reason)),
+    };
+    let text = smartspk::config::read_text(&statement)?;
+    let spk = &package.spk;
+    let found = storage.vouch(spk.package(), &spk.sha256, &text, None)?;
+    storage.announce()?;
+    let text = t!("attest-done", names = printable(&found.join(", ")));
+    print(|out| writeln!(out, "✓ {}: {text}", printable_path(&file)))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(unix)]
+pub(crate) fn list_attestations(args: &ArgMatches) -> Result<ExitCode, String> {
+    let (mut storage, _) = open_storage(args, false, &[], &[])?;
+    let all = storage.db.attestations(None);
+    let all = all.map_err(|e| storage.explain(&e))?;
+    let demands = storage.db.demands().map_err(|e| storage.explain(&e))?;
+    let json = wants_json(args);
+    print(|out| {
+        for (package, identity) in &demands {
+            if json {
+                let line = serde_json::json!({ "package": package, "requires": identity });
+                writeln!(out, "{line}")?;
+            } else {
+                let (package, name) = (printable(package), printable(identity));
+                let text = t!("attest-demand", package = package, name = name);
+                writeln!(out, "! {text}")?;
+            }
+        }
+        for one in &all {
+            if json {
+                let line = serde_json::json!({
+                    "sha256": one.sha256,
+                    "identity": one.identity,
+                    "repository": one.repository,
+                    "commit": one.commit,
+                    "ref": one.reference,
+                    "run": one.run,
+                    "time": one.time,
+                });
+                writeln!(out, "{line}")?;
+            } else {
+                writeln!(
+                    out,
+                    "{} {}: {} {} {}",
+                    one.sha256,
+                    printable(&one.identity),
+                    printable(&one.repository),
+                    printable(&one.reference),
+                    printable(&one.commit)
+                )?;
+            }
+        }
+        Ok(())
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The statement itself, so that others can examine it as well.
+#[cfg(unix)]
+pub(crate) fn show_attestation(args: &ArgMatches) -> Result<ExitCode, String> {
+    let (mut storage, _) = open_storage(args, false, &[], &[])?;
+    let found = storage
+        .db
+        .bundle(&text(args, "sha256"), &text(args, "name"));
+    let found = found.map_err(|e| storage.explain(&e))?;
+    let found = found.ok_or_else(|| t!("attest-missing"))?;
+    print(|out| writeln!(out, "{found}"))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+#[cfg(unix)]
+pub(crate) fn demand(args: &ArgMatches, wanted: bool) -> Result<ExitCode, String> {
+    let package = text(args, "package");
+    let (mut storage, _) = open_storage(args, true, &[], &[])?;
+    let identity = wanted.then(|| text(args, "identity"));
+    if let Some(name) = &identity {
+        let all = storage.db.identities().map_err(|e| storage.explain(&e))?;
+        // Only GitHub signs statements that everybody can examine.
+        let usable = |one: &smartspk_db::Identity| {
+            one.name == *name && !one.removed && one.kind == smartspk::identity::GITHUB
+        };
+        if !all.iter().any(usable) {
+            return Err(t!("identity-missing"));
+        }
+        let tokens = storage.db.tokens().map_err(|e| storage.explain(&e))?;
+        let token = smartspk::identity::token_name(name);
+        let covers = |t: &smartspk_db::Token| t.name == token && token::covers(t, &package, true);
+        if !tokens.iter().any(covers) {
+            return Err(t!("identity-not-for-this"));
+        }
+    }
+    let action = if wanted {
+        "attest-require"
+    } else {
+        "attest-waive"
+    };
+    let detail = identity.clone().unwrap_or_default();
+    let draft = Storage::draft(action, package.clone(), detail);
+    match storage.db.demand(&package, identity.as_deref(), &draft) {
+        Err(smartspk_db::DbError::Missing) => return Err(t!("attest-not-demanded")),
+        done => done.map_err(|e| storage.explain(&e))?,
+    }
+    let package = printable(&package);
+    let text = match identity {
+        Some(name) => t!("attest-demand", package = package, name = printable(&name)),
+        None => t!("attest-waived", package = package),
+    };
+    print(|out| writeln!(out, "✓ {text}"))?;
     Ok(ExitCode::SUCCESS)
 }

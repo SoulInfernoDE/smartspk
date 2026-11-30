@@ -60,12 +60,14 @@ curl --fail-with-body --header @token-header.txt \
 `token-header.txt` enthält `Authorization: Bearer smartspk_…`. In GitHub Actions:
 
 ```yaml
-- uses: SoulInfernoDE/smartspk/actions/upload@v0.6.0
+- uses: SoulInfernoDE/smartspk/actions/upload@v0.7.0
   with:
     url: https://packages.example.com
     token: ${{ secrets.SMARTSPK_TOKEN }}
     files: dist/*.spk
 ```
+
+Ganz ohne gespeichertes Geheimnis: siehe [Workflows](identities.md).
 
 Mit spksrc funktioniert `make publish` wie mit spkrepo:
 
@@ -104,6 +106,7 @@ freigeben als das, das er angesehen hat:
 | Anfrage | Recht |
 |---|---|
 | `GET /api/waiting` | beliebig |
+| `POST /api/packages/SHA256/attestation` | `upload` |
 | `POST /api/packages/SHA256/release` | `release` |
 | `POST /api/packages/SHA256/reject` | `release` |
 | `POST /api/packages/SHA256/move?channel=beta` | `release` |

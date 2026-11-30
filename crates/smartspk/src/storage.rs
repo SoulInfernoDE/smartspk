@@ -6,6 +6,7 @@
 //! incoming/            packages that are not complete yet
 //! secrets/             what sources need, readable for this user alone
 //! waiting/             uploaded packages that nobody released yet
+//! trusted_root.json    other roots of trust for attestations, if wanted
 //! smartspk.revision    replaced after every change, so that servers notice
 //! ```
 
@@ -21,7 +22,9 @@ use smartspk_db::{
 };
 use spk_format::printable;
 
-use crate::catalog::{Outcome, Package, Reason, Rejected, blob_path, open_regular, stamp_of};
+use crate::catalog::{
+    Outcome, Package, Proof, Reason, Rejected, blob_path, open_regular, stamp_of,
+};
 use crate::config::{LimitsConfig, UploadsConfig, explain, uid};
 use crate::{check, i18n, record, t};
 
@@ -31,6 +34,8 @@ const BLOBS: &str = "blobs";
 const INCOMING: &str = "incoming";
 const WAITING: &str = "waiting";
 const SECRETS: &str = "secrets";
+/// Roots of trust for attestations, if there are others than those built in.
+pub const ROOTS: &str = "trusted_root.json";
 /// Secrets and certificates are short.
 const MAX_SECRET: u64 = 256 * 1024;
 
@@ -66,6 +71,7 @@ pub fn explain_db(data: &Path, error: &DbError) -> String {
         DbError::Taken { arch } => t!("db-taken", arch = printable(arch)),
         DbError::NameTaken => t!("token-name-taken"),
         DbError::Missing => t!("db-missing"),
+        DbError::Unattested => t!("db-unattested"),
         DbError::Other(error) => t!("db-other", path = path, error = printable(error)),
     }
 }
@@ -517,6 +523,9 @@ impl Storage {
         if let Some(arch) = taken(&known, &release) {
             return Ok(Added::Refused(already_there(&release, &arch)));
         }
+        if !self.attested(&release.package, &release.sha256)? {
+            return Ok(Added::Refused(t!("db-unattested")));
+        }
         // First the file, then the entry: what is listed is there.
         let blob = blob_path(&self.blobs(), &release.sha256);
         self.keep(&mut complete.temporary, &blob)
@@ -538,6 +547,22 @@ impl Storage {
         }
         self.announce()?;
         Ok(Added::New(package))
+    }
+
+    /// Examines a file without taking it over. The inner error says why it is refused.
+    pub fn examine(
+        &self,
+        path: &Path,
+        limits: &LimitsConfig,
+    ) -> Result<Result<Arc<Package>, String>, String> {
+        let (file, stamp) = open_regular(path).map_err(|error| explain(path, &error))?;
+        match check::check(&self.program, file, path, stamp, limits) {
+            Outcome::Offered(package) => Ok(Ok(package)),
+            Outcome::Refused(reason) => {
+                let path = path.to_owned();
+                Ok(Err(Rejected { path, reason }.describe(i18n::language())))
+            }
+        }
     }
 
     /// Examines a file in `incoming` that was written completely. The inner
@@ -671,6 +696,9 @@ impl Storage {
         if let Some(arch) = taken(&known, &release) {
             return Err(already_there(&release, &arch));
         }
+        if !self.attested(&held.package, &held.sha256)? {
+            return Err(t!("db-unattested"));
+        }
         let expected = (held.size, held.sha256.clone());
         let blob = blob_path(&self.blobs(), &held.sha256);
         let path = self.waiting_path(&held.sha256);
@@ -694,6 +722,119 @@ impl Storage {
             .promote(&held.sha256, channel, &release.origin, now(), &draft)
             .map_err(|e| self.explain(&e))?;
         self.announce()
+    }
+
+    /// Whether a package may be released as far as attestations are concerned.
+    pub fn attested(&mut self, package: &str, sha256: &str) -> Result<bool, String> {
+        let demands = self.db.demands().map_err(|e| self.explain(&e))?;
+        let demand = demands
+            .into_iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(package));
+        let Some((_, wanted)) = demand else {
+            return Ok(true);
+        };
+        let known = self.db.attestations(Some(sha256));
+        let known = known.map_err(|e| self.explain(&e))?;
+        let all = self.db.identities().map_err(|e| self.explain(&e))?;
+        let active = all.iter().any(|i| i.name == wanted && !i.removed);
+        Ok(active && known.iter().any(|one| one.identity == wanted))
+    }
+
+    /// What is attested about which package, by somebody who is still trusted. What
+    /// nobody may know is not passed on at all.
+    pub fn proofs(&mut self) -> Result<std::collections::HashMap<String, Proof>, String> {
+        let all = self.db.identities().map_err(|e| self.explain(&e))?;
+        let known = self.db.attestations(None);
+        let mut proofs = std::collections::HashMap::new();
+        for one in known.map_err(|e| self.explain(&e))? {
+            let by = all.iter().find(|i| i.name == one.identity && !i.removed);
+            let proof = match by {
+                None => continue,
+                Some(identity) if identity.public => Proof {
+                    public: true,
+                    repository: one.repository,
+                    commit: one.commit,
+                    run: one.run,
+                },
+                Some(_) => Proof::default(),
+            };
+            let place: &mut Proof = proofs.entry(one.sha256).or_default();
+            if !place.public {
+                *place = proof;
+            }
+        }
+        Ok(proofs)
+    }
+
+    /// Examines statements about a package, and keeps those that fit an identity.
+    /// The result are the names of these identities, at least one.
+    #[cfg(unix)]
+    pub fn vouch(
+        &mut self,
+        package: &str,
+        sha256: &str,
+        text: &str,
+        actor: Option<&str>,
+    ) -> Result<Vec<String>, String> {
+        let all = self.db.identities().map_err(|e| self.explain(&e))?;
+        let tokens = self.db.tokens().map_err(|e| self.explain(&e))?;
+        let mine = |name: &str| {
+            let token = crate::identity::token_name(name);
+            let covers =
+                |t: &smartspk_db::Token| t.name == token && crate::token::covers(t, package, true);
+            tokens.iter().any(covers)
+        };
+        let path = self.data.join(ROOTS);
+        let roots = match std::fs::read_to_string(&path) {
+            Ok(roots) => Some(roots),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(explain(&path, &error)),
+        };
+        let mut last = t!("vouch-none");
+        let mut found = Vec::new();
+        let started = std::time::Instant::now();
+        for bundle in crate::vouch::bundles(text) {
+            // Others are waiting meanwhile.
+            if started.elapsed() > Duration::from_secs(20) {
+                break;
+            }
+            let claims = crate::vouch::claims(&self.program, sha256, &bundle, roots.as_deref());
+            let claims = match claims {
+                Ok(claims) => claims,
+                Err(error) => {
+                    last = error;
+                    continue;
+                }
+            };
+            let fitting = all.iter().filter(|identity| {
+                identity.kind == crate::identity::GITHUB
+                    && mine(&identity.name)
+                    && crate::identity::fits(identity, &claims)
+            });
+            last = t!("vouch-stranger", workflow = printable(&claims.workflow));
+            for identity in fitting {
+                let attestation = smartspk_db::Attestation {
+                    sha256: sha256.to_owned(),
+                    identity: identity.name.clone(),
+                    repository: claims.repository.clone(),
+                    commit: claims.commit.clone(),
+                    reference: claims.reference.clone(),
+                    run: claims.run.clone(),
+                    bundle: bundle.clone(),
+                    time: now(),
+                };
+                let actor = actor.map_or_else(local_actor, str::to_owned);
+                let detail = format!("{} sha256 {sha256}", identity.name);
+                let draft = Self::draft_by(actor, "attest", package.to_owned(), detail);
+                let done = self.db.attest(&attestation, &draft);
+                done.map_err(|e| self.explain(&e))?;
+                found.push(identity.name.clone());
+            }
+        }
+        if found.is_empty() {
+            return Err(last);
+        }
+        Ok(found)
     }
 
     /// Throws away a package that is waiting. It was never offered to anybody,
@@ -1040,6 +1181,116 @@ mod tests {
         Storage::open(&data).unwrap()
     }
 
+    fn trust(
+        storage: &mut Storage,
+        name: &str,
+        package: &str,
+        change: impl FnOnce(&mut smartspk_db::Identity),
+    ) {
+        let mut one = smartspk_db::Identity {
+            name: name.into(),
+            kind: "github".into(),
+            issuer: crate::identity::GITHUB_ISSUER.into(),
+            repository: "someone/demo".into(),
+            repository_id: "12".into(),
+            owner_id: "34".into(),
+            workflow: ".github/workflows/a.yml".into(),
+            reference: "refs/tags/v*".into(),
+            ..smartspk_db::Identity::default()
+        };
+        change(&mut one);
+        let wish = crate::token::Wish {
+            name: crate::identity::token_name(name),
+            rights: vec!["upload".into()],
+            packages: vec![package.into()],
+            days: 1,
+            ..crate::token::Wish::default()
+        };
+        let token = wish.grant(&crate::token::Secret::generate().unwrap());
+        let draft = Storage::draft("identity-add", name.into(), String::new());
+        let added = storage.db.add_identity(&one, &token.unwrap(), &draft);
+        added.unwrap();
+    }
+
+    /// What a genuine statement says has to fit, and only counts for the packages
+    /// of the identity it fits.
+    #[test]
+    fn statements_count_for_the_identity_they_fit() {
+        let dir = tempfile::tempdir().unwrap();
+        let claims = crate::vouch::Claims {
+            issuer: crate::identity::GITHUB_ISSUER.into(),
+            repository: "https://github.com/someone/demo".into(),
+            repository_id: "12".into(),
+            owner_id: "34".into(),
+            workflow: "https://github.com/someone/demo/.github/workflows/a.yml@refs/tags/v1".into(),
+            reference: "refs/tags/v1".into(),
+            environment: String::new(),
+            commit: "abc".into(),
+            event: "push".into(),
+            runner: "github-hosted".into(),
+            run: "https://github.com/someone/demo/actions/runs/1".into(),
+        };
+        let answer = serde_json::json!({ "Good": claims });
+        std::fs::write(dir.path().join("answer"), answer.to_string()).unwrap();
+        let script = format!("cat > /dev/null; cat {}/answer", dir.path().display());
+        let mut storage = Storage {
+            program: impostor(dir.path(), &script),
+            ..opened(dir.path())
+        };
+        let sha = "ab".repeat(32);
+        trust(&mut storage, "number", "demo", |i| {
+            i.repository_id = "13".into();
+        });
+        trust(&mut storage, "package", "other", |_| {});
+        trust(&mut storage, "forgejo", "demo", |i| {
+            i.kind = "forgejo".into();
+        });
+        let refused = storage.vouch("demo", &sha, "{}", None).unwrap_err();
+        assert!(refused.contains("no identity fits"), "{refused}");
+        assert_eq!(storage.db.attestations(None).unwrap(), []);
+        trust(&mut storage, "before", "demo", |_| {});
+        trust(&mut storage, "quiet", "demo", |_| {});
+        let draft = || Storage::draft("x", String::new(), String::new());
+        storage.db.demand("demo", Some("quiet"), &draft()).unwrap();
+        assert!(!storage.attested("demo", &sha).unwrap());
+        assert!(storage.attested("other", &sha).unwrap());
+        let found = storage.vouch("demo", &sha, "{}\n\n{}\n", Some("token ci"));
+        assert_eq!(found.unwrap()[..2], ["before", "quiet"]);
+        // Somebody else's does not count.
+        let mut one = storage.db.attestations(Some(&sha)).unwrap().remove(0);
+        assert_eq!(one.identity, "before");
+        one.sha256 = "ef".repeat(32);
+        one.bundle = "{}".into();
+        storage.db.attest(&one, &draft()).unwrap();
+        assert!(!storage.attested("demo", &one.sha256).unwrap());
+        assert!(storage.attested("demo", &sha).unwrap());
+        assert!(storage.attested("DEMO", &sha).unwrap());
+        assert!(!storage.attested("demo", &"cd".repeat(32)).unwrap());
+        assert!(!storage.attested("DEMO", &"cd".repeat(32)).unwrap());
+        let events = storage.db.events(0, 100).unwrap();
+        let by_ci = events.iter().filter(|e| e.draft.actor == "token ci");
+        assert_eq!(by_ci.count(), 2);
+        // That it is attested may be known, by whom only if that was decided.
+        assert_eq!(storage.proofs().unwrap()[&sha], Proof::default());
+        trust(&mut storage, "open", "demo", |i| i.public = true);
+        storage.vouch("demo", &sha, "{}", None).unwrap();
+        // One more that says nothing does not hide the one that does.
+        trust(&mut storage, "silent", "demo", |_| {});
+        storage.vouch("demo", &sha, "{}", None).unwrap();
+        assert_eq!(storage.proofs().unwrap()[&sha].commit, "abc");
+        for name in ["open", "quiet", "before", "silent"] {
+            let token = crate::identity::token_name(name);
+            storage.db.remove_identity(name, &token, &draft()).unwrap();
+        }
+        assert_eq!(storage.proofs().unwrap().len(), 0);
+        assert!(!storage.attested("demo", &sha).unwrap());
+        // Lines nobody could have meant are not examined without end.
+        assert_eq!(crate::vouch::bundles(&"{\n".repeat(1000)).len(), 10);
+        // Other roots of trust that cannot be read stop everything.
+        std::fs::create_dir(storage.data.join(ROOTS)).unwrap();
+        assert!(storage.vouch("demo", &sha, "{}", None).is_err());
+    }
+
     /// A process that a package has taken over could report a harmless package.
     #[test]
     fn a_lying_check_process_stores_nothing() {
@@ -1097,6 +1348,46 @@ mod tests {
     }
 
     impl Database for Witness {
+        fn add_identity(
+            &mut self,
+            identity: &smartspk_db::Identity,
+            token: &smartspk_db::Token,
+            draft: &Draft,
+        ) -> Result<(), DbError> {
+            self.inner.add_identity(identity, token, draft)
+        }
+
+        fn identities(&mut self) -> Result<Vec<smartspk_db::Identity>, DbError> {
+            self.inner.identities()
+        }
+
+        fn remove_identity(&mut self, name: &str, token: &str, d: &Draft) -> Result<(), DbError> {
+            self.inner.remove_identity(name, token, d)
+        }
+
+        fn demands(&mut self) -> Result<Vec<(String, String)>, DbError> {
+            self.inner.demands()
+        }
+
+        fn demand(&mut self, package: &str, by: Option<&str>, d: &Draft) -> Result<(), DbError> {
+            self.inner.demand(package, by, d)
+        }
+
+        fn attest(&mut self, one: &smartspk_db::Attestation, d: &Draft) -> Result<(), DbError> {
+            self.inner.attest(one, d)
+        }
+
+        fn attestations(
+            &mut self,
+            sha256: Option<&str>,
+        ) -> Result<Vec<smartspk_db::Attestation>, DbError> {
+            self.inner.attestations(sha256)
+        }
+
+        fn bundle(&mut self, sha256: &str, identity: &str) -> Result<Option<String>, DbError> {
+            self.inner.bundle(sha256, identity)
+        }
+
         fn seen(&mut self, path: &[u8]) -> Result<Option<smartspk_db::Seen>, DbError> {
             self.inner.seen(path)
         }

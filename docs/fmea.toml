@@ -489,9 +489,29 @@ since = "0.7.0"
 severity = 10
 before = { occurrence = 3, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = []
+tests = ["crates/smartspk/src/identity.rs::only_the_kind_of_the_key_decides_how_something_is_examined", "crates/smartspk/src/identity.rs::statements_are_for_one_recipient_and_a_short_time", "crates/smartspk/src/identity.rs::everything_that_an_identity_names_has_to_be_the_same", "crates/smartspk/src/identity.rs::what_openssl_signed_is_understood", "crates/smartspk/tests/identities.rs::statements_about_anything_else_are_refused", "crates/smartspk/tests/identities.rs::keys_come_only_from_the_server_that_was_named"]
 en = { failure = "A forged OIDC token is accepted", effect = "Foreign CI publishes", cause = "Issuer, audience or repository not bound", measure = "Fixed issuers, audience, repository ID, workflow and environment; asymmetric algorithms only" }
 de = { failure = "Gefälschtes OIDC-Token akzeptiert", effect = "Fremde CI veröffentlicht", cause = "Aussteller, Empfänger oder Repository nicht gebunden", measure = "Feste Aussteller, Empfänger, Repository-ID, Workflow, Umgebung; nur asymmetrische Verfahren" }
+
+[[area.row]]
+id = "Z8"
+since = "0.7.0"
+severity = 9
+before = { occurrence = 5, detection = 5 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/identities.rs::a_workflow_uploads_without_a_secret_and_can_do_nothing_else"]
+en = { failure = "A workflow does more than uploading", effect = "Whoever takes over the CI gets something onto devices", cause = "Rights of the statement taken from its text", measure = "The identity stands for a token that may upload and nothing else; whoever uploads cannot release" }
+de = { failure = "Ein Workflow tut mehr als hochladen", effect = "Wer die CI übernimmt, bringt etwas auf Geräte", cause = "Rechte der Aussage aus ihrem Text übernommen", measure = "Die Identität steht für ein Token, das hochladen darf und sonst nichts; wer hochlädt, kann nicht freigeben" }
+
+[[area.row]]
+id = "Z9"
+since = "0.7.0"
+severity = 7
+before = { occurrence = 6, detection = 5 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk/tests/identities.rs::strangers_cause_no_connections", "crates/smartspk/tests/identities.rs::keys_come_only_from_the_server_that_was_named"]
+en = { failure = "Strangers have smartspk ask servers of their choice", effect = "Access to one's own network, overload, foreign keys believed", cause = "Address of the keys taken from the statement", measure = "Only issuers of identities, keys only from the same server, no redirects, at most once a minute" }
+de = { failure = "Fremde lassen smartspk Server ihrer Wahl fragen", effect = "Zugriff auf das eigene Netz, Überlastung, fremden Schlüsseln geglaubt", cause = "Adresse der Schlüssel aus der Aussage", measure = "Nur Aussteller von Identitäten, Schlüssel nur vom selben Server, keine Weiterleitungen, höchstens einmal je Minute" }
 
 [[area.row]]
 id = "Z3"
@@ -613,7 +633,7 @@ since = "0.7.0"
 severity = 10
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 1, detection = 3 }
-tests = []
+tests = ["crates/smartspk/tests/mcp_http.rs::strangers_learn_nothing", "crates/smartspk/tests/mcp_http.rs::web_pages_and_other_names_get_nowhere", "crates/smartspk/tests/mcp_http.rs::it_is_only_open_to_whom_it_was_opened", "crates/smartspk/tests/mcp_http.rs::tokens_end_at_once_and_for_good", "crates/smartspk/tests/mcp_http.rs::clients_with_a_token_get_the_same_tools_and_nothing_more"]
 en = { failure = "MCP over the network accepts a foreign token or origin", effect = "Foreign clients act for the user", cause = "Audience or origin not checked, DNS rebinding", measure = "Audience-bound tokens, origin and host check, never forwarding tokens, off by default" }
 de = { failure = "MCP über das Netz nimmt ein fremdes Token oder fremde Herkunft an", effect = "Fremde Clients handeln für den Nutzer", cause = "Empfänger oder Herkunft ungeprüft, DNS-Rebinding", measure = "Empfängergebundene Tokens, Prüfung von Herkunft und Host, nie Tokens weiterreichen, ab Werk aus" }
 
@@ -691,9 +711,29 @@ since = "0.7.0"
 severity = 10
 before = { occurrence = 3, detection = 8 }
 after = { occurrence = 2, detection = 4 }
-tests = []
+tests = ["crates/smartspk/tests/identities.rs::attestations_can_be_demanded", "crates/smartspk-db/src/sqlite/tests.rs::what_is_demanded_cannot_be_avoided", "crates/smartspk/src/vouch.rs::whatever_is_changed_is_noticed", "crates/smartspk/tests/imports.rs::attestations_are_asked_for_where_the_package_comes_from", "crates/smartspk/src/storage.rs::statements_count_for_the_identity_they_fit"]
 en = { failure = "A source release was taken over", effect = "Malicious code is imported", cause = "Account of the source stolen", measure = "Same check and release as uploads, attestation can be required" }
 de = { failure = "Übernommenes Quell-Release", effect = "Schadcode wird eingespielt", cause = "Konto der Quelle gestohlen", measure = "Gleiche Prüfung und Freigabe wie beim Upload, Attestierung erzwingbar" }
+
+[[area.row]]
+id = "Q9"
+since = "0.7.0"
+severity = 8
+before = { occurrence = 4, detection = 6 }
+after = { occurrence = 1, detection = 3 }
+tests = ["crates/smartspk/src/vouch.rs::whatever_is_changed_is_noticed", "crates/smartspk/src/vouch.rs::a_process_that_lies_or_hangs_is_not_believed", "crates/smartspk/src/vouch.rs::a_real_attestation_says_where_a_file_comes_from"]
+en = { failure = "A prepared attestation takes over the program that examines it", effect = "Forged provenance, access to the storage", cause = "Certificates and nested formats from strangers", measure = "Examined in a process of its own without files and network, with limits for memory, time and size, with the official library" }
+de = { failure = "Eine präparierte Attestierung übernimmt das prüfende Programm", effect = "Gefälschte Herkunft, Zugriff auf die Ablage", cause = "Zertifikate und verschachtelte Formate von Fremden", measure = "Geprüft in einem eigenen Prozess ohne Dateien und Netz, mit Grenzen für Speicher, Zeit und Größe, mit der offiziellen Bibliothek" }
+
+[[area.row]]
+id = "Q10"
+since = "0.7.0"
+severity = 6
+before = { occurrence = 5, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk/tests/web.rs::provenance_is_shown_as_far_as_it_was_decided"]
+en = { failure = "Provenance reveals a private repository", effect = "Breach of confidentiality", cause = "Repository and run shown on pages", measure = "Shown only for identities with --public; otherwise it does not even reach the server" }
+de = { failure = "Die Herkunft verrät ein privates Repository", effect = "Bruch der Vertraulichkeit", cause = "Repository und Lauf auf Seiten gezeigt", measure = "Gezeigt nur bei Identitäten mit --public; sonst gelangt sie nicht einmal zum Server" }
 
 [[area.row]]
 id = "Q3"
@@ -795,7 +835,7 @@ since = "0.7.0"
 severity = 5
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 3, detection = 3 }
-tests = []
+tests = ["crates/smartspk/tests/identities.rs::keys_come_only_from_the_server_that_was_named", "crates/smartspk/src/keyring.rs::only_clocks_that_differ_too_much_are_worth_a_word"]
 en = { failure = "The clock of the server is wrong", effect = "Tokens invalid or valid too long", cause = "No NTP", measure = "Deviation is reported, tolerance limited" }
 de = { failure = "Uhr des Servers falsch", effect = "Tokens ungültig oder zu lange gültig", cause = "Kein NTP", measure = "Abweichung wird gemeldet, Toleranz begrenzt" }
 

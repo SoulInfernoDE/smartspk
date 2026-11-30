@@ -38,7 +38,7 @@ use crate::listen::{self, Address, Listen, Listener, SocketMode, Stream};
 use crate::report::{Checked, describe, to_json};
 use crate::{i18n, preview, sandbox, t};
 
-const MAX_MESSAGE: usize = 256 * 1024;
+pub(crate) const MAX_MESSAGE: usize = 256 * 1024;
 const MAX_RESULT: usize = 512 * 1024;
 const PAGE: usize = 50;
 const CONCURRENT: usize = 2;
@@ -168,7 +168,7 @@ async fn sessions(listener: Listener, server: Server, allowed: Vec<u32>) {
     }
 }
 
-fn runtime() -> Result<tokio::runtime::Runtime, String> {
+pub(crate) fn runtime() -> Result<tokio::runtime::Runtime, String> {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .max_blocking_threads(8)
@@ -223,14 +223,20 @@ pub fn connect(socket: &Path) -> Result<(), String> {
 
 /// The folders the client may read, and what is in them.
 #[derive(Debug)]
-struct Folders {
+pub(crate) struct Folders {
     roots: Vec<PathBuf>,
     limits: LimitsConfig,
     known: Mutex<BTreeMap<usize, Arc<Catalog>>>,
 }
 
 impl Folders {
-    fn new(roots: &[PathBuf]) -> Result<Self, String> {
+    /// What was released.
+    #[cfg(unix)]
+    pub(crate) fn roots(&self) -> &[PathBuf] {
+        &self.roots
+    }
+
+    pub(crate) fn new(roots: &[PathBuf]) -> Result<Self, String> {
         if roots.is_empty() {
             return Err(t!("mcp-no-root"));
         }
@@ -569,13 +575,13 @@ fn compare(old: &Package, new: &Package) -> Value {
 
 // The trait is asynchronous, whether or not an answer needs waiting.
 #[derive(Clone, Debug)]
-struct Server {
+pub(crate) struct Server {
     folders: Arc<Folders>,
     slots: Arc<Semaphore>,
 }
 
 impl Server {
-    fn new(folders: Folders) -> Self {
+    pub(crate) fn new(folders: Folders) -> Self {
         Self {
             folders: Arc::new(folders),
             slots: Arc::new(Semaphore::new(CONCURRENT)),

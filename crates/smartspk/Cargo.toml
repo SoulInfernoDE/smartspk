@@ -14,7 +14,7 @@ categories = ["command-line-utilities", "web-programming::http-server"]
 [features]
 default = ["mcp"]
 # MCP server over stdio (`smartspk mcp`).
-mcp = ["dep:rmcp"]
+mcp = ["dep:rmcp", "rmcp?/transport-streamable-http-server"]
 
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["query", "tokio"] }
@@ -24,6 +24,7 @@ fluent-bundle = "0.16.0"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 hmac = "0.13.0"
 http-body-util = "0.1"
+httpdate = "1.0.3"
 hyper = { version = "1.13.0", features = ["server", "client", "http1"] }
 hyper-util = { version = "0.1.21", default-features = false, features = ["tokio", "service"] }
 ipnet = { version = "2.12.2", features = ["serde"] }
@@ -32,14 +33,22 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 serde_urlencoded = "0.7.1"
 sha2 = "0.11.2"
-smartspk-db = { version = "0.6.0", path = "../smartspk-db" }
-spk-format = { version = "0.6.0", path = "../spk-format" }
+smartspk-db = { version = "0.7.0", path = "../smartspk-db" }
+spk-format = { version = "0.7.0", path = "../spk-format" }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "fs", "io-std", "io-util", "net", "signal", "sync", "time"] }
 tokio-util = { version = "0.7.20", default-features = false, features = ["io"] }
 toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "serde"] }
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "fmt", "ansi"] }
 unic-langid = "0.9.6"
+
+# Examines attestations, without network and with ring instead of its own library.
+[target.'cfg(unix)'.dependencies.sigstore-verify]
+version = "0.17.0"
+default-features = false
+
+[target.'cfg(unix)'.dependencies.ring]
+version = "0.17"
 
 [target.'cfg(unix)'.dependencies.rustls]
 version = "0.23"
@@ -67,7 +76,7 @@ seccompiler = "0.5.0"
 
 [dev-dependencies]
 fluent-syntax = "0.12.0"
-spk-format = { version = "0.6.0", path = "../spk-format", features = ["testing"] }
+spk-format = { version = "0.7.0", path = "../spk-format", features = ["testing"] }
 rcgen = { version = "0.14.10", default-features = false, features = ["ring", "pem"] }
 tempfile = "3.27.0"
 

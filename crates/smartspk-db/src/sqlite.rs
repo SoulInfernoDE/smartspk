@@ -10,8 +10,8 @@ use rusqlite::config::DbConfig;
 use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension as _, TransactionBehavior};
 
 use crate::{
-    Channel, Database, DbError, Download, Draft, Event, Feed, Imported, Key, Release, Seen, Source,
-    Stamp, Token, Waiting,
+    Attestation, Channel, Database, DbError, Download, Draft, Event, Feed, Identity, Imported, Key,
+    Release, Seen, Source, Stamp, Token, Waiting,
 };
 
 /// Name of the file in the data folder.
@@ -210,6 +210,63 @@ const STEPS: &[&str] = &[
         PRIMARY KEY (day, package, version, platform, dsm, kind)
     ) STRICT, WITHOUT ROWID;
 ",
+    "
+    CREATE TABLE identity (
+        name TEXT PRIMARY KEY CHECK (name <> ''),
+        kind TEXT NOT NULL CHECK (kind IN ('github', 'forgejo')),
+        issuer TEXT NOT NULL CHECK (issuer LIKE 'https://%'),
+        repository TEXT NOT NULL CHECK (repository <> ''),
+        repository_id TEXT NOT NULL CHECK (repository_id <> ''),
+        owner_id TEXT NOT NULL CHECK (owner_id <> ''),
+        workflow TEXT NOT NULL CHECK (workflow <> ''),
+        reference TEXT NOT NULL CHECK (reference LIKE 'refs/%'),
+        environment TEXT NOT NULL,
+        self_hosted INTEGER NOT NULL CHECK (self_hosted IN (0, 1)),
+        public INTEGER NOT NULL CHECK (public IN (0, 1)),
+        networks TEXT NOT NULL,
+        removed INTEGER NOT NULL CHECK (removed IN (0, 1))
+    ) STRICT, WITHOUT ROWID;
+    CREATE TRIGGER identity_stays BEFORE DELETE ON identity
+        BEGIN SELECT RAISE(ABORT, 'identities are never deleted'); END;
+    CREATE TRIGGER identity_is_fixed
+        BEFORE UPDATE OF name, kind, issuer, repository, repository_id, owner_id, workflow,
+            reference, environment, self_hosted, public, networks
+        ON identity
+        BEGIN SELECT RAISE(ABORT, 'identities are never changed'); END;
+    CREATE TRIGGER identity_is_not_revived BEFORE UPDATE OF removed ON identity
+        WHEN OLD.removed = 1 AND NEW.removed <> 1
+        BEGIN SELECT RAISE(ABORT, 'removed identities stay removed'); END;
+    CREATE TABLE demand (
+        package TEXT PRIMARY KEY COLLATE NOCASE CHECK (package <> ''),
+        identity TEXT NOT NULL REFERENCES identity (name)
+    ) STRICT, WITHOUT ROWID;
+    CREATE TABLE attestation (
+        id INTEGER PRIMARY KEY,
+        sha256 TEXT NOT NULL CHECK (length(sha256) = 64),
+        identity TEXT NOT NULL REFERENCES identity (name),
+        repository TEXT NOT NULL,
+        commit_id TEXT NOT NULL,
+        reference TEXT NOT NULL,
+        run TEXT NOT NULL,
+        bundle TEXT NOT NULL CHECK (bundle <> ''),
+        time INTEGER NOT NULL,
+        UNIQUE (sha256, identity)
+    ) STRICT;
+    CREATE TRIGGER attestation_stays BEFORE DELETE ON attestation
+        BEGIN SELECT RAISE(ABORT, 'attestations are never deleted'); END;
+    CREATE TRIGGER attestation_is_fixed BEFORE UPDATE ON attestation
+        BEGIN SELECT RAISE(ABORT, 'attestations are never changed'); END;
+    CREATE TRIGGER release_needs_attestation BEFORE INSERT ON release
+        WHEN EXISTS (SELECT 1 FROM demand WHERE package = NEW.package COLLATE NOCASE)
+            AND NOT EXISTS (
+                SELECT 1 FROM demand
+                JOIN identity ON identity.name = demand.identity AND identity.removed = 0
+                JOIN attestation ON attestation.identity = identity.name
+                WHERE demand.package = NEW.package COLLATE NOCASE
+                    AND attestation.sha256 = NEW.sha256
+            )
+        BEGIN SELECT RAISE(ABORT, 'the attestation is missing'); END;
+",
 ];
 
 /// Version of the SQLite library in this program.
@@ -229,6 +286,7 @@ impl From<rusqlite::Error> for DbError {
             Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => {
                 Self::Damaged(error.to_string())
             }
+            _ if error.to_string().contains("the attestation is missing") => Self::Unattested,
             _ => Self::Other(error.to_string()),
         }
     }
@@ -994,6 +1052,173 @@ impl Database for Sqlite {
             db.execute("UPDATE token SET revoked = 1 WHERE name = ?1", [token])?;
             append(db, draft)
         })
+    }
+
+    fn add_identity(
+        &mut self,
+        identity: &Identity,
+        token: &Token,
+        draft: &Draft,
+    ) -> Result<(), DbError> {
+        self.write(|db| {
+            let used: bool = db.query_row(
+                "SELECT EXISTS (SELECT 1 FROM identity WHERE name = ?1)",
+                [&identity.name],
+                |row| row.get(0),
+            )?;
+            if used {
+                return Err(DbError::NameTaken);
+            }
+            insert_token(db, token)?;
+            db.execute(
+                "INSERT INTO identity VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                (
+                    &identity.name,
+                    &identity.kind,
+                    &identity.issuer,
+                    &identity.repository,
+                    &identity.repository_id,
+                    &identity.owner_id,
+                    &identity.workflow,
+                    &identity.reference,
+                    &identity.environment,
+                    identity.self_hosted,
+                    identity.public,
+                    identity.networks.join(" "),
+                    identity.removed,
+                ),
+            )?;
+            append(db, draft)
+        })
+    }
+
+    fn identities(&mut self) -> Result<Vec<Identity>, DbError> {
+        let mut query = self.db.prepare(
+            "SELECT name, kind, issuer, repository, repository_id, owner_id, workflow, reference,
+                 environment, self_hosted, public, networks, removed
+             FROM identity ORDER BY name",
+        )?;
+        let rows = query.query_map([], |row| {
+            Ok(Identity {
+                name: row.get(0)?,
+                kind: row.get(1)?,
+                issuer: row.get(2)?,
+                repository: row.get(3)?,
+                repository_id: row.get(4)?,
+                owner_id: row.get(5)?,
+                workflow: row.get(6)?,
+                reference: row.get(7)?,
+                environment: row.get(8)?,
+                self_hosted: row.get(9)?,
+                public: row.get(10)?,
+                networks: words(&row.get::<_, String>(11)?),
+                removed: row.get(12)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn remove_identity(&mut self, name: &str, token: &str, draft: &Draft) -> Result<(), DbError> {
+        self.write(|db| {
+            let changed = db.execute(
+                "UPDATE identity SET removed = 1 WHERE name = ?1 AND removed = 0",
+                [name],
+            )?;
+            if changed != 1 {
+                return Err(DbError::Missing);
+            }
+            db.execute("UPDATE token SET revoked = 1 WHERE name = ?1", [token])?;
+            append(db, draft)
+        })
+    }
+
+    fn demands(&mut self) -> Result<Vec<(String, String)>, DbError> {
+        let mut query = self
+            .db
+            .prepare("SELECT package, identity FROM demand ORDER BY package")?;
+        let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn demand(
+        &mut self,
+        package: &str,
+        identity: Option<&str>,
+        draft: &Draft,
+    ) -> Result<(), DbError> {
+        self.write(|db| {
+            let changed = db.execute("DELETE FROM demand WHERE package = ?1", [package])?;
+            match identity {
+                Some(identity) => {
+                    let known: bool = db.query_row(
+                        "SELECT EXISTS (SELECT 1 FROM identity WHERE name = ?1 AND removed = 0)",
+                        [identity],
+                        |row| row.get(0),
+                    )?;
+                    if !known {
+                        return Err(DbError::Missing);
+                    }
+                    db.execute("INSERT INTO demand VALUES (?1, ?2)", (package, identity))?;
+                }
+                None if changed != 1 => return Err(DbError::Missing),
+                None => {}
+            }
+            append(db, draft)
+        })
+    }
+
+    fn attest(&mut self, attestation: &Attestation, draft: &Draft) -> Result<(), DbError> {
+        self.write(|db| {
+            let changed = db.execute(
+                "INSERT INTO attestation
+                     (sha256, identity, repository, commit_id, reference, run, bundle, time)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+                 ON CONFLICT (sha256, identity) DO NOTHING",
+                (
+                    &attestation.sha256,
+                    &attestation.identity,
+                    &attestation.repository,
+                    &attestation.commit,
+                    &attestation.reference,
+                    &attestation.run,
+                    &attestation.bundle,
+                    attestation.time,
+                ),
+            )?;
+            if changed == 0 {
+                return Ok(());
+            }
+            append(db, draft)
+        })
+    }
+
+    fn attestations(&mut self, sha256: Option<&str>) -> Result<Vec<Attestation>, DbError> {
+        let mut query = self.db.prepare(
+            "SELECT sha256, identity, repository, commit_id, reference, run, time
+             FROM attestation WHERE ?1 IS NULL OR sha256 = ?1 ORDER BY id",
+        )?;
+        let rows = query.query_map([sha256], |row| {
+            Ok(Attestation {
+                sha256: row.get(0)?,
+                identity: row.get(1)?,
+                repository: row.get(2)?,
+                commit: row.get(3)?,
+                reference: row.get(4)?,
+                run: row.get(5)?,
+                bundle: String::new(),
+                time: row.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn bundle(&mut self, sha256: &str, identity: &str) -> Result<Option<String>, DbError> {
+        let found = self.db.query_row(
+            "SELECT bundle FROM attestation WHERE sha256 = ?1 AND identity = ?2",
+            [sha256, identity],
+            |row| row.get(0),
+        );
+        Ok(found.optional()?)
     }
 
     fn imported(&mut self, source: &str) -> Result<Vec<Imported>, DbError> {

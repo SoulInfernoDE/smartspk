@@ -7,6 +7,19 @@ Patch-Versionen bringen nur Korrekturen.
 
 ## Unveröffentlicht
 
+## 0.7.0
+
+- Workflows von GitHub und Forgejo können ohne gespeichertes Geheimnis hochladen:
+  `identity`, `[uploads] identities`. Sie dürfen hochladen und sonst nichts.
+- Attestierungen von GitHub werden vollständig und ohne Rückfrage bei anderen geprüft und
+  lassen sich je Paket fordern: `attest`. Die Datenbank selbst lehnt Veröffentlichungen ohne
+  sie ab.
+- Beim Übernehmen von Releases von GitHub werden auch Attestierungen übernommen.
+- MCP über das Netz, ab Werk aus und nur lesend: `mcp --listen`, `mcp-token`.
+- Eine Warnung, wenn die Uhr von der eines anderen Servers abweicht.
+- Die Upload-Action braucht keinen Token mehr und kann Attestierungen mitschicken.
+- Tokennamen, die mit `identity-` beginnen, sind reserviert.
+
 ## 0.6.0
 
 - Seiten für Menschen, je Kanal und privatem Feed: Suche, Einzelheiten zu jedem Paket,

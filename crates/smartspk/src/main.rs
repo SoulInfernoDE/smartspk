@@ -229,6 +229,110 @@ fn source_command() -> Command {
         .subcommand(storage_command("remove", "cli-source-remove").arg(name()))
 }
 
+/// Workflows of a CI.
+fn identity_command() -> Command {
+    let name = || {
+        Arg::new("name")
+            .required(true)
+            .help(t!("cli-identity-name"))
+    };
+    let needed =
+        |name: &'static str, help: &str| Arg::new(name).long(name).required(true).help(t!(help));
+    let flag = |name: &'static str, help: &str| {
+        Arg::new(name)
+            .long(name)
+            .action(ArgAction::SetTrue)
+            .help(t!(help))
+    };
+    let many = |name: &'static str, long: &'static str, help: &str| {
+        Arg::new(name)
+            .long(long)
+            .action(ArgAction::Append)
+            .help(t!(help))
+    };
+    Command::new("identity")
+        .about(t!("cli-identity"))
+        .subcommand_required(true)
+        .arg_required_else_help(true)
+        .subcommand(
+            storage_command("add", "cli-identity-add")
+                .arg(name())
+                .arg(
+                    needed("kind", "cli-identity-kind")
+                        .value_parser(PossibleValuesParser::new(["github", "forgejo"])),
+                )
+                .arg(Arg::new("url").long("url").help(t!("cli-identity-url")))
+                .arg(needed("repository", "cli-source-repository"))
+                .arg(needed("repository-id", "cli-identity-repository-id"))
+                .arg(needed("owner-id", "cli-identity-owner-id"))
+                .arg(needed("workflow", "cli-identity-workflow"))
+                .arg(needed("ref", "cli-identity-ref"))
+                .arg(
+                    Arg::new("environment")
+                        .long("environment")
+                        .default_value("")
+                        .help(t!("cli-identity-environment")),
+                )
+                .arg(many("packages", "package", "cli-token-package").required(true))
+                .arg(many("from", "from", "cli-token-from"))
+                .arg(flag("self-hosted", "cli-identity-self-hosted"))
+                .arg(flag("public", "cli-identity-public"))
+                .arg(path_arg("ca-file", "cli-source-ca").long("ca-file"))
+                .arg(many("networks", "allow-network", "cli-source-network"))
+                .arg(
+                    Arg::new("reserved")
+                        .long("allow-reserved")
+                        .action(ArgAction::SetTrue)
+                        .help(t!("cli-token-reserved")),
+                ),
+        )
+        .subcommand(storage_command("list", "cli-identity-list").arg(plain_format_arg()))
+        .subcommand(storage_command("remove", "cli-identity-remove").arg(name()))
+}
+
+/// Statements about where packages come from.
+fn attest_command() -> Command {
+    let package = || {
+        Arg::new("package")
+            .required(true)
+            .help(t!("cli-attest-package"))
+    };
+    Command::new("attest")
+        .about(t!("cli-attest"))
+        .subcommand_required(true)
+        .arg_required_else_help(true)
+        .subcommand(
+            storage_command("add", "cli-attest-add")
+                .arg(path_arg("file", "cli-attest-file").required(true))
+                .arg(path_arg("statement", "cli-attest-statement").required(true)),
+        )
+        .subcommand(storage_command("list", "cli-attest-list").arg(plain_format_arg()))
+        .subcommand(
+            storage_command("show", "cli-attest-show")
+                .arg(
+                    Arg::new("sha256")
+                        .required(true)
+                        .help(t!("cli-attest-sha256")),
+                )
+                .arg(
+                    Arg::new("name")
+                        .required(true)
+                        .help(t!("cli-identity-name")),
+                ),
+        )
+        .subcommand(
+            storage_command("require", "cli-attest-require")
+                .arg(package())
+                .arg(
+                    Arg::new("identity")
+                        .long("identity")
+                        .required(true)
+                        .help(t!("cli-identity-name")),
+                ),
+        )
+        .subcommand(storage_command("waive", "cli-attest-waive").arg(package()))
+}
+
 /// Who may do what over the network.
 fn token_command() -> Command {
     let many = |name: &'static str, long: &'static str, help: &str| {
@@ -402,6 +506,8 @@ fn cli() -> Command {
         )
         .subcommand(feed_command())
         .subcommand(source_command())
+        .subcommand(identity_command())
+        .subcommand(attest_command())
         .subcommand(release_args(storage_command("unyank", "cli-unyank")))
         .subcommand(storage_command("waiting", "cli-waiting").arg(plain_format_arg()))
         .subcommand(
@@ -450,6 +556,7 @@ fn cli() -> Command {
         // Started by the program itself.
         .subcommand(Command::new("keeper").hide(true))
         .subcommand(Command::new("fetch").hide(true))
+        .subcommand(Command::new("vouch").hide(true))
         .subcommand(
             Command::new("check").hide(true).arg(
                 Arg::new("max-bytes")
@@ -481,14 +588,120 @@ fn cli() -> Command {
                         .action(ArgAction::Append)
                         .value_parser(value_parser!(u32))
                         .help(t!("cli-mcp-user")),
+                )
+                .arg(
+                    Arg::new("listen")
+                        .long("listen")
+                        .value_parser(listen_value)
+                        .requires("tokens")
+                        .conflicts_with("socket")
+                        .help(t!("cli-mcp-listen")),
+                )
+                .arg(path_arg("tokens", "cli-mcp-tokens").long("tokens"))
+                .arg(
+                    Arg::new("public-url")
+                        .long("public-url")
+                        .requires("listen")
+                        .help(t!("cli-mcp-url")),
+                )
+                .arg(
+                    Arg::new("allow-from")
+                        .long("allow-from")
+                        .action(ArgAction::Append)
+                        .value_parser(value_parser!(ipnet::IpNet))
+                        .requires("listen")
+                        .help(t!("cli-mcp-from")),
                 ),
         )
+        .subcommand(mcp_token_command())
         .subcommand(
             Command::new("mcp-connect")
                 .about(t!("cli-mcp-connect"))
                 .arg(path_arg("socket", "cli-mcp-connect-socket").required(true)),
         );
     command
+}
+
+/// Who may use MCP over the network.
+#[cfg(feature = "mcp")]
+fn mcp_token_command() -> Command {
+    let tokens = || {
+        path_arg("tokens", "cli-mcp-tokens")
+            .long("tokens")
+            .required(true)
+    };
+    let name = || Arg::new("name").required(true).help(t!("cli-token-name"));
+    Command::new("mcp-token")
+        .about(t!("cli-mcp-token"))
+        .subcommand_required(true)
+        .arg_required_else_help(true)
+        .subcommand(
+            Command::new("create")
+                .about(t!("cli-token-create"))
+                .arg(name())
+                .arg(tokens())
+                .arg(
+                    Arg::new("days")
+                        .long("days")
+                        .value_parser(value_parser!(u32))
+                        .default_value("90")
+                        .help(t!("cli-token-days")),
+                ),
+        )
+        .subcommand(
+            Command::new("list")
+                .about(t!("cli-token-list"))
+                .arg(tokens()),
+        )
+        .subcommand(
+            Command::new("revoke")
+                .about(t!("cli-token-revoke"))
+                .arg(name())
+                .arg(tokens()),
+        )
+}
+
+#[cfg(all(feature = "mcp", unix))]
+fn mcp_token(args: &ArgMatches) -> Result<ExitCode, String> {
+    use smartspk::mcp_http;
+    let Some((what, args)) = args.subcommand() else {
+        return Ok(ExitCode::from(2));
+    };
+    let path = args.get_one::<PathBuf>("tokens").cloned();
+    let path = path.unwrap_or_default();
+    let name = || args.get_one::<String>("name").cloned().unwrap_or_default();
+    match what {
+        "create" => {
+            let days = args.get_one::<u32>("days").copied().unwrap_or_default();
+            let (secret, expires) = mcp_http::create(&path, &name(), days)?;
+            let until = smartspk::backup::readable_time(expires);
+            let note = t!("token-created", until = until);
+            let _ = writeln!(std::io::stderr(), "{note}");
+            print(|out| writeln!(out, "{}", secret.reveal()))?;
+        }
+        "list" => {
+            let all = mcp_http::entries(&path)?;
+            print(|out| {
+                for one in &all {
+                    let name = spk_format::printable(&one.name);
+                    let until = smartspk::backup::readable_time(one.expires);
+                    if one.revoked {
+                        writeln!(out, "– {name}: {}", t!("token-revoked"))?;
+                    } else if smartspk::storage::now() >= one.expires {
+                        writeln!(out, "– {name}: {}", t!("token-expired"))?;
+                    } else {
+                        writeln!(out, "✓ {name}: {}", t!("token-until", until = until))?;
+                    }
+                }
+                Ok(())
+            })?;
+        }
+        _ => {
+            mcp_http::revoke(&path, &name())?;
+            print(|out| writeln!(out, "✓ {}", t!("token-revoked")))?;
+        }
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn main() -> ExitCode {
@@ -543,6 +756,24 @@ fn main() -> ExitCode {
         #[cfg(unix)]
         Some(("fetch", _)) => Ok(smartspk::fetch::run()),
         #[cfg(unix)]
+        Some(("vouch", _)) => Ok(smartspk::vouch::run()),
+        #[cfg(unix)]
+        Some(("identity", args)) => match args.subcommand() {
+            Some(("add", args)) => store::add_identity(args),
+            Some(("list", args)) => store::list_identities(args),
+            Some(("remove", args)) => store::remove_identity(args),
+            _ => Ok(ExitCode::from(2)),
+        },
+        #[cfg(unix)]
+        Some(("attest", args)) => match args.subcommand() {
+            Some(("add", args)) => store::attest(args),
+            Some(("list", args)) => store::list_attestations(args),
+            Some(("show", args)) => store::show_attestation(args),
+            Some(("require", args)) => store::demand(args, true),
+            Some(("waive", args)) => store::demand(args, false),
+            _ => Ok(ExitCode::from(2)),
+        },
+        #[cfg(unix)]
         Some(("source", args)) => match args.subcommand() {
             Some(("add", args)) => store::add_source(args),
             Some(("list", args)) => store::list_sources(args),
@@ -570,12 +801,35 @@ fn main() -> ExitCode {
                 .flatten()
                 .copied()
                 .collect();
+            #[cfg(unix)]
+            if let Some(listen) = args.get_one::<Listen>("listen") {
+                let nets = args.get_many::<ipnet::IpNet>("allow-from");
+                let reach = smartspk::mcp_http::Reach {
+                    listen: listen.clone(),
+                    public_url: args.get_one::<String>("public-url").cloned(),
+                    tokens: args
+                        .get_one::<PathBuf>("tokens")
+                        .cloned()
+                        .unwrap_or_default(),
+                    allow_from: nets.into_iter().flatten().copied().collect(),
+                };
+                let done = smartspk::mcp_http::run(&roots, &reach);
+                return done.map_or_else(
+                    |message| {
+                        let _ = writeln!(std::io::stderr(), "smartspk: {message}");
+                        ExitCode::from(2)
+                    },
+                    |()| ExitCode::SUCCESS,
+                );
+            }
             match args.get_one::<Listen>("socket") {
                 Some(socket) => smartspk::mcp::run_socket(&roots, socket, &users),
                 None => smartspk::mcp::run(&roots),
             }
             .map(|()| ExitCode::SUCCESS)
         }
+        #[cfg(all(feature = "mcp", unix))]
+        Some(("mcp-token", args)) => mcp_token(args),
         #[cfg(feature = "mcp")]
         Some(("mcp-connect", args)) => args
             .get_one::<PathBuf>("socket")
@@ -842,6 +1096,7 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
         &config.limits,
         &config.uploads,
         &config.imports,
+        config.base_url(),
     )?;
     #[cfg(not(unix))]
     let source = smartspk::catalog::Direct(config.limits);

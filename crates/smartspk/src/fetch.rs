@@ -32,12 +32,16 @@ use crate::{check, i18n, sandbox, t};
 pub(crate) const PIECE: usize = 256 * 1024;
 /// Lists of releases are text. Nobody needs more.
 const MAX_LIST: usize = 8 * 1024 * 1024;
+/// Keys of a server, or statements about a file.
+const MAX_DOCUMENT: usize = 1024 * 1024;
 const MAX_REDIRECTS: usize = 5;
 const CONNECT: Duration = Duration::from_secs(20);
 const IDLE: Duration = Duration::from_secs(60);
 /// For a whole list, or until a file begins to arrive. The keeper waits longer, so
 /// that a slow server never looks like a lost process.
 const WHOLE: Duration = Duration::from_secs(180);
+/// Somebody who uploads waits for it.
+const SHORT: Duration = Duration::from_secs(10);
 const BYTES_PER_SECOND: u64 = 16 * 1024;
 
 /// Where to ask, and what is allowed there.
@@ -72,6 +76,11 @@ pub(crate) enum Order {
         url: String,
         max: u64,
     },
+    /// A short text, from exactly this address.
+    Document {
+        target: Target,
+        url: String,
+    },
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -82,6 +91,12 @@ pub(crate) enum Reply {
     List {
         etag: Option<String>,
         assets: Vec<Asset>,
+        date: Option<i64>,
+    },
+    Document {
+        text: String,
+        /// The time at the other server.
+        date: Option<i64>,
     },
     Unchanged,
     /// Followed by so many bytes.
@@ -160,6 +175,10 @@ pub fn run() -> ExitCode {
             Order::List { target, etag } => {
                 let work = in_time(WHOLE, list(&target, etag.as_deref()));
                 let reply = runtime.block_on(work);
+                send(&mut stream, &reply.unwrap_or_else(Reply::Failed))
+            }
+            Order::Document { target, url } => {
+                let reply = runtime.block_on(in_time(SHORT, document(&target, &url)));
                 send(&mut stream, &reply.unwrap_or_else(Reply::Failed))
             }
             Order::Get { target, url, max } => {
@@ -425,6 +444,7 @@ async fn list(target: &Target, etag: Option<&str>) -> Result<Reply, String> {
         .and_then(|value| value.to_str().ok())
         .filter(|value| value.len() <= 200)
         .map(str::to_owned);
+    let date = date_of(&response);
     let mut body = response.into_body();
     let mut text = Vec::new();
     while let Some(part) = next(&mut body).await? {
@@ -434,7 +454,40 @@ async fn list(target: &Target, etag: Option<&str>) -> Result<Reply, String> {
         }
     }
     let assets = read_list(&target.kind, &text)?;
-    Ok(Reply::List { etag, assets })
+    Ok(Reply::List { etag, assets, date })
+}
+
+/// Whether two addresses lead to the same server, over TLS.
+pub(crate) fn same_server(one: &str, other: &str) -> bool {
+    let place_of = |url: &str| url.parse::<Uri>().ok().as_ref().and_then(place);
+    place_of(one).is_some_and(|place| place_of(other) == Some(place))
+}
+
+/// The time at the other server, if it says so.
+fn date_of(response: &Response<Incoming>) -> Option<i64> {
+    let date = response.headers().get(header::DATE)?.to_str().ok()?;
+    let date = httpdate::parse_http_date(date).ok()?;
+    let date = date.duration_since(std::time::UNIX_EPOCH).ok()?;
+    i64::try_from(date.as_secs()).ok()
+}
+
+/// Nobody sends us elsewhere here.
+async fn document(target: &Target, url: &str) -> Result<Reply, String> {
+    let response = exchange(target, &parse(url)?, "application/json", None).await?;
+    if response.status() != StatusCode::OK {
+        return Err(unexpected(url, response.status()));
+    }
+    let date = date_of(&response);
+    let mut body = response.into_body();
+    let mut text = Vec::new();
+    while let Some(part) = next(&mut body).await? {
+        text.extend_from_slice(&part);
+        if text.len() > MAX_DOCUMENT {
+            return Err(t!("fetch-too-much"));
+        }
+    }
+    let text = String::from_utf8(text).map_err(|_| t!("fetch-unreadable"))?;
+    Ok(Reply::Document { text, date })
 }
 
 fn read_list(kind: &str, text: &[u8]) -> Result<Vec<Asset>, String> {

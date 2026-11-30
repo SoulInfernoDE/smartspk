@@ -33,9 +33,23 @@ pub(crate) fn routes(app: &Arc<App>) -> Router {
     Router::new()
         .route("/api/packages", post(upload).put(upload))
         .route("/api/packages/{sha256}/{decision}", post(decide))
+        .route("/api/packages/{sha256}/attestation", post(attest))
         .route("/api/waiting", get(waiting))
         .route("/api/hooks/{source}", post(hook))
         .with_state(Arc::clone(app))
+}
+
+/// What can be a token: one of ours, or a statement of a CI. The latter only as
+/// `Bearer`, and it is for the keeper to examine it.
+fn credential(headers: &HeaderMap) -> Option<String> {
+    if let Some(secret) = secret(headers) {
+        return Some(secret.reveal().to_owned());
+    }
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, rest) = value.split_once(' ')?;
+    let rest = rest.trim();
+    let bearer = scheme.eq_ignore_ascii_case("bearer");
+    (bearer && crate::identity::looks_like(rest)).then(|| rest.to_owned())
 }
 
 /// The token, from `Bearer` or as the name of `Basic`.
@@ -104,18 +118,18 @@ fn enter(
     app: &App,
     peer: Peer,
     headers: &HeaderMap,
-) -> Result<(Arc<Intake>, Secret, std::net::IpAddr), Response> {
+) -> Result<(Arc<Intake>, String, std::net::IpAddr), Response> {
     let ip = app.client(peer, headers);
     if app.failures.exhausted(ip) {
         return Err(too_many());
     }
-    let Some(secret) = secret(headers) else {
+    let Some(token) = credential(headers) else {
         app.failures.allow(ip);
         app.metrics.wrong();
         return Err(unauthorized());
     };
     match app.intake() {
-        Some(intake) => Ok((intake, secret, ip)),
+        Some(intake) => Ok((intake, token, ip)),
         None => Err(not_found()),
     }
 }
@@ -185,7 +199,7 @@ async fn receive(
     body: Body,
     channel: String,
 ) -> Result<Response, Response> {
-    let (intake, secret, ip) = enter(app, peer, headers)?;
+    let (intake, token, ip) = enter(app, peer, headers)?;
     let size = headers
         .get(header::CONTENT_LENGTH)
         .and_then(|value| value.to_str().ok())
@@ -194,7 +208,7 @@ async fn receive(
         .ok_or_else(|| error(StatusCode::LENGTH_REQUIRED, "http-length"))?;
     let upload = {
         let intake = Arc::clone(&intake);
-        ask(app, ip, move || intake.begin(&secret, ip, size, &channel)).await?
+        ask(app, ip, move || intake.begin(&token, ip, size, &channel)).await?
     };
     let mut guard = Guard {
         intake: Arc::clone(&intake),
@@ -250,11 +264,11 @@ async fn waiting(
     Extension(peer): Extension<Peer>,
     headers: HeaderMap,
 ) -> Response {
-    let (intake, secret, ip) = match enter(&app, peer, &headers) {
+    let (intake, token, ip) = match enter(&app, peer, &headers) {
         Ok(entered) => entered,
         Err(response) => return response,
     };
-    match ask(&app, ip, move || intake.list(&secret, ip)).await {
+    match ask(&app, ip, move || intake.list(&token, ip)).await {
         Ok(all) => {
             let all: Vec<_> = all.iter().map(|one| describe(one, "waiting")).collect();
             answer(StatusCode::OK, &json!({ "packages": all }))
@@ -279,16 +293,39 @@ async fn decide(
         "move" => Decision::Move,
         _ => return not_found(),
     };
-    let (intake, secret, ip) = match enter(&app, peer, &headers) {
+    let (intake, token, ip) = match enter(&app, peer, &headers) {
         Ok(entered) => entered,
         Err(response) => return response,
     };
     let done = ask(&app, ip, move || {
         let channel = options.channel.unwrap_or_default();
         let reason = options.reason.unwrap_or_default();
-        intake.decide(&secret, ip, &sha256, decision, &channel, &reason)
+        intake.decide(&token, ip, &sha256, decision, &channel, &reason)
     });
     match done.await {
+        Ok(()) => answer(StatusCode::OK, &json!({ "message": t!("http-done") })),
+        Err(response) => response,
+    }
+}
+
+/// A statement about a package that is waiting.
+async fn attest(
+    State(app): State<Arc<App>>,
+    Extension(peer): Extension<Peer>,
+    headers: HeaderMap,
+    Path(sha256): Path<String>,
+    body: Body,
+) -> Response {
+    let (intake, token, ip) = match enter(&app, peer, &headers) {
+        Ok(entered) => entered,
+        Err(response) => return response,
+    };
+    let body = match tokio::time::timeout(IDLE, axum::body::to_bytes(body, PIECE)).await {
+        Ok(Ok(body)) => body,
+        Ok(Err(_)) => return error(StatusCode::PAYLOAD_TOO_LARGE, "archive-too-large"),
+        Err(_) => return error(StatusCode::REQUEST_TIMEOUT, "http-timeout"),
+    };
+    match ask(&app, ip, move || intake.attest(&token, ip, &sha256, &body)).await {
         Ok(()) => answer(StatusCode::OK, &json!({ "message": t!("http-done") })),
         Err(response) => response,
     }

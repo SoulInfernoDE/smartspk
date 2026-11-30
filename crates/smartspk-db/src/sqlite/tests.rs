@@ -810,6 +810,8 @@ fn published_steps_are_never_changed() {
         "1927b94ef95a6f6ac740ce14491df16359f6e87c5312115f8ce1b3f346a73692",
         // 0.6.0
         "e7bba61021db1064694d7fca963d8f7d09b45a1338cf17a2638629e1dab196de",
+        // 0.7.0
+        "3cab4743e4d7e1e2fcfb25a018c83fd6b359d6f565a39bc00689f01537df52b2",
     ];
     assert_eq!(STEPS.len(), published.len());
     for (step, expected) in STEPS.iter().zip(published) {
@@ -817,5 +819,185 @@ fn published_steps_are_never_changed() {
         let sum: Vec<_> = digest.iter().map(|byte| format!("{byte:02x}")).collect();
         let sum = sum.concat();
         assert_eq!(sum, expected);
+    }
+}
+
+fn identity(name: &str) -> Identity {
+    Identity {
+        name: name.into(),
+        kind: "github".into(),
+        issuer: "https://token.actions.githubusercontent.com".into(),
+        repository: "someone/demo".into(),
+        repository_id: "12".into(),
+        owner_id: "34".into(),
+        workflow: ".github/workflows/release.yml".into(),
+        reference: "refs/tags/v*".into(),
+        environment: "release".into(),
+        self_hosted: true,
+        public: true,
+        networks: vec!["192.0.2.0/24".into()],
+        removed: false,
+    }
+}
+
+fn token_of(name: &str, number: u8) -> Token {
+    Token {
+        name: format!("identity-{name}"),
+        hash: format!("{number:02x}").repeat(32),
+        rights: vec!["upload".into()],
+        packages: vec!["demo".into()],
+        networks: Vec::new(),
+        created: 1,
+        expires: i64::MAX,
+        revoked: false,
+    }
+}
+
+fn attestation(sha256: &str, identity: &str) -> Attestation {
+    Attestation {
+        sha256: sha256.into(),
+        identity: identity.into(),
+        repository: "https://github.com/someone/demo".into(),
+        commit: "abc".into(),
+        reference: "refs/tags/v1".into(),
+        run: "https://github.com/someone/demo/actions/runs/1".into(),
+        bundle: "{}".into(),
+        time: 1_800_000_000,
+    }
+}
+
+#[test]
+fn identities_stay_what_they_are() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Sqlite::open(dir.path()).unwrap();
+    let one = identity("ci");
+    db.add_identity(&one, &token_of("ci", 1), &draft("identity-add"))
+        .unwrap();
+    assert_eq!(db.identities().unwrap(), std::slice::from_ref(&one));
+    let plain = Identity {
+        name: "other".into(),
+        self_hosted: false,
+        public: false,
+        environment: String::new(),
+        networks: Vec::new(),
+        ..one.clone()
+    };
+    db.add_identity(&plain, &token_of("other", 2), &draft("identity-add"))
+        .unwrap();
+    assert_eq!(db.identities().unwrap()[1], plain);
+    let again = db.add_identity(&one, &token_of("x", 3), &draft("identity-add"));
+    assert!(matches!(again, Err(DbError::NameTaken)));
+    assert_eq!(db.tokens().unwrap().len(), 2);
+    db.remove_identity("ci", "identity-ci", &draft("identity-remove"))
+        .unwrap();
+    assert!(db.identities().unwrap()[0].removed);
+    assert!(db.tokens().unwrap()[0].revoked && !db.tokens().unwrap()[1].revoked);
+    let twice = db.remove_identity("ci", "identity-ci", &draft("identity-remove"));
+    assert!(matches!(twice, Err(DbError::Missing)));
+    for change in [
+        "UPDATE identity SET removed = 0",
+        "UPDATE identity SET repository_id = '99'",
+        "UPDATE identity SET owner_id = '99'",
+        "UPDATE identity SET workflow = 'x'",
+        "UPDATE identity SET reference = 'refs/heads/x'",
+        "UPDATE identity SET issuer = 'https://x'",
+        "UPDATE identity SET environment = ''",
+        "UPDATE identity SET self_hosted = 1",
+        "DELETE FROM identity",
+    ] {
+        assert!(db.db.execute(change, []).is_err(), "{change}");
+    }
+}
+
+/// Whichever way a release comes into being, and whatever code asks for it.
+#[test]
+fn what_is_demanded_cannot_be_avoided() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut db = Sqlite::open(dir.path()).unwrap();
+    for (name, number) in [("ci", 1), ("other", 2)] {
+        db.add_identity(&identity(name), &token_of(name, number), &draft("a"))
+            .unwrap();
+    }
+    let missing = db.demand("demo", Some("none"), &draft("demand"));
+    assert!(matches!(missing, Err(DbError::Missing)));
+    db.demand("DEMO", Some("ci"), &draft("demand")).unwrap();
+    assert_eq!(db.demands().unwrap(), [("DEMO".into(), "ci".into())]);
+    let good = release("1.0-1", &["noarch"], 1);
+    let refused = db.add(&good, b"x", &draft("add"));
+    assert!(matches!(refused, Err(DbError::Unattested)), "{refused:?}");
+    // For another file, or by somebody else.
+    let (mine, others) = (good.sha256.clone(), "ff".repeat(32));
+    for (sha, name) in [(&others, "ci"), (&mine, "other")] {
+        db.attest(&attestation(sha, name), &draft("attest"))
+            .unwrap();
+        let refused = db.add(&good, b"x", &draft("add"));
+        assert!(matches!(refused, Err(DbError::Unattested)));
+    }
+    let waiting = Waiting {
+        package: "demo".into(),
+        version: "2.0-1".into(),
+        archs: vec!["noarch".into()],
+        sha256: "ee".repeat(32),
+        size: 1,
+        uploaded: 1,
+        token: "identity-ci".into(),
+        channel: Channel::Stable,
+    };
+    db.hold(&waiting, b"x", &draft("upload")).unwrap();
+    let promote = |db: &mut Sqlite| {
+        db.promote(
+            &waiting.sha256,
+            Channel::Stable,
+            "upload",
+            1,
+            &draft("approve"),
+        )
+    };
+    assert!(matches!(promote(&mut db), Err(DbError::Unattested)));
+    assert_eq!(db.waiting().unwrap().len(), 1);
+    // Now they are there.
+    let events = db.events(0, 100).unwrap().len();
+    for sha in [&mine, &waiting.sha256] {
+        db.attest(&attestation(sha, "ci"), &draft("attest"))
+            .unwrap();
+        db.attest(&attestation(sha, "ci"), &draft("attest"))
+            .unwrap();
+    }
+    assert_eq!(db.events(0, 100).unwrap().len(), events + 2);
+    let known = db.attestations(Some(&mine)).unwrap();
+    assert_eq!(known.len(), 2);
+    assert_eq!(
+        known[1],
+        Attestation {
+            bundle: String::new(),
+            ..attestation(&mine, "ci")
+        }
+    );
+    assert_eq!(db.attestations(None).unwrap().len(), 4);
+    assert_eq!(db.bundle(&mine, "ci").unwrap().as_deref(), Some("{}"));
+    assert_eq!(db.bundle(&mine, "none").unwrap(), None);
+    db.add(&good, b"x", &draft("add")).unwrap();
+    promote(&mut db).unwrap();
+    // An identity that was given up vouches for nothing any more.
+    let late = release("3.0-1", &["noarch"], 3);
+    db.attest(&attestation(&late.sha256, "ci"), &draft("attest"))
+        .unwrap();
+    db.remove_identity("ci", "identity-ci", &draft("identity-remove"))
+        .unwrap();
+    let refused = db.add(&late, b"x", &draft("add"));
+    assert!(matches!(refused, Err(DbError::Unattested)));
+    let gone = db.demand("demo", Some("ci"), &draft("demand"));
+    assert!(matches!(gone, Err(DbError::Missing)));
+    assert_eq!(db.demands().unwrap().len(), 1);
+    db.demand("demo", None, &draft("demand")).unwrap();
+    let nothing = db.demand("demo", None, &draft("demand"));
+    assert!(matches!(nothing, Err(DbError::Missing)));
+    db.add(&late, b"x", &draft("add")).unwrap();
+    for change in [
+        "UPDATE attestation SET sha256 = 'x'",
+        "UPDATE attestation SET identity = 'other'",
+        "DELETE FROM attestation",
+    ] {
+        assert!(db.db.execute(change, []).is_err(), "{change}");
     }
 }

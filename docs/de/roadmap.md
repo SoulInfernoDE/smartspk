@@ -14,8 +14,8 @@ dürfen sich Schnittstellen zwischen Minor-Versionen ändern, mit Hinweis in den
 | 0.3 | Uploads, Tokens, Freigabe, `make publish` aus spksrc |
 | 0.4 | Kanäle, Rücknahme, private Feeds |
 | 0.5 | Übernahme von Releases aus GitHub, Forgejo und Gitea |
-| **0.6** | Web-Katalog, Statistik ohne personenbezogene Daten, Metriken |
-| 0.7 | CI ohne gespeicherte Geheimnisse (OIDC), Herkunft, MCP über das Netz |
+| 0.6 | Web-Katalog, Statistik ohne personenbezogene Daten, Metriken |
+| **0.7** | CI ohne gespeicherte Geheimnisse (OIDC), Herkunft, MCP über das Netz |
 | 0.8 | PostgreSQL, MariaDB, MySQL; Umzug zwischen Datenbanken |
 | 0.9 | Echte Geräte, arm64, Durchsicht durch andere, eingefrorene Schnittstellen |
 | 1.0.0-rc | Nur Korrekturen, mindestens vier Wochen |

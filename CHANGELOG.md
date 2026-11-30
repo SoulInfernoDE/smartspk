@@ -7,6 +7,18 @@ patch versions only bring corrections.
 
 ## Unreleased
 
+## 0.7.0
+
+- Workflows of GitHub and Forgejo can upload without a stored secret: `identity`,
+  `[uploads] identities`. They may upload and nothing else.
+- Attestations of GitHub are examined completely, without asking anybody, and can be
+  required per package: `attest`. The database itself refuses releases without one.
+- Taking over releases from GitHub also takes over attestations.
+- MCP over the network, off by default and read-only: `mcp --listen`, `mcp-token`.
+- A warning if the clock differs from that of another server.
+- The upload action needs no token any more, and can send attestations.
+- Names of tokens that begin with `identity-` are reserved.
+
 ## 0.6.0
 
 - Pages for people, per channel and private feed: search, details of every package,

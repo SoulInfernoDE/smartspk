@@ -100,7 +100,19 @@ pub struct Catalog {
     channels: HashMap<String, Channel>,
     /// When stored packages were released, and how they got here.
     notes: HashMap<String, (i64, String)>,
+    /// What is attested about stored packages.
+    proofs: HashMap<String, Proof>,
     read: HashMap<PathBuf, (Stamp, Outcome)>,
+}
+
+/// Where a package was built, as far as everybody may know. That somebody vouches
+/// for it at all is no secret.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Proof {
+    pub public: bool,
+    pub repository: String,
+    pub commit: String,
+    pub run: String,
 }
 
 /// What a file was found to be.
@@ -138,6 +150,10 @@ pub trait Source: std::fmt::Debug + Send {
     fn read(&mut self, path: &Path) -> Result<Outcome, String>;
     /// What is in the storage.
     fn releases(&mut self) -> Result<Vec<Release>, String>;
+    /// What is attested about which package in the storage.
+    fn proofs(&mut self) -> Result<HashMap<String, Proof>, String> {
+        Ok(HashMap::new())
+    }
     /// Private feeds and their keys.
     fn feeds(&mut self) -> Result<(Vec<Feed>, Vec<Key>), String>;
     /// Keeps numbers of downloads.
@@ -384,6 +400,7 @@ impl Catalog {
         source: &mut dyn Source,
         withdrawn: &mut HashSet<(String, String, String)>,
     ) -> Result<(), String> {
+        self.proofs = source.proofs()?;
         for release in source.releases()? {
             if release.withdrawn {
                 for arch in release.archs {
@@ -524,6 +541,11 @@ impl Catalog {
     pub fn note(&self, package: &Package) -> Option<(i64, &str)> {
         let note = self.notes.get(&package.spk.sha256)?;
         package.stored.then_some((note.0, note.1.as_str()))
+    }
+
+    /// What is attested about a package.
+    pub fn proof(&self, package: &Package) -> Option<&Proof> {
+        self.proofs.get(&package.spk.sha256)
     }
 
     pub fn by_sha256(&self, sha256: &str) -> Option<&Arc<Package>> {

@@ -14,15 +14,21 @@ pub mod feed;
 pub mod fetch;
 pub mod i18n;
 #[cfg(unix)]
+pub mod identity;
+#[cfg(unix)]
 pub mod import;
 #[cfg(unix)]
 pub mod intake;
 #[cfg(unix)]
 pub mod keeper;
+#[cfg(unix)]
+pub mod keyring;
 pub mod limiter;
 pub mod listen;
 #[cfg(feature = "mcp")]
 pub mod mcp;
+#[cfg(all(feature = "mcp", unix))]
+pub mod mcp_http;
 pub mod metrics;
 pub mod preview;
 pub mod record;
@@ -33,5 +39,7 @@ pub mod statistics;
 pub mod storage;
 pub mod token;
 pub mod view;
+#[cfg(unix)]
+pub mod vouch;
 pub mod watch;
 pub mod web;

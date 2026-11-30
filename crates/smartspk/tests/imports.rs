@@ -9,178 +9,20 @@
 )]
 
 mod common;
+#[path = "common/far.rs"]
+mod far;
 
 use common::*;
-use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use far::*;
+use std::io::{Read, Write};
+use std::net::TcpStream;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::Output;
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
-
-#[derive(Clone)]
-struct Reply {
-    status: u16,
-    headers: String,
-    body: Vec<u8>,
-    /// Announce more than is sent.
-    short: bool,
-}
-
-fn ok(body: impl Into<Vec<u8>>) -> Reply {
-    Reply {
-        status: 200,
-        headers: String::new(),
-        body: body.into(),
-        short: false,
-    }
-}
-
-fn moved(to: &str) -> Reply {
-    Reply {
-        status: 302,
-        headers: format!("Location: {to}\r\n"),
-        ..ok("")
-    }
-}
-
-/// Another server with a certificate of its own.
-struct Far {
-    address: SocketAddr,
-    authority: String,
-    config: Arc<rustls::ServerConfig>,
-    replies: Arc<Mutex<HashMap<String, Reply>>>,
-    /// Requests as they arrived: the first line and all headers.
-    seen: Arc<Mutex<Vec<String>>>,
-}
-
-impl Far {
-    fn new() -> Self {
-        Self::called(&["localhost", "127.0.0.1"])
-    }
-
-    fn called(names: &[&str]) -> Self {
-        let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
-        let made = rcgen::generate_simple_self_signed(names).unwrap();
-        let key = PrivatePkcs8KeyDer::from(made.signing_key.serialize_der());
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
-        let config = rustls::ServerConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .with_no_client_auth()
-            .with_single_cert(vec![made.cert.der().clone()], PrivateKeyDer::Pkcs8(key))
-            .unwrap();
-        Self::with(Arc::new(config), made.cert.pem())
-    }
-
-    /// Another server on the same machine, with the same certificate.
-    fn twin(&self) -> Self {
-        Self::with(Arc::clone(&self.config), self.authority.clone())
-    }
-
-    fn with(config: Arc<rustls::ServerConfig>, authority: String) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let replies: Arc<Mutex<HashMap<String, Reply>>> = Arc::default();
-        let seen: Arc<Mutex<Vec<String>>> = Arc::default();
-        let (known, log) = (Arc::clone(&replies), Arc::clone(&seen));
-        let shared = Arc::clone(&config);
-        std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
-                let (config, known, log) = (shared.clone(), known.clone(), log.clone());
-                std::thread::spawn(move || answer(stream, config, &known, &log));
-            }
-        });
-        Self {
-            address,
-            authority,
-            config,
-            replies,
-            seen,
-        }
-    }
-
-    fn url(&self) -> String {
-        format!("https://localhost:{}", self.address.port())
-    }
-
-    fn put(&self, path: &str, reply: Reply) {
-        self.replies.lock().unwrap().insert(path.to_owned(), reply);
-    }
-
-    fn seen(&self) -> Vec<String> {
-        std::mem::take(&mut self.seen.lock().unwrap())
-    }
-
-    /// Offers files as releases, the newest first: tag, name, content.
-    fn release(&self, all: &[(&str, &str, &[u8])]) {
-        let mut list = Vec::new();
-        for (number, (tag, name, content)) in all.iter().enumerate() {
-            let path = format!("/files/{tag}/{name}");
-            self.put(&path, ok(*content));
-            list.push(json!({
-                "id": number, "tag_name": tag, "draft": false,
-                "prerelease": tag.ends_with("rc"),
-                "assets": [{
-                    "id": Sha256::digest(content)[..4].iter().fold(0u64, |n, b| n * 256 + u64::from(*b)),
-                    "name": name, "size": content.len(),
-                    "browser_download_url": format!("{}{path}", self.url()),
-                }],
-            }));
-        }
-        self.list(&Value::from(list));
-    }
-
-    fn list(&self, list: &Value) {
-        self.put(
-            "/api/v1/repos/team/demo/releases?limit=30&draft=false",
-            ok(list.to_string()),
-        );
-    }
-}
-
-fn answer(
-    stream: TcpStream,
-    config: Arc<rustls::ServerConfig>,
-    known: &Mutex<HashMap<String, Reply>>,
-    log: &Mutex<Vec<String>>,
-) {
-    let connection = rustls::ServerConnection::new(config).unwrap();
-    let mut stream = BufReader::new(rustls::StreamOwned::new(connection, stream));
-    let mut request = String::new();
-    loop {
-        let mut line = String::new();
-        match stream.read_line(&mut line) {
-            Ok(count) if count > 2 => request.push_str(&line),
-            Ok(_) if !request.is_empty() => break,
-            _ => return,
-        }
-    }
-    let path = request.split(' ').nth(1).unwrap_or_default().to_owned();
-    log.lock().unwrap().push(request.to_lowercase());
-    let reply = known.lock().unwrap().get(&path).cloned();
-    let reply = reply.unwrap_or(Reply {
-        status: 404,
-        ..ok("nothing here")
-    });
-    let length = reply.body.len() + if reply.short { 10 } else { 0 };
-    let head = format!(
-        "HTTP/1.1 {} X\r\nContent-Length: {length}\r\nConnection: close\r\n{}\r\n",
-        reply.status, reply.headers
-    );
-    let stream = stream.get_mut();
-    let _ = stream.write_all(head.as_bytes());
-    let _ = stream.write_all(&reply.body);
-    let _ = stream.flush();
-    stream.conn.send_close_notify();
-    let _ = stream.flush();
-}
 
 struct Place {
     dir: tempfile::TempDir,
@@ -1032,4 +874,103 @@ fn the_process_with_the_network_has_nothing_else() {
     let children =
         std::fs::read_to_string(format!("/proc/{keeper_pid}/task/{keeper_pid}/children"));
     assert_eq!(children.unwrap().trim(), "");
+}
+
+/// Statements are only asked for if somebody here cares, at the server that has the
+/// package, and what comes back is no reason to release anything.
+#[test]
+fn attestations_are_asked_for_where_the_package_comes_from() {
+    let (place, far) = (Place::new(), Far::new());
+    let authority = place.path("ca.pem");
+    std::fs::write(&authority, &far.authority).unwrap();
+    let url = far.url();
+    let mut args = vec!["source", "add", "demo", "--kind", "github", "--url", &url];
+    args.extend(["--repository", "team/demo", "--package", "demo"]);
+    args.extend([
+        "--ca-file",
+        authority.to_str().unwrap(),
+        "--allow-network",
+        "127.0.0.0/8",
+    ]);
+    args.extend(["--allow-network", "::1"]);
+    place.good(&args);
+    let offer = |version: &str| -> String {
+        let content = place.spk("demo", version);
+        let path = format!("/api/v3/assets/{version}");
+        far.put(&path, ok(content.clone()));
+        let list = json!([{ "id": 1, "tag_name": version, "assets": [{
+            "id": content.len() as u64 + version.len() as u64 * 1000,
+            "name": format!("{version}.spk"), "size": content.len(),
+            "url": format!("{url}{path}"), "updated_at": version,
+        }]}]);
+        let path = "/api/v3/repos/team/demo/releases?per_page=30";
+        far.put(path, ok(list.to_string()));
+        let sum: Vec<_> = Sha256::digest(&content)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        format!(
+            "/api/v3/repos/team/demo/attestations/sha256:{}",
+            sum.concat()
+        )
+    };
+    offer("1.0-1");
+    assert!(place.check().contains("waits for its release"));
+    assert!(
+        far.seen()
+            .iter()
+            .all(|request| !request.contains("attestations"))
+    );
+    let mut args = vec![
+        "identity",
+        "add",
+        "ci",
+        "--kind",
+        "github",
+        "--package",
+        "demo",
+    ];
+    args.extend([
+        "--repository",
+        "team/demo",
+        "--repository-id",
+        "1",
+        "--owner-id",
+        "2",
+    ]);
+    args.extend(["--workflow", "x.yml", "--ref", "refs/tags/*"]);
+    place.good(&args);
+    place.good(&["attest", "require", "demo", "--identity", "ci"]);
+    // None, a genuine one for something else, nonsense, and somewhere else.
+    let real: Value = serde_json::from_str(include_str!("data/attestation.json")).unwrap();
+    let stranger = Far::new();
+    for (version, reply) in [
+        ("2.0-1", None),
+        (
+            "3.0-1",
+            Some(ok(
+                json!({ "attestations": [{ "bundle": real }] }).to_string()
+            )),
+        ),
+        ("4.0-1", Some(ok("nonsense"))),
+        (
+            "5.0-1",
+            Some(ok(
+                json!({ "attestations": [{ "bundle": null }] }).to_string()
+            )),
+        ),
+        ("6.0-1", Some(moved(&stranger.url()))),
+    ] {
+        let path = offer(version);
+        if let Some(reply) = reply {
+            far.put(&path, reply);
+        }
+        let text = place.check();
+        assert!(text.contains("waits for its release"), "{version}: {text}");
+        let asked = far.seen().iter().filter(|r| r.contains(&path)).count();
+        assert_eq!(asked, 1, "{version}");
+        assert!(!place.run(&["approve", "demo", version]).status.success());
+    }
+    assert_eq!(stranger.seen(), [""; 0]);
+    assert_eq!(place.lines(&["list"]).len(), 0);
 }

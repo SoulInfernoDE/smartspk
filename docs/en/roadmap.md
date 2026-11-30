@@ -13,8 +13,8 @@ interfaces may change between minor versions, with a note in the changelog.
 | 0.3 | Uploads, tokens, approval, `make publish` from spksrc |
 | 0.4 | Channels, withdrawal, private feeds |
 | 0.5 | Taking over releases from GitHub, Forgejo and Gitea |
-| **0.6** | Web catalog, statistics without personal data, metrics |
-| 0.7 | CI without stored secrets (OIDC), provenance, MCP over the network |
+| 0.6 | Web catalog, statistics without personal data, metrics |
+| **0.7** | CI without stored secrets (OIDC), provenance, MCP over the network |
 | 0.8 | PostgreSQL, MariaDB, MySQL; moving between databases |
 | 0.9 | Real devices, arm64, review by others, frozen interfaces |
 | 1.0.0-rc | Corrections only, at least four weeks |

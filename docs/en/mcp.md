@@ -34,8 +34,7 @@ smartspk mcp --root /srv/spk --socket unix:/run/smartspk/mcp.sock
 
 Clients that can only start programs use `smartspk mcp-connect
 /run/smartspk/mcp.sock` as their command. Only the user of the server may
-connect, and those named with `--allow-user`. See [Sockets](sockets.md). MCP
-never listens on the network.
+connect, and those named with `--allow-user`. See [Sockets](sockets.md).
 
 ## What it offers
 
@@ -70,9 +69,33 @@ results with schemas, and pages for long lists.
 - **Limits** for messages, results, parallel calls and time.
 - **Log.** Every call is written to standard error.
 
-## What comes later
+## Over the network
+
+Off unless you ask for it. The tools are the same, and they only read:
+
+```sh
+smartspk mcp-token create laptop --tokens /etc/smartspk/mcp-tokens --days 90
+smartspk mcp --root /srv/spk --listen 127.0.0.1:8900 \
+  --tokens /etc/smartspk/mcp-tokens --public-url https://mcp.example.com
+```
+
+Clients connect to `https://mcp.example.com/mcp` and send the token as
+`Authorization: Bearer`. A proxy in front takes care of TLS.
+
+- **Tokens** of their own that begin with `smartspkmcp_` and open nothing else; tokens for
+  uploads or private feeds are worth nothing here. The file only contains hashes, belongs
+  to the user of the server (or root), and nobody else may write it. `mcp-token revoke`
+  works at once, and the name is never free again.
+- **Only the named address** is answered, and no web page: requests with an `Origin` are
+  refused, so that no page can reach a server on the machine of its visitor.
+- **On the network** only with `--public-url` (https) and `--allow-from`, which belongs to
+  the proxy. Without them it listens on this machine alone.
+- **Limits** for requests, wrong tokens, sizes, connections and time. Whoever has a good
+  token is never refused because of somebody else's wrong ones.
+- The token is not passed on to anybody. There are no sessions.
+
+## What an assistant cannot do
 
 Deciding about uploads through MCP is not possible on purpose: an assistant can look
 at what is waiting (`--root /var/lib/smartspk/waiting`), and a person releases it with
-`smartspk approve`. Access over the network follows with 0.7 and will be off by
-default.
+`smartspk approve`.

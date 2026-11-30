@@ -13,6 +13,7 @@ use crate::t;
 /// Recognizable for people and for programs that search for leaked secrets.
 const TOKEN: &str = "smartspk_";
 const KEY: &str = "smartspkfeed_";
+const MCP: &str = "smartspkmcp_";
 /// 256 bits, five per character.
 const BODY: usize = 52;
 /// Recognizes typing errors without asking the database.
@@ -21,6 +22,8 @@ const ALPHABET: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
 
 /// Begins the names of tokens that belong to a source. Nobody else gets such a name.
 pub const SOURCE: &str = "source-";
+/// The same for workflows of a CI.
+pub const IDENTITY: &str = "identity-";
 
 pub const UPLOAD: &str = "upload";
 pub const RELEASE: &str = "release";
@@ -140,6 +143,16 @@ impl Secret {
     /// A new key for a private feed.
     pub fn generate_key() -> Result<Self, String> {
         Self::generate_as(KEY)
+    }
+
+    /// A new token for MCP over the network. It opens nothing else.
+    pub fn generate_mcp() -> Result<Self, String> {
+        Self::generate_as(MCP)
+    }
+
+    /// Accepts only what can be a token for MCP.
+    pub fn parse_mcp(text: &str) -> Option<Self> {
+        Self::parse_as(MCP, text)
     }
 
     fn generate_as(prefix: &str) -> Result<Self, String> {

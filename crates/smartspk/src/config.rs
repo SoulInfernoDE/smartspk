@@ -128,6 +128,9 @@ pub struct UploadsConfig {
     pub allow_from: Vec<IpNet>,
     /// Accept tokens although the address in `public_url` is not HTTPS.
     pub allow_http: bool,
+    /// Accept workflows of a CI that show a statement instead of a token. Asks their
+    /// servers for keys, which takes a connection to the outside.
+    pub identities: bool,
     /// Uploads at the same time.
     pub concurrent: usize,
     /// Uploads within an hour with the same token.
@@ -147,6 +150,7 @@ impl Default for UploadsConfig {
         Self {
             enabled: false,
             listen: None,
+            identities: false,
             allow_from: Vec::new(),
             allow_http: false,
             concurrent: 4,
@@ -340,6 +344,10 @@ impl Config {
             && !uploads.allow_http
         {
             return Err(t!("config-uploads-http"));
+        }
+        // A statement is for one recipient, so this one needs a name.
+        if uploads.identities && (!uploads.enabled || self.public_url.is_none()) {
+            return Err(t!("config-identities-url"));
         }
         match &uploads.listen {
             Some(Listen::Systemd) => Err(t!("config-uploads-systemd")),
@@ -588,6 +596,13 @@ mod tests {
         let network = format!("{}allow_from = [\"192.0.2.0/24\"]\n", at("0.0.0.0:8081"));
         assert!(config(&network).check().is_ok());
         assert!(config(&at("unix:/run/smartspk/up.sock")).check().is_ok());
+        // A statement is for somebody, and for uploading.
+        let for_us = format!("{data}{url}{on}identities = true\n");
+        assert!(config(&for_us).check().is_ok());
+        let for_nobody = format!("{data}{on}identities = true\n");
+        assert!(config(&for_nobody).check().is_err());
+        let imports = "[imports]\nenabled = true\n[uploads]\nidentities = true\n";
+        assert!(config(&format!("{data}{url}{imports}")).check().is_err());
         assert!(config(&at("systemd")).check().is_err());
         for zero in ["concurrent", "per_hour", "max_waiting", "waiting_days"] {
             assert!(config(&format!("{data}{on}{zero} = 0\n")).check().is_err());

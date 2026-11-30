@@ -1,0 +1,4 @@
+attestation.json  what GitHub attested about smartspk_0.6.0_amd64.deb (own release)
+release.json      github-private-attestation.sigstore.json of the crate sigstore-verify
+                  0.17.0, https://github.com/sigstore/sigstore-rust, Apache-2.0
+statement.json    a statement signed with openssl; the key was thrown away

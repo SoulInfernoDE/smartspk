@@ -2,12 +2,12 @@
 
 [English](../en/testing.md)
 
-Stand von Version 0.2.0. Die Lücken stehen offen da, damit jeder entscheiden
+Stand von Version 0.7.0. Die Lücken stehen offen da, damit jeder entscheiden
 kann, ob es für den eigenen Zweck reicht.
 
 ## Automatische Tests
 
-Bei jeder Änderung laufen 146 Tests, auf amd64 und arm64, Landlock und
+Bei jeder Änderung laufen mehr als 270 Tests, auf amd64 und arm64, Landlock und
 Systemaufruf-Filter sind dabei Pflicht: Unit-Tests, ein Korpus aus 67 guten und
 kaputten Paketen, Property-Tests mit beschädigten und zufälligen Eingaben, Tests
 des fertigen Programms über TCP, Unix-Sockets und Socket-Aktivierung und der
@@ -41,6 +41,12 @@ Dateien, die sich ändern.
 Seiten werden mit Paketen voller Markup ausprobiert, jedem Link auf jeder Seite wird
 gefolgt, auch hinter einem Pfad eines Proxys, und private Pakete werden auf allen gesucht.
 Statistik und Metriken werden nach allem durchsucht, was sie nicht enthalten dürfen.
+
+Aussagen einer CI werden auf jede dafür bekannte Art gefälscht, und jede einzelne Angabe
+einer Identität wird verändert. Eine echte Attestierung wird mit jedem einzelnen
+veränderten Zeichen ihres Protokolleintrags und Checkpoints geprüft und mit fehlenden
+Teilen. MCP über das Netz fragen Fremde, mit fremden Tokens, unter fremden Namen und von
+Webseiten aus.
 
 ## Von Hand ausprobiert
 
@@ -106,5 +112,9 @@ Statistik und Metriken werden nach allem durchsucht, was sie nicht enthalten dü
 - Echte Synology-Geräte und andere DSM-Versionen; arm64 über die automatischen
   Tests hinaus.
 - Die Compose-Datei und Reverse-Proxys, auch nginx mit einem Unix-Socket.
-- MCP mit tatsächlichen Assistenten; getestet sind nur Protokollnachrichten.
+- MCP mit echten Assistenten, auch über das Netz; getestet wurden nur Protokollnachrichten.
+- Ein Upload durch einen echten Workflow von GitHub oder Forgejo ohne Geheimnis und eine
+  echte Attestierung eines Pakets. Ausprobiert wurden die vom Dienst geholten Schlüssel von
+  github.com, eine echte Attestierung eines Releases von smartspk und ein eigener Server,
+  der Aussagen signiert.
 - Das Image für arm64 über das Programm darin hinaus.

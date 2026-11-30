@@ -17,9 +17,9 @@ their own server, publicly or privately. If your packages already live in
 Forgejo, Gitea or GitHub and you only want to show them in Package Center, you
 do not need smartspk; a read-only feed is enough.
 
-> **Status: 0.6.** Checking packages, serving a folder, keeping packages in a storage
-> of their own, receiving uploads, taking over releases, channels, private feeds and
-> pages for browsers work. The rest follows in small steps, see the
+> **Status: 0.7.** Checking packages, serving a folder, keeping packages in a storage
+> of their own, receiving uploads, taking over releases, channels, private feeds,
+> pages for browsers, workflows without secrets and attestations work. The rest follows in small steps, see the
 > [roadmap](docs/en/roadmap.md). Until 1.0 anything may change between minor
 > versions. [What has been tested and what has not](docs/en/testing.md).
 
@@ -45,8 +45,11 @@ do not need smartspk; a read-only feed is enough.
   the same quarantine as uploads. Off by default. See [Sources](docs/en/sources.md).
 - **Pages for people,** without scripts, and, if you want them, statistics without
   personal data and metrics for Prometheus. See [Pages](docs/en/catalog.md).
+- **CI without secrets and provenance:** a workflow identifies itself instead of storing
+  a token, and packages can be required to prove which workflow built them. See
+  [Workflows](docs/en/identities.md).
 - **MCP server:** lets an assistant lint, inspect, compare and preview packages.
-  Read-only, confined to the folders you name. See [MCP](docs/en/mcp.md).
+  Read-only, confined to the folders you name, on request over the network. See [MCP](docs/en/mcp.md).
 - **Library:** the reader, filter and linter are also available as the crate
   [`spk-format`](crates/spk-format/README.md).
 
@@ -128,7 +131,7 @@ there is a container image. Every file carries an attestation that names the
 workflow and the commit it was built from:
 
 ```sh
-gh attestation verify smartspk_0.6.0_linux_amd64 --repo SoulInfernoDE/smartspk
+gh attestation verify smartspk_0.7.0_linux_amd64 --repo SoulInfernoDE/smartspk
 ```
 
 This takes a recent version of `gh`; the 2.45 that Ubuntu 24.04 ships does not
@@ -139,7 +142,7 @@ as in [compose.yaml](deploy/docker/compose.yaml) or on the command line:
 
 ```sh
 docker run --read-only --cap-drop ALL -p 127.0.0.1:8085:8080 \
-  -v "$PWD/packages:/packages:ro" ghcr.io/soulinfernode/smartspk:0.6.0 \
+  -v "$PWD/packages:/packages:ro" ghcr.io/soulinfernode/smartspk:0.7.0 \
   serve /packages --listen 0.0.0.0:8080 --public --public-url http://127.0.0.1:8085
 ```
 

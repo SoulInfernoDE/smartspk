@@ -3,7 +3,7 @@
 [English](../en/threat-model.md)
 
 Was smartspk schützt, vor wem, und wo der Schutz endet. Fehler ohne Angreifer
-stehen in der [FMEA](fmea.md). Geschrieben für Version 0.6; es wird vor jeder
+stehen in der [FMEA](fmea.md). Geschrieben für Version 0.7; es wird vor jeder
 Minor-Version überprüft.
 
 ## Was schützenswert ist
@@ -41,6 +41,9 @@ den Ordner oder, als dessen Besitzer, in den Datenordner schreiben darf.
 | Rechteausweitung | Upload unter dem Namen eines fremden Pakets | Namen nur vom Betreiber, Namen von Synology werden abgelehnt |
 | Offenlegung | Private Pakete in einer Liste, einem Link, einem Symbol oder der Seite für Browser | Feed und Kanal werden für jedes davon geprüft; Links sind signiert und an Paket, Schlüssel, Netz und Zeit gebunden |
 | Offenlegung | Schlüssel eines privaten Feeds in einem Log | Nichts protokolliert Adressen; Links enthalten ihn nicht; Schlüssel sind einzeln widerrufbar |
+| Vortäuschung | Gefälschte Aussage einer CI oder eine für jemand anderen | Aussteller, Empfänger, Nummern von Repository und Besitzer, Workflow, Ref und Umgebung werden verglichen; nur asymmetrische Schlüssel vom genannten Server; sie darf hochladen und sonst nichts |
+| Vortäuschung | Gefälschte oder fremde Attestierung | Vollständig geprüft in einem Prozess ohne Rechte, mit einer Identität verglichen; die Datenbank lehnt Veröffentlichungen ohne sie ab, wo sie gefordert ist |
+| Vortäuschung | Ein Fremder oder eine Webseite benutzt MCP über das Netz | Tokens, die sonst nichts öffnen, nur die genannte Adresse, kein `Origin`; ab Werk aus, nur lesend |
 | Offenlegung | Das Fragen eines anderen Servers erreicht etwas im eigenen Netz | Nur öffentliche Adressen, sofern keine anderen genannt sind, geprüft nach dem Nachschlagen des Namens und bei jeder Weiterleitung |
 | Offenlegung | Zugriffstoken einer Quelle | Nur an den eigenen Server über geprüftes TLS, in einer eigenen Datei, in keinem Backup |
 | Vortäuschung | Gefälschter Webhook | Signatur mit einem Geheimnis je Quelle; der Inhalt wird nicht verwendet |
@@ -74,7 +77,8 @@ den Ordner oder, als dessen Besitzer, in den Datenordner schreiben darf.
   ist. Ein Proxy, der Adressen protokolliert, protokolliert Schlüssel, siehe
   [Private Feeds](feeds.md).
 - **Wer das Konto einer Quelle übernimmt,** kann Pakete warten lassen. Ob sie freigegeben
-  werden, entscheidet ein Mensch. Attestierungen werden ab 0.7 geprüft.
+  werden, entscheidet ein Mensch, der [Attestierungen](identities.md) fordern kann. Wer
+  Repository und Workflow beherrscht, kann allerdings auch attestieren.
 - **Der Prozess, der andere Server fragt,** darf `/etc` lesen, weil das Nachschlagen von
   Namen es braucht. Nichts Geheimes von smartspk liegt dort.
 - **Ein übernommener Server** sieht Tokens, die ihn durchlaufen, und kann sie benutzen.

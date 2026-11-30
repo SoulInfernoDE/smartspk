@@ -69,6 +69,10 @@ enabled = false
 # Only from these networks, in addition to what a token says.
 # allow_from = ["192.0.2.0/24"]
 
+# Workflows of a CI may show a statement of their server instead of a token. Asks these
+# servers for keys, and needs public_url. See docs/en/identities.md.
+identities = false
+
 # Uploads at the same time, per hour and token, and how much of one token may wait.
 concurrent = 4
 per_hour = 60

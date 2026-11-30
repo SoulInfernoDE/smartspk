@@ -38,6 +38,8 @@ pub enum DbError {
     },
     /// There is no such release.
     Missing,
+    /// The package needs an attestation, and there is none that counts.
+    Unattested,
     Other(String),
 }
 
@@ -205,6 +207,50 @@ pub struct Imported {
     pub time: i64,
 }
 
+/// A workflow of a CI that may upload without a secret, and whose statements about
+/// what it built are believed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Identity {
+    pub name: String,
+    /// `github` or `forgejo`.
+    pub kind: String,
+    /// Who signs statements about the workflow.
+    pub issuer: String,
+    /// Only to be shown. What counts are the numbers.
+    pub repository: String,
+    pub repository_id: String,
+    pub owner_id: String,
+    /// File of the workflow in the repository.
+    pub workflow: String,
+    /// What it has to run for, for example `refs/tags/v*`.
+    pub reference: String,
+    /// Empty: any, or none.
+    pub environment: String,
+    /// Whether machines of the owner are trusted as well.
+    pub self_hosted: bool,
+    /// Whether everybody may learn the repository.
+    pub public: bool,
+    /// Networks of the issuer besides the public one.
+    pub networks: Vec<String>,
+    pub removed: bool,
+}
+
+/// A statement about a package that was found to be genuine.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attestation {
+    pub sha256: String,
+    /// Name of the identity it fits.
+    pub identity: String,
+    pub repository: String,
+    pub commit: String,
+    pub reference: String,
+    pub run: String,
+    /// The statement itself, so that it can be examined again.
+    pub bundle: String,
+    /// Seconds since 1970.
+    pub time: i64,
+}
+
 /// An uploaded package that nobody released yet.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Waiting {
@@ -304,6 +350,34 @@ pub trait Database: fmt::Debug + Send {
     fn remember_import(&mut self, imported: &Imported) -> Result<(), DbError>;
     /// Forgets what is known, so that everything is looked at again.
     fn forget_imports(&mut self, source: &str, draft: &Draft) -> Result<(), DbError>;
+
+    /// Adds an identity together with the token it uploads with. Fails with
+    /// [`DbError::NameTaken`] if there ever was one of this name.
+    fn add_identity(
+        &mut self,
+        identity: &Identity,
+        token: &Token,
+        draft: &Draft,
+    ) -> Result<(), DbError>;
+    /// All identities, ordered by name.
+    fn identities(&mut self) -> Result<Vec<Identity>, DbError>;
+    /// Gives up an identity for good, and its token with it.
+    fn remove_identity(&mut self, name: &str, token: &str, draft: &Draft) -> Result<(), DbError>;
+    /// Which identity has to attest the releases of which package.
+    fn demands(&mut self) -> Result<Vec<(String, String)>, DbError>;
+    /// Demands attestations for a package, or does not any more.
+    fn demand(
+        &mut self,
+        package: &str,
+        identity: Option<&str>,
+        draft: &Draft,
+    ) -> Result<(), DbError>;
+    /// Keeps a statement that was examined. The same one twice is no error.
+    fn attest(&mut self, attestation: &Attestation, draft: &Draft) -> Result<(), DbError>;
+    /// Statements about a package, without their text, oldest first.
+    fn attestations(&mut self, sha256: Option<&str>) -> Result<Vec<Attestation>, DbError>;
+    /// The text of a statement.
+    fn bundle(&mut self, sha256: &str, identity: &str) -> Result<Option<String>, DbError>;
 
     /// Adds to the numbers of downloads, and forgets days before `oldest`.
     fn count_downloads(&mut self, downloads: &[Download], oldest: i64) -> Result<(), DbError>;

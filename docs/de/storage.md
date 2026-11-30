@@ -27,6 +27,8 @@ verweigert smartspk.
 | `smartspk feed` | Verwaltet private Feeds und ihre Schlüssel |
 | `smartspk source` | Verwaltet andere Server, deren Releases übernommen werden, siehe [Quellen](sources.md) |
 | `smartspk stats` | Zeigt, wie oft Pakete heruntergeladen wurden, siehe [Statistik](catalog.md) |
+| `smartspk identity` | Verwaltet vertraute Workflows, siehe [Workflows](identities.md) |
+| `smartspk attest` | Verwaltet Attestierungen, siehe [Workflows](identities.md) |
 | `smartspk token` | Verwaltet Tokens für Uploads |
 | `smartspk audit` | Zeigt, wer wann was getan hat |
 | `smartspk verify` | Untersucht die Datenbank und liest jedes abgelegte Paket |
@@ -95,7 +97,7 @@ smartspk verify --data ./probe
 smartspk list --data ./probe
 ```
 
-Tokens, Schlüssel privater Feeds, Quellen, Statistik und was noch niemand freigegeben hat,
+Tokens, Schlüssel privater Feeds, Quellen, Identitäten, Attestierungen, Statistik und was noch niemand freigegeben hat,
 gehören nicht zum Backup.
 
 Jedes Paket wird beim Einspielen erneut geprüft. Eine einzelne Backup-Datei statt

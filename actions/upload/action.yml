@@ -5,11 +5,16 @@ inputs:
     description: Address of the server, for example https://packages.example.com
     required: true
   token:
-    description: Token with the right to upload
-    required: true
+    description: Token with the right to upload. Without it, the workflow identifies itself (needs the permission id-token write)
+    required: false
+    default: ""
   files:
     description: SPK files, one pattern per line
     required: true
+  attestation:
+    description: Attestation of the files, for example the bundle-path of actions/attest
+    required: false
+    default: ""
 runs:
   using: composite
   steps:
@@ -19,4 +24,5 @@ runs:
         SMARTSPK_URL: ${{ inputs.url }}
         SMARTSPK_TOKEN: ${{ inputs.token }}
         SMARTSPK_FILES: ${{ inputs.files }}
+        SMARTSPK_ATTESTATION: ${{ inputs.attestation }}
       run: '"$GITHUB_ACTION_PATH/upload.sh"'

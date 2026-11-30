@@ -5,7 +5,7 @@
 //!
 //! If it is lost, the server goes on with what it knows.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::os::fd::{AsFd as _, OwnedFd};
@@ -22,10 +22,11 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use smartspk_db::{Channel, Download, Feed, Key, Release, Seen, Stamp};
 
-use crate::catalog::{Outcome, Reason, Source, is_spk, open_regular};
+use crate::catalog::{Outcome, Proof, Reason, Source, is_spk, open_regular};
 use crate::config::{ImportsConfig, LimitsConfig, UploadsConfig, explain};
 use crate::import::{Fetcher, Importer};
 use crate::intake::{Desk, Intake};
+use crate::keyring::Keyring;
 use crate::sandbox::Sandbox;
 use crate::statistics::Totals;
 use crate::storage::{self, Storage};
@@ -41,6 +42,7 @@ const BATCH: usize = 200;
 const FRESH: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Serialize, Deserialize)]
+#[allow(clippy::large_enum_variant)]
 enum Request {
     Hello {
         folder: Option<String>,
@@ -49,6 +51,8 @@ enum Request {
         /// Whether the second connection is used, and how.
         uploads: Option<UploadsConfig>,
         imports: ImportsConfig,
+        /// For whom statements of a CI have to be made.
+        audience: Option<String>,
         language: String,
     },
     Read {
@@ -64,6 +68,7 @@ enum Request {
         oldest: i64,
     },
     Totals,
+    Proofs,
     Release {
         sha256: String,
     },
@@ -78,6 +83,7 @@ enum Answer {
     Record(String),
     Releases(Vec<ReleaseRecord>),
     Totals(Totals),
+    Proofs(HashMap<String, Proof>),
     Feeds {
         feeds: Vec<FeedRecord>,
         keys: Vec<KeyRecord>,
@@ -214,6 +220,7 @@ impl Keeper {
         limits: &LimitsConfig,
         uploads: &UploadsConfig,
         imports: &ImportsConfig,
+        audience: Option<&str>,
     ) -> Result<(Self, Process, Option<Intake>), String> {
         let program = check::this_program();
         let failed = |error: &std::io::Error| explain(&program, error);
@@ -247,6 +254,7 @@ impl Keeper {
             limits: *limits,
             uploads: uploads.cloned(),
             imports: *imports,
+            audience: audience.map(str::to_owned),
             language: i18n::language().to_owned(),
         });
         match answer {
@@ -353,6 +361,13 @@ impl Source for Keeper {
         }
     }
 
+    fn proofs(&mut self) -> Result<HashMap<String, Proof>, String> {
+        match self.ask(&Request::Proofs)? {
+            Answer::Proofs(proofs) => Ok(proofs),
+            _ => Err(t!("keeper-lost")),
+        }
+    }
+
     fn release(&mut self, sha256: &str, path: &Path, stamp: Stamp) -> Result<Outcome, String> {
         let sha = sha256.to_owned();
         let bytes = self.ask_record(&Request::Release { sha256: sha })?;
@@ -394,6 +409,7 @@ pub fn run() -> ExitCode {
         limits,
         uploads,
         imports,
+        audience,
         language,
     })) = receive(&mut stream)
     else {
@@ -404,9 +420,22 @@ pub fn run() -> ExitCode {
     let data = data.as_deref().and_then(to_path);
     // It needs the network, which this process gives up now.
     let mut fetcher = None;
-    if imports.enabled {
+    let mut keyring = None;
+    let identities = uploads.as_ref().is_some_and(|uploads| uploads.identities);
+    // One for each: whoever uploads does not wait for a release that is fetched.
+    for imported in [true, false] {
+        if !(if imported {
+            imports.enabled
+        } else {
+            identities
+        }) {
+            continue;
+        }
         match Fetcher::start() {
-            Ok(started) => fetcher = Some(started),
+            Ok(started) if imported => fetcher = Some(started),
+            Ok(started) => {
+                keyring = audience.clone().map(|to| Keyring::new(started, to));
+            }
             Err(message) => {
                 let _ = send(&mut stream, &Answer::Failed(message));
                 return ExitCode::FAILURE;
@@ -439,7 +468,7 @@ pub fn run() -> ExitCode {
         match (stdout, Storage::open(data)) {
             (Ok(stream), Ok(storage)) => {
                 let wish = importer.as_ref().map(|_| wish);
-                let one = Desk::new(storage, limits, uploads, wish);
+                let one = Desk::new(storage, limits, uploads, wish, keyring);
                 desk = Some((one, UnixStream::from(stream)));
             }
             (_, Err(message)) => {
@@ -551,6 +580,12 @@ impl Work {
                 let all = storage.db.downloads(0);
                 let all = all.map_err(|e| storage.explain(&e))?;
                 Ok(Answer::Totals(crate::statistics::totals(&all)))
+            }
+            Request::Proofs => {
+                let Some(storage) = &mut self.storage else {
+                    return Ok(Answer::Proofs(HashMap::new()));
+                };
+                Ok(Answer::Proofs(storage.proofs()?))
             }
             Request::Feeds => {
                 let (mut feeds, mut keys) = (Vec::new(), Vec::new());

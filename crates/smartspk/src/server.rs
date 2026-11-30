@@ -564,6 +564,11 @@ fn protect(router: Router, time: Duration) -> Router {
     wrap(router.layer(DefaultBodyLimit::max(16 * 1024)), time)
 }
 
+/// For another kind of server with limits of its own.
+pub(crate) fn protect_with(router: Router, time: Duration) -> Router {
+    wrap(router, time)
+}
+
 fn wrap(router: Router, time: Duration) -> Router {
     router
         .layer(middleware::from_fn_with_state(time, isolate))

@@ -2,12 +2,12 @@
 
 [Deutsch](../de/testing.md)
 
-State of version 0.2.0. Honest about the gaps, so that you can decide whether it
+State of version 0.7.0. Honest about the gaps, so that you can decide whether it
 is enough for you.
 
 ## Automatic tests
 
-146 tests run on every change, on amd64 and arm64, with Landlock and the system
+More than 270 tests run on every change, on amd64 and arm64, with Landlock and the system
 call filter required: unit tests, a corpus of 67 good and broken
 packages, property tests with damaged and random input, tests of the finished
 program over TCP, Unix sockets and socket activation, and the MCP server over
@@ -39,6 +39,11 @@ endless, broken and wrong answers, forged webhooks, files that change.
 Pages are tried with packages full of markup, every link on every page is followed, also
 behind a path of a proxy, and private packages are looked for on all of them. Statistics
 and metrics are searched for everything they must not contain.
+
+Statements of a CI are forged in every way that is known for them, and every single thing
+an identity names is changed. A real attestation is examined with every single character
+of its log entry and checkpoint changed, and with parts missing. MCP over the network is
+asked by strangers, with foreign tokens, under foreign names and by web pages.
 
 ## Tried by hand
 
@@ -97,5 +102,8 @@ and metrics are searched for everything they must not contain.
 - Power failures and faulty disks; only killed processes and damaged files.
 - Real Synology devices and other DSM versions; arm64 beyond the automatic tests.
 - The compose file and reverse proxies, including nginx with a Unix socket.
-- MCP with actual assistants; only protocol messages were tested.
+- MCP with actual assistants, also over the network; only protocol messages were tested.
+- An upload by a real workflow of GitHub or Forgejo without a secret, and a real
+  attestation of a package. Tried were the keys of github.com fetched by the service, a
+  real attestation of a release of smartspk, and a server of our own that signs statements.
 - The image for arm64 beyond the program in it.

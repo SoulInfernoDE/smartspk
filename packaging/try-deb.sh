@@ -144,6 +144,38 @@ systemctl stop smartspk
 admin stats --format json | grep -q '"count":1' || fail "does not keep what was counted"
 systemctl start smartspk
 wait_for offered || fail "does not come back after counting"
+# A statement of a CI that nobody signed: the keys for it come from the real server, with
+# everything the unit and the sandbox forbid, and then it is refused.
+sed -i 's/^\[uploads\]$/[uploads]\nidentities = true/; 1i public_url = "https://packages.example.com"' /etc/smartspk/smartspk.toml
+admin identity add ci --kind github --repository owner/name --repository-id 1 --owner-id 2 \
+    --workflow .github/workflows/release.yml --ref 'refs/tags/*' --package "$package"
+systemctl restart smartspk
+wait_for offered || fail "does not come back with identities"
+part() { printf '%s' "$1" | base64 -w0 | tr '+/' '-_' | tr -d '='; }
+statement=$(part '{"alg":"RS256","kid":"x"}').$(part '{"iss":"https://token.actions.githubusercontent.com"}').AAAA
+[ "$(upload "$statement")" = 401 ] || fail "accepts a statement nobody signed"
+if journalctl -u smartspk --no-pager | grep "cannot be had"; then fail "cannot get the keys of GitHub"; fi
+admin attest require "$package" --identity ci
+admin attest list | grep -q "$package needs an attestation" || fail "does not require attestations"
+admin attest waive "$package"
+
+# MCP over the network.
+key=$(smartspk mcp-token create try --tokens /root/mcp-tokens 2>/dev/null)
+smartspk mcp --root /srv/spk --listen 127.0.0.1:8900 --tokens /root/mcp-tokens >/root/mcp.log 2>&1 &
+mcp_pid=$!
+tools() {
+    curl -s -m 5 -o /root/answer -w '%{http_code}' -H "Authorization: Bearer $1" \
+        -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+        --data '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' http://127.0.0.1:8900/mcp
+}
+admitted() { [ "$(tools "$key")" = 200 ]; }
+wait_for admitted || { cat /root/mcp.log >&2; fail "MCP does not answer over HTTP"; }
+grep -q lint_package /root/answer || fail "MCP offers nothing over HTTP"
+[ "$(tools smartspkmcp_wrong)" = 401 ] || fail "MCP admits strangers"
+smartspk mcp-token revoke try --tokens /root/mcp-tokens
+[ "$(tools "$key")" = 401 ] || fail "MCP admits who was revoked"
+kill "$mcp_pid"
+
 runuser -u smartspk -- smartspk verify --data /var/lib/smartspk
 if smartspk list --data /var/lib/smartspk; then fail "root writes into the data folder"; fi
 [ "$(stat -c '%a %U' /var/lib/smartspk)" = "700 smartspk" ] || fail "the data folder is open"

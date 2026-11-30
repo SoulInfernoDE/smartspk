@@ -498,6 +498,19 @@ fn release(body: &mut String, place: &Place<'_>, catalog: &Catalog, package: &Pa
         None => "web-origin-folder",
     };
     row(&mut facts, &place.tr("web-origin"), &place.tr(origin));
+    if let Some(proof) = catalog.proof(package) {
+        let mut text = place.tr("web-attested");
+        if proof.public {
+            let commit: String = proof.commit.chars().take(12).collect();
+            let _ = write!(
+                text,
+                "<br>{} {}",
+                outside(Some(&proof.repository), &proof.repository),
+                outside(Some(&proof.run), &commit)
+            );
+        }
+        row(&mut facts, &place.tr("web-provenance"), &text);
+    }
     row(
         &mut facts,
         "SHA-256",
