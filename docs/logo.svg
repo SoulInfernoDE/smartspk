@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#155e63"/>
+      <stop offset="1" stop-color="#0a2f3a"/>
+    </linearGradient>
+    <linearGradient id="left" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f2b25c"/>
+      <stop offset="1" stop-color="#d98c34"/>
+    </linearGradient>
+    <linearGradient id="right" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d4832c"/>
+      <stop offset="1" stop-color="#a95f18"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#ground)"/>
+  <!-- a package -->
+  <path d="M58 22 L98 40 L58 58 L18 40 Z" fill="#ffd796"/>
+  <path d="M18 40 L58 58 L58 104 L18 86 Z" fill="url(#left)"/>
+  <path d="M98 40 L58 58 L58 104 L98 86 Z" fill="url(#right)"/>
+  <!-- its tape -->
+  <path d="M71.3 28 L84.7 34 L44.7 52 L31.3 46 Z" fill="#fff" fill-opacity=".55"/>
+  <path d="M31.3 46 L44.7 52 L44.7 66 L31.3 60 Z" fill="#fff" fill-opacity=".4"/>
+  <!-- examined and released -->
+  <circle cx="88" cy="88" r="25" fill="#0a2f3a"/>
+  <circle cx="88" cy="88" r="20.5" fill="#35c48d"/>
+  <path d="M78 88.5 L85.2 95.5 L98.5 81" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
