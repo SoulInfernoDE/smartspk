@@ -13,6 +13,8 @@ Patch-Versionen bringen nur Korrekturen.
   Feed fehl, bis DSM die Liste neu holte, weil die Links darin ungültig geworden waren.
 - Behoben: Falsche Schlüssel von einer Adresse sperrten auch Geräte mit gutem Schlüssel
   dort aus.
+- sha2 0.11.3 statt 0.11.2, die ihre Autoren zurückgezogen haben. Die Fehler darin betreffen
+  Prozessoren, für die es hier keine Programme gibt.
 - Kanäle, private Feeds und Uploads wurden mit dem Paket-Zentrum von Virtual DSM
   ausprobiert.
 

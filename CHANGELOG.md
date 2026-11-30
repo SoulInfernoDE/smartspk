@@ -12,6 +12,8 @@ patch versions only bring corrections.
 - Fixed: after a restart of smartspk, installing from a private feed failed until DSM
   fetched the list again, because the links in it had become invalid.
 - Fixed: wrong keys from one address also locked out devices with a good key there.
+- sha2 0.11.3 instead of 0.11.2, which its authors withdrew. The mistakes in it concern
+  processors for which there are no programs here.
 - Channels, private feeds and uploads were tried with Package Center of Virtual DSM.
 
 ## 0.5.0
