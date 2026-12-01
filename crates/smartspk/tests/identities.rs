@@ -544,7 +544,12 @@ fn attestations_can_be_demanded() {
         (b"\xff\xfe".as_slice(), "no text"),
         (b"{\n{\n".as_slice(), "nonsense"),
     ] {
-        assert_eq!(post(&server, &path, upload_token, body).0, 422, "{what}");
+        let (status, text) = post(&server, &path, upload_token, body);
+        assert_eq!(status, 422, "{what}");
+        // Examined and refused, and not just impossible to examine.
+        let examined = text.contains("does not prove anything: ") && !text.contains(": –");
+        let empty = text.contains("There is no attestation in it");
+        assert!(examined || empty, "{what}: {text}");
     }
     let long = vec![b'x'; 300 * 1024];
     assert_eq!(post(&server, &path, upload_token, &long).0, 413);

@@ -157,6 +157,11 @@ statement=$(part '{"alg":"RS256","kid":"x"}').$(part '{"iss":"https://token.acti
 if journalctl -u smartspk --no-pager | grep "cannot be had"; then fail "cannot get the keys of GitHub"; fi
 admin attest require "$package" --identity ci
 admin attest list | grep -q "$package needs an attestation" || fail "does not require attestations"
+# Examined, with everything the sandbox forbids, and found to be none.
+printf '{}' > /tmp/statement.json
+chmod 644 /tmp/statement.json
+said=$(admin attest add /tmp/try.spk /tmp/statement.json 2>&1 || true)
+echo "$said" | grep -q "does not prove anything: [^–]" || fail "cannot examine attestations: $said"
 admin attest waive "$package"
 
 # MCP over the network.

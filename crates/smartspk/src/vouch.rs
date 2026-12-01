@@ -255,8 +255,9 @@ pub fn claims(
         .arg("vouch")
         .env_clear()
         .stdin(Stdio::piped())
+        // Nothing may be opened here, not even /dev/null: the file sandbox of the
+        // keeper forbids it. The process says nothing on its own.
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
         .spawn()
         .map_err(|error| crate::config::explain(program, &error))?;
     let input = child.stdin.take();
