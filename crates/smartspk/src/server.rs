@@ -565,6 +565,7 @@ fn protect(router: Router, time: Duration) -> Router {
 }
 
 /// For another kind of server with limits of its own.
+#[cfg(all(feature = "mcp", unix))]
 pub(crate) fn protect_with(router: Router, time: Duration) -> Router {
     wrap(router, time)
 }
