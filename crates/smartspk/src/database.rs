@@ -7,7 +7,11 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 #[cfg(unix)]
-use smartspk_db::postgres::{Login, Postgres};
+use smartspk_db::mysql::{Mysql, Transport};
+#[cfg(unix)]
+use smartspk_db::postgres::Postgres;
+#[cfg(unix)]
+use smartspk_db::remote::Login;
 use smartspk_db::{Database, DbError, FILE, Sqlite};
 
 use crate::config::{DatabaseConfig, DatabaseKind, explain};
@@ -69,6 +73,9 @@ pub enum Opener {
     Server {
         link: crate::link::Link,
         login: Login,
+        /// `postgres` or `mysql`, as in the mark of the folder.
+        family: &'static str,
+        transport: Transport,
     },
 }
 
@@ -79,7 +86,7 @@ impl Opener {
         match config.kind {
             DatabaseKind::Sqlite => Ok(Self::File),
             #[cfg(unix)]
-            DatabaseKind::Postgres => {
+            DatabaseKind::Postgres | DatabaseKind::Mariadb | DatabaseKind::Mysql => {
                 let password = match &config.password_file {
                     Some(path) => Some(secret(path)?),
                     None => None,
@@ -91,9 +98,16 @@ impl Opener {
                 if let Some(authority) = &authority {
                     crate::fetch::check_authority(authority)?;
                 }
+                let family = config.kind.family();
+                let protocol = if family == "mysql" {
+                    crate::link::Protocol::Mysql
+                } else {
+                    crate::link::Protocol::Postgres
+                };
                 let link = crate::link::Link::start(&crate::link::Target {
+                    protocol,
                     host: config.host.clone(),
-                    port: config.port,
+                    port: config.port(),
                     tls: config.tls(),
                     authority,
                 })?;
@@ -102,10 +116,21 @@ impl Opener {
                     password,
                     database: config.name.clone(),
                 };
-                Ok(Self::Server { link, login })
+                let transport = Transport {
+                    tls: config.tls(),
+                    socket: config.host.starts_with('/'),
+                };
+                Ok(Self::Server {
+                    link,
+                    login,
+                    family,
+                    transport,
+                })
             }
             #[cfg(not(unix))]
-            DatabaseKind::Postgres => Err(t!("database-not-here")),
+            DatabaseKind::Postgres | DatabaseKind::Mariadb | DatabaseKind::Mysql => {
+                Err(t!("database-not-here"))
+            }
         }
     }
 
@@ -121,32 +146,52 @@ impl Opener {
                 Ok(Box::new(Sqlite::open(data).map_err(failed)?))
             }
             #[cfg(unix)]
-            Self::Server { link, login } => {
-                let link = Box::new(link.clone());
+            Self::Server { family, .. } => {
                 if let Some(mark) = known {
-                    if mark.kind != "postgres" {
+                    if mark.kind != *family {
                         return Err(t!("database-other-kind", kind = mark.kind));
                     }
-                    let db = Postgres::later(link, login.clone(), &mark.id);
-                    return Ok(Box::new(db.map_err(failed)?));
+                    return self.server(Some(&mark.id)).map_err(failed);
                 }
                 // Nothing of what is in there would be found.
                 if std::fs::symlink_metadata(data.join(FILE)).is_ok() {
                     return Err(t!("database-in-file"));
                 }
-                let mut db = Postgres::open(link, login.clone()).map_err(failed)?;
+                let mut db = self.server(None).map_err(failed)?;
                 // A database somebody else uses has packages this folder has not.
                 if !db.releases().map_err(failed)?.is_empty() {
                     return Err(t!("database-of-others"));
                 }
                 let mark = Mark {
-                    kind: "postgres".to_owned(),
-                    id: db.id().to_owned(),
+                    kind: (*family).to_owned(),
+                    id: db.id().map_err(failed)?,
                 };
                 set_mark(data, &mark)?;
-                Ok(Box::new(db))
+                Ok(db)
             }
         }
+    }
+
+    /// The database on the server: the one with this id, or whichever is there.
+    #[cfg(unix)]
+    fn server(&self, id: Option<&str>) -> Result<Box<dyn Database>, DbError> {
+        let Self::Server {
+            link,
+            login,
+            family,
+            transport,
+        } = self
+        else {
+            return Err(DbError::Missing);
+        };
+        let link = Box::new(link.clone());
+        let login = login.clone();
+        Ok(match (*family, id) {
+            ("mysql", Some(id)) => Box::new(Mysql::later(link, login, *transport, id)?),
+            ("mysql", None) => Box::new(Mysql::open(link, login, *transport)?),
+            (_, Some(id)) => Box::new(Postgres::later(link, login, id)?),
+            (_, None) => Box::new(Postgres::open(link, login)?),
+        })
     }
 }
 
@@ -158,10 +203,7 @@ impl Opener {
         match self {
             Self::File => Ok(Box::new(Sqlite::open(folder).map_err(failed)?)),
             #[cfg(unix)]
-            Self::Server { link, login } => {
-                let db = Postgres::open(Box::new(link.clone()), login.clone());
-                Ok(Box::new(db.map_err(failed)?))
-            }
+            Self::Server { .. } => self.server(None).map_err(failed),
         }
     }
 }
@@ -176,6 +218,11 @@ pub struct Moved {
 /// Moves everything into another database, and only then makes the folder belong to
 /// it. The old one stays as it was, whatever happens on the way.
 pub fn relocate(data: &Path, from: &Opener, to: &Opener) -> Result<Moved, String> {
+    #[cfg(unix)]
+    let family = match to {
+        Opener::Server { family, .. } => *family,
+        Opener::File => "",
+    };
     let _alone = hold(data, true)?;
     if matches!((from, to), (Opener::File, Opener::File)) {
         return Err(t!("database-same"));
@@ -213,7 +260,9 @@ pub fn relocate(data: &Path, from: &Opener, to: &Opener) -> Result<Moved, String
     let draft = crate::storage::Storage::draft("move-database", String::new(), detail);
     new.log(&draft).map_err(failed)?;
     drop((old, new));
-    switch(data, file.then_some(folder.as_path()), &id).map_err(io)?;
+    #[cfg(not(unix))]
+    let family = "";
+    switch(data, file.then_some(folder.as_path()), family, &id).map_err(io)?;
     Ok(Moved {
         releases: all.releases.len(),
         events: all.events.len(),
@@ -222,7 +271,7 @@ pub fn relocate(data: &Path, from: &Opener, to: &Opener) -> Result<Moved, String
 
 /// Whoever opens the folder finds either the old database or the new one, at every
 /// moment: the mark decides, and it appears and disappears in one step.
-fn switch(data: &Path, file: Option<&Path>, id: &str) -> std::io::Result<()> {
+fn switch(data: &Path, file: Option<&Path>, family: &str, id: &str) -> std::io::Result<()> {
     let now = crate::backup::compact_time(crate::storage::now());
     let aside = |name: &str| {
         let path = data.join(name);
@@ -241,7 +290,7 @@ fn switch(data: &Path, file: Option<&Path>, id: &str) -> std::io::Result<()> {
         let _ = std::fs::remove_file(data.join(CATALOG));
     } else {
         let mark = Mark {
-            kind: "postgres".to_owned(),
+            kind: family.to_owned(),
             id: id.to_owned(),
         };
         set_mark(data, &mark).map_err(std::io::Error::other)?;

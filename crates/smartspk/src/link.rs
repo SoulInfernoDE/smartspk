@@ -35,10 +35,20 @@ const CONNECT: Duration = Duration::from_secs(20);
 /// Longer than anything the process waits for by itself.
 const PATIENCE: Duration = Duration::from_secs(60);
 
+/// How the server wants to be spoken to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Protocol {
+    Postgres,
+    /// MariaDB and MySQL.
+    Mysql,
+}
+
 /// Where the server is.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Target {
-    /// A name or an address, or the folder of a Unix socket.
+    pub protocol: Protocol,
+    /// A name or an address, or a Unix socket: its folder with PostgreSQL, the socket
+    /// itself with MariaDB and MySQL.
     pub host: String,
     pub port: u16,
     pub tls: bool,
@@ -149,7 +159,7 @@ impl Process {
     }
 }
 
-impl smartspk_db::postgres::Connector for Link {
+impl smartspk_db::remote::Connector for Link {
     fn connect(&mut self) -> std::io::Result<UnixStream> {
         let mut process = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         process.connect()
@@ -226,17 +236,99 @@ async fn encrypted(
     Ok(Box::new(stream))
 }
 
-async fn connect(target: &Target) -> Result<Box<dyn Wire>, String> {
+/// Larger greetings are none.
+const MAX_GREETING: usize = 64 * 1024;
+
+/// Asks for TLS the way MariaDB and MySQL want it: after the server's greeting, which
+/// is passed on afterwards as it came. The request says exactly what the keeper will
+/// say when it logs in.
+async fn encrypted_mysql(
+    target: &Target,
+    mut stream: tokio::net::TcpStream,
+) -> Result<(Box<dyn Wire>, Vec<u8>), String> {
+    let mut head = [0u8; 4];
+    stream
+        .read_exact(&mut head)
+        .await
+        .map_err(|error| failed(target, error))?;
+    let [a, b, c, sequence] = head;
+    let length = usize::from(a) | usize::from(b) << 8 | usize::from(c) << 16;
+    let host = spk_format::printable(&target.host);
+    if length > MAX_GREETING || sequence != 0 {
+        return Err(t!("link-refuses-tls", host = host));
+    }
+    let mut body = vec![0u8; length];
+    stream
+        .read_exact(&mut body)
+        .await
+        .map_err(|error| failed(target, error))?;
+    let mut greeting = head.to_vec();
+    greeting.extend_from_slice(&body);
+    // An error says why nobody may log in, and nothing is sent.
+    if body.first() == Some(&0xFF) {
+        return Ok((Box::new(stream), greeting));
+    }
+    if !offers_tls(&body) {
+        return Err(t!("link-refuses-tls", host = host));
+    }
+    let request = smartspk_db::mysql::tls_request();
+    let size = u32::try_from(request.len()).map_err(|error| failed(target, error))?;
+    let mut packet = size.to_le_bytes();
+    packet[3] = 1;
+    let mut packet = packet.to_vec();
+    packet.extend_from_slice(&request);
+    stream
+        .write_all(&packet)
+        .await
+        .map_err(|error| failed(target, error))?;
+    let name = target.host.trim_matches(['[', ']']).to_owned();
+    let name = ServerName::try_from(name).map_err(|error| failed(target, error))?;
+    let config = fetch::tls(target.authority.as_deref())?;
+    let stream = TlsConnector::from(Arc::new(config))
+        .connect(name, stream)
+        .await
+        .map_err(|error| failed(target, error))?;
+    Ok((Box::new(stream), greeting))
+}
+
+/// Whether a greeting of MariaDB or MySQL offers TLS.
+fn offers_tls(body: &[u8]) -> bool {
+    const SSL: u16 = 0x0800;
+    if body.first() != Some(&10) {
+        return false;
+    }
+    let Some(end) = body.iter().skip(1).position(|byte| *byte == 0) else {
+        return false;
+    };
+    // Version, its end, the number of the connection, eight bytes of the nonce and
+    // one that is always zero.
+    let at = end.saturating_add(1 + 1 + 4 + 8 + 1);
+    match body.get(at..at.saturating_add(2)) {
+        Some(&[low, high]) => u16::from_le_bytes([low, high]) & SSL != 0,
+        _ => false,
+    }
+}
+
+/// The connection, and what was read from it already and belongs to the keeper.
+async fn connect(target: &Target) -> Result<(Box<dyn Wire>, Vec<u8>), String> {
     if target.host.starts_with('/') {
-        let path = PathBuf::from(&target.host).join(format!(".s.PGSQL.{}", target.port));
+        let path = match target.protocol {
+            Protocol::Postgres => {
+                PathBuf::from(&target.host).join(format!(".s.PGSQL.{}", target.port))
+            }
+            Protocol::Mysql => PathBuf::from(&target.host),
+        };
         let stream = tokio::net::UnixStream::connect(&path).await;
-        return Ok(Box::new(stream.map_err(|error| failed(target, error))?));
+        return Ok((
+            Box::new(stream.map_err(|error| failed(target, error))?),
+            Vec::new(),
+        ));
     }
     let stream = tcp(target).await?;
-    if target.tls {
-        encrypted(target, stream).await
-    } else {
-        Ok(Box::new(stream))
+    match (target.tls, target.protocol) {
+        (false, _) => Ok((Box::new(stream), Vec::new())),
+        (true, Protocol::Postgres) => Ok((encrypted(target, stream).await?, Vec::new())),
+        (true, Protocol::Mysql) => encrypted_mysql(target, stream).await,
     }
 }
 
@@ -292,10 +384,13 @@ pub fn run() -> ExitCode {
     }
     while let Some(ours) = next(&stream) {
         let done = runtime.block_on(in_time(async {
-            let there = connect(&target).await?;
+            let (there, already) = connect(&target).await?;
             ours.set_nonblocking(true)
                 .map_err(|error| error.to_string())?;
-            let here = tokio::net::UnixStream::from_std(ours).map_err(|e| e.to_string())?;
+            let mut here = tokio::net::UnixStream::from_std(ours).map_err(|e| e.to_string())?;
+            here.write_all(&already)
+                .await
+                .map_err(|error| error.to_string())?;
             Ok((here, there))
         }));
         let reply = match done {
@@ -330,6 +425,7 @@ mod tests {
         let there = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = there.local_addr().unwrap().port();
         let at = |host: &str, tls: bool| Target {
+            protocol: Protocol::Postgres,
             host: host.to_owned(),
             port,
             tls,
@@ -350,5 +446,96 @@ mod tests {
             let found = runtime.block_on(in_time(tcp(&at(host, false))));
             assert!(found.is_ok(), "{host}");
         }
+    }
+
+    /// A greeting of MariaDB or MySQL: version, number, nonce, and the capabilities.
+    fn greeting(sequence: u8, tls: bool) -> Vec<u8> {
+        let mut body = vec![10];
+        body.extend_from_slice(b"8.4.3\0");
+        body.extend_from_slice(&[1, 0, 0, 0]);
+        body.extend_from_slice(b"abcdefgh\0");
+        let flags: u16 = if tls { 0x0a00 } else { 0x0200 };
+        body.extend_from_slice(&flags.to_le_bytes());
+        body.extend_from_slice(&[45, 2, 0, 0x08, 0x81]);
+        let mut packet = u32::try_from(body.len()).unwrap().to_le_bytes();
+        packet[3] = sequence;
+        [packet.to_vec(), body].concat()
+    }
+
+    /// What a server says before TLS is not believed beyond what it has to say.
+    #[test]
+    fn greetings_are_read_with_care() {
+        assert!(offers_tls(&greeting(0, true)[4..]));
+        assert!(!offers_tls(&greeting(0, false)[4..]));
+        assert!(!offers_tls(&[9, b'x', 0]));
+        assert!(!offers_tls(&[10, b'x']));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let huge = {
+            let mut head = 0x00FF_FFFFu32.to_le_bytes().to_vec();
+            head[3] = 0;
+            head
+        };
+        for (what, sent) in [
+            ("too long", huge),
+            ("out of order", greeting(1, true)),
+            ("without TLS", greeting(0, false)),
+        ] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = std::thread::spawn(move || {
+                use std::io::{Read as _, Write as _};
+                let (mut stream, _) = listener.accept().unwrap();
+                stream.write_all(&sent).unwrap();
+                // Whatever the client sends now, it should not.
+                let mut got = Vec::new();
+                let _ = stream.read_to_end(&mut got);
+                got
+            });
+            let target = Target {
+                protocol: Protocol::Mysql,
+                host: "127.0.0.1".to_owned(),
+                port,
+                tls: true,
+                authority: None,
+            };
+            let refused = runtime.block_on(in_time(async {
+                let stream = tcp(&target).await?;
+                encrypted_mysql(&target, stream).await.map(|_| ())
+            }));
+            assert_eq!(
+                refused.unwrap_err(),
+                t!("link-refuses-tls", host = "127.0.0.1"),
+                "{what}"
+            );
+            assert_eq!(server.join().unwrap(), Vec::<u8>::new(), "{what}");
+        }
+        // A server that refuses at once says why, and that reaches the keeper as it came.
+        let refusal = b"\x17\0\0\0\xff\x10\x04Too many connections".to_vec();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let sent = refusal.clone();
+        let server = std::thread::spawn(move || {
+            use std::io::Write as _;
+            let (mut stream, _) = listener.accept().unwrap();
+            stream.write_all(&sent).unwrap();
+        });
+        let target = Target {
+            protocol: Protocol::Mysql,
+            host: "127.0.0.1".to_owned(),
+            port,
+            tls: true,
+            authority: None,
+        };
+        let passed = runtime.block_on(in_time(async {
+            let stream = tcp(&target).await?;
+            encrypted_mysql(&target, stream)
+                .await
+                .map(|(_, already)| already)
+        }));
+        assert_eq!(passed.unwrap(), refusal);
+        server.join().unwrap();
     }
 }

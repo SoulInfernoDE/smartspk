@@ -44,6 +44,8 @@ whoever may write to the folder or, as its owner, to the data folder.
 | Spoofing | Forged or foreign attestation | Examined completely in a process without rights, compared with an identity; the database refuses releases without one where it is required |
 | Spoofing | A stranger or a web page uses MCP over the network | Tokens that open nothing else, only the named address, no `Origin`; off by default, read-only |
 | Information disclosure | Somebody reads along between smartspk and its database, or pretends to be it | TLS with a certificate that is examined, without a way back; the identity of the database is checked with every connection |
+| Information disclosure | A server of MariaDB or MySQL asks for a file, for the password in plain text, or answers more than it was asked | Files and several statements are not understood; a password in plain text only over TLS or a Unix socket; more than one answer ends the connection |
+| Tampering | Somebody with the rights of smartspk empties a table of MariaDB or MySQL at once, past its rules | The account needs no right to remove tables, and without it nobody can empty one |
 | Tampering | Another database under the same name, or the same folder with another configuration | The folder names its database; nothing is opened and nothing begun otherwise |
 | Denial of service | The database cannot be reached | What was known last is offered, with a checksum, also after a restart |
 | Information disclosure | Asking another server reaches something in one's own network | Only public addresses unless others are named, checked after the name was looked up and for every redirect |

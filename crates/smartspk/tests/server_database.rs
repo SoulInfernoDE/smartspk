@@ -1,5 +1,6 @@
 //! With a database on a server, through the finished program: the same things work,
-//! packages are offered while it is away, and nobody reads along.
+//! packages are offered while it is away, and nobody reads along. Every test runs
+//! against every server there is: PostgreSQL, MariaDB and MySQL.
 #![cfg(target_os = "linux")]
 #![allow(
     clippy::unwrap_used,
@@ -23,14 +24,74 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-fn server() -> Option<String> {
-    let place = std::env::var("SMARTSPK_TEST_POSTGRES").ok();
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    Postgres,
+    Mariadb,
+    Mysql,
+}
+
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Postgres => "postgres",
+            Self::Mariadb => "mariadb",
+            Self::Mysql => "mysql",
+        }
+    }
+
+    fn user(self) -> &'static str {
+        if self == Self::Postgres {
+            "postgres"
+        } else {
+            "root"
+        }
+    }
+
+    /// The database that is always there.
+    fn admin(self) -> &'static str {
+        if self == Self::Postgres {
+            "postgres"
+        } else {
+            "mysql"
+        }
+    }
+
+    fn port(self) -> u16 {
+        if self == Self::Postgres { 5432 } else { 3306 }
+    }
+}
+
+/// A server for tests, at `host:port`, whose owner has the password "test".
+#[derive(Clone, Debug)]
+struct Db {
+    kind: Kind,
+    address: String,
+}
+
+/// Every server there is. Without any these tests do nothing, unless they are
+/// required.
+fn servers() -> Vec<Db> {
     let required = std::env::var("SMARTSPK_REQUIRE").unwrap_or_default();
-    assert!(
-        place.is_some() || !required.split(',').any(|what| what == "postgres"),
-        "there is no server for tests"
-    );
-    place
+    let mut found = Vec::new();
+    for kind in [Kind::Postgres, Kind::Mariadb, Kind::Mysql] {
+        let variable = format!("SMARTSPK_TEST_{}", kind.name().to_uppercase());
+        match std::env::var(&variable) {
+            Ok(address) => found.push(Db { kind, address }),
+            Err(_) => assert!(
+                !required.split(',').any(|what| what == kind.name()),
+                "there is no {} server for tests",
+                kind.name()
+            ),
+        }
+    }
+    found
+}
+
+fn each(check: fn(&Db)) {
+    for db in servers() {
+        check(&db);
+    }
 }
 
 /// What a server says that refuses to start. One that starts although it should not
@@ -54,8 +115,13 @@ fn refuses_to_start(config: &std::path::Path) -> String {
     String::from_utf8(output.stderr).unwrap()
 }
 
-/// A statement as the owner of the server.
-fn command(place: &str, database: &str, sql: &str) -> Result<(), String> {
+/// Statements as the owner of the server.
+fn command(db: &Db, database: &str, sql: &str) -> Result<(), String> {
+    if db.kind != Kind::Postgres {
+        let done = smartspk_db::mysql::command(&db.address, "root", "test", database, sql);
+        return done.map(|_| ());
+    }
+    let place = &db.address;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -97,11 +163,11 @@ struct Wire {
 }
 
 impl Wire {
-    fn new(to: &str, manner: Manner) -> Self {
+    fn new(to: &Db, manner: Manner) -> Self {
         Self::on("127.0.0.1", to, manner, "localhost")
     }
 
-    fn on(address: &str, to: &str, manner: Manner, name: &str) -> Self {
+    fn on(address: &str, to: &Db, manner: Manner, name: &str) -> Self {
         let made = rcgen::generate_simple_self_signed(vec![name.to_owned()]).unwrap();
         let key = PrivatePkcs8KeyDer::from(made.signing_key.serialize_der());
         let provider = Arc::new(rustls::crypto::ring::default_provider());
@@ -126,7 +192,7 @@ impl Wire {
             wire.streams.clone(),
             wire.seen.clone(),
         );
-        let (to, config) = (to.to_owned(), Arc::new(config));
+        let (to, config) = (to.clone(), Arc::new(config));
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 if !open.load(Ordering::SeqCst) {
@@ -160,14 +226,18 @@ impl Wire {
 
 fn serve(
     mut stream: TcpStream,
-    to: &str,
+    to: &Db,
     manner: Manner,
     config: Arc<rustls::ServerConfig>,
     seen: &Mutex<Vec<u8>>,
 ) {
-    let Ok(there) = TcpStream::connect(to) else {
+    let Ok(there) = TcpStream::connect(&to.address) else {
         return;
     };
+    if to.kind != Kind::Postgres {
+        serve_mysql(stream, there, manner, config, seen);
+        return;
+    }
     if manner != Manner::Plain {
         let mut request = [0u8; 8];
         if stream.read_exact(&mut request).is_err() {
@@ -208,29 +278,157 @@ fn serve(
     });
 }
 
+/// One packet of MariaDB and MySQL, with its head.
+fn packet(stream: &mut impl Read) -> Option<Vec<u8>> {
+    let mut head = [0u8; 4];
+    stream.read_exact(&mut head).ok()?;
+    let length = usize::from(head[0]) | usize::from(head[1]) << 8 | usize::from(head[2]) << 16;
+    let mut packet = head.to_vec();
+    packet.resize(4 + length, 0);
+    stream.read_exact(&mut packet[4..]).ok()?;
+    Some(packet)
+}
+
+async fn next_packet(stream: &mut (impl tokio::io::AsyncRead + Unpin)) -> Option<Vec<u8>> {
+    use tokio::io::AsyncReadExt as _;
+    let mut head = [0u8; 4];
+    stream.read_exact(&mut head).await.ok()?;
+    let length = usize::from(head[0]) | usize::from(head[1]) << 8 | usize::from(head[2]) << 16;
+    let mut packet = head.to_vec();
+    packet.resize(4 + length, 0);
+    stream.read_exact(&mut packet[4..]).await.ok()?;
+    Some(packet)
+}
+
+const SSL: u8 = 0x08;
+
+/// Where the second byte of the capabilities is in a greeting.
+fn flags_at(greeting: &[u8]) -> usize {
+    let end = greeting[5..].iter().position(|byte| *byte == 0).unwrap();
+    5 + end + 1 + 4 + 8 + 1 + 1
+}
+
+/// TLS the way MariaDB and MySQL do it, in front of a server without it: the server
+/// never learns that the client asked, and counts the packets one less.
+fn serve_mysql(
+    mut stream: TcpStream,
+    mut there: TcpStream,
+    manner: Manner,
+    config: Arc<rustls::ServerConfig>,
+    seen: &Mutex<Vec<u8>>,
+) {
+    if manner == Manner::Plain {
+        let mut back = there.try_clone().unwrap();
+        let mut here = stream.try_clone().unwrap();
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut back, &mut here);
+            let _ = here.shutdown(std::net::Shutdown::Both);
+        });
+        let _ = std::io::copy(&mut stream, &mut there);
+        let _ = there.shutdown(std::net::Shutdown::Both);
+        return;
+    }
+    let Some(mut greeting) = packet(&mut there) else {
+        return;
+    };
+    let at = flags_at(&greeting);
+    if manner == Manner::Refuses {
+        greeting[at] &= !SSL;
+    } else {
+        greeting[at] |= SSL;
+    }
+    let _ = stream.write_all(&greeting);
+    if manner == Manner::Refuses {
+        // Whoever goes on in the open shows everything.
+        let mut rest = Vec::new();
+        let _ = stream.read_to_end(&mut rest);
+        seen.lock().unwrap().extend(rest);
+        return;
+    }
+    let Some(request) = packet(&mut stream) else {
+        return;
+    };
+    assert_eq!((request.len(), request[3]), (36, 1));
+    assert_ne!(request[5] & SSL, 0);
+    if manner == Manner::Injects {
+        let _ = stream.write_all(b"\x07\0\0\x02\0\0\0\x02\0\0\0");
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        use tokio::io::AsyncWriteExt as _;
+        stream.set_nonblocking(true).unwrap();
+        there.set_nonblocking(true).unwrap();
+        let here = tokio::net::TcpStream::from_std(stream).unwrap();
+        let there = tokio::net::TcpStream::from_std(there).unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(config);
+        let Ok(here) = acceptor.accept(here).await else {
+            return;
+        };
+        let (mut from_client, mut to_client) = tokio::io::split(here);
+        let (mut from_server, mut to_server) = there.into_split();
+        let done = Arc::new(AtomicBool::new(false));
+        let finished = done.clone();
+        let up = async move {
+            let mut first = true;
+            while let Some(mut packet) = next_packet(&mut from_client).await {
+                if !finished.load(Ordering::SeqCst) {
+                    packet[3] -= 1;
+                    if first {
+                        packet[5] &= !SSL;
+                        first = false;
+                    }
+                }
+                if to_server.write_all(&packet).await.is_err() {
+                    break;
+                }
+            }
+            let _ = to_server.shutdown().await;
+        };
+        let down = async move {
+            while let Some(mut packet) = next_packet(&mut from_server).await {
+                if !done.load(Ordering::SeqCst) {
+                    packet[3] += 1;
+                    if matches!(packet.get(4), Some(0x00 | 0xFF)) {
+                        done.store(true, Ordering::SeqCst);
+                    }
+                }
+                if to_client.write_all(&packet).await.is_err() {
+                    break;
+                }
+            }
+            let _ = to_client.shutdown().await;
+        };
+        tokio::join!(up, down);
+    });
+}
+
 static NUMBER: AtomicUsize = AtomicUsize::new(0);
 
 /// A folder and a database of its own.
 struct Place {
     dir: tempfile::TempDir,
-    server: String,
+    server: Db,
     name: String,
 }
 
 impl Place {
-    fn new() -> Option<Self> {
-        let server = server()?;
+    fn on(db: &Db) -> Self {
+        let server = db.clone();
         let dir = tempfile::tempdir().unwrap();
         for name in ["in", "folder"] {
             std::fs::create_dir(dir.path().join(name)).unwrap();
         }
         let number = NUMBER.fetch_add(1, Ordering::SeqCst);
         let name = format!("smartspk_p{}_{number}", std::process::id());
-        command(&server, "postgres", &format!("CREATE DATABASE {name}")).unwrap();
+        let admin = server.kind.admin();
+        command(&server, admin, &format!("CREATE DATABASE {name}")).unwrap();
         std::fs::write(dir.path().join("password"), "test\n").unwrap();
         let private = std::fs::Permissions::from_mode(0o600);
         std::fs::set_permissions(dir.path().join("password"), private).unwrap();
-        Some(Self { dir, server, name })
+        Self { dir, server, name }
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -240,14 +438,16 @@ impl Place {
     /// The part of a configuration that names the database.
     fn database(&self, host: &str, port: u16, more: &str) -> String {
         format!(
-            "[database]\nkind = \"postgres\"\nhost = \"{host}\"\nport = {port}\nname = \"{}\"\nuser = \"postgres\"\npassword_file = \"{}\"\n{more}\n",
+            "[database]\nkind = \"{}\"\nhost = \"{host}\"\nport = {port}\nname = \"{}\"\nuser = \"{}\"\npassword_file = \"{}\"\n{more}\n",
+            self.server.kind.name(),
             self.name,
+            self.server.kind.user(),
             self.path("password").display()
         )
     }
 
     fn direct(&self) -> String {
-        let address: SocketAddr = self.server.parse().unwrap();
+        let address: SocketAddr = self.server.address.parse().unwrap();
         self.database(&address.ip().to_string(), address.port(), "")
     }
 
@@ -301,12 +501,26 @@ impl Place {
     fn sql(&self, sql: &str) -> Result<(), String> {
         command(&self.server, &self.name, sql)
     }
+
+    /// Whether smartspk made its tables in the database.
+    fn used(&self) -> bool {
+        let about = if self.server.kind == Kind::Postgres {
+            "SELECT 1 FROM smartspk.about"
+        } else {
+            "SELECT 1 FROM about"
+        };
+        self.sql(about).is_ok()
+    }
 }
 
 impl Drop for Place {
     fn drop(&mut self) {
-        let sql = format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", self.name);
-        let _ = command(&self.server, "postgres", &sql);
+        let sql = if self.server.kind == Kind::Postgres {
+            format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", self.name)
+        } else {
+            format!("DROP DATABASE IF EXISTS {}", self.name)
+        };
+        let _ = command(&self.server, self.server.kind.admin(), &sql);
     }
 }
 
@@ -364,7 +578,11 @@ fn children(pid: u32) -> Vec<(u32, String)> {
 
 #[test]
 fn everything_works_as_with_a_file() {
-    let Some(place) = Place::new() else { return };
+    each(everything_works_as_with_a_file_on);
+}
+
+fn everything_works_as_with_a_file_on(on: &Db) {
+    let place = Place::on(on);
     let db = place.direct();
     place.add(&db, "demo", "1.0-1");
     place.add(&db, "demo", "2.0-1");
@@ -457,7 +675,11 @@ fn everything_works_as_with_a_file() {
 /// only to whom they belong, and withdrawn ones to nobody.
 #[test]
 fn packages_are_offered_without_the_database() {
-    let Some(place) = Place::new() else { return };
+    each(packages_are_offered_without_the_database_on);
+}
+
+fn packages_are_offered_without_the_database_on(on: &Db) {
+    let place = Place::on(on);
     let wire = Wire::new(&place.server, Manner::Plain);
     let db = place.database("127.0.0.1", wire.address.port(), "");
     place.add(&db, "demo", "1.0-1");
@@ -558,7 +780,11 @@ fn packages_are_offered_without_the_database() {
 /// What was kept is only believed if it is complete and belongs to this database.
 #[test]
 fn what_was_kept_is_not_believed_blindly() {
-    let Some(place) = Place::new() else { return };
+    each(what_was_kept_is_not_believed_blindly_on);
+}
+
+fn what_was_kept_is_not_believed_blindly_on(on: &Db) {
+    let place = Place::on(on);
     let wire = Wire::new(&place.server, Manner::Plain);
     let db = place.database("127.0.0.1", wire.address.port(), "");
     place.add(&db, "demo", "1.0-1");
@@ -629,7 +855,11 @@ fn walk(folder: &PathBuf) -> Vec<PathBuf> {
 /// Over the network only encrypted, to the right server, and without a way back.
 #[test]
 fn nobody_reads_along() {
-    let Some(place) = Place::new() else { return };
+    each(nobody_reads_along_on);
+}
+
+fn nobody_reads_along_on(on: &Db) {
+    let place = Place::on(on);
     let authority = place.path("ca.pem");
     let with = |wire: &Wire, host: &str, more: &str| {
         std::fs::write(&authority, &wire.authority).unwrap();
@@ -661,7 +891,7 @@ fn nobody_reads_along() {
     let db = with(&open, "localhost", "tls = true");
     let text = place.bad(&db, &["list"]);
     assert!(text.contains("does not offer TLS"), "{text}");
-    for secret in ["postgres", "test", "SCRAM", &place.name] {
+    for secret in ["postgres", "root", "test", "SCRAM", &place.name] {
         assert!(!open.saw(secret), "{secret}");
     }
     // Whoever is in between cannot slip in an answer before the encryption begins.
@@ -675,15 +905,19 @@ fn nobody_reads_along() {
         "[2001:db8::1]",
         "127.0.0.1.example.com",
     ] {
-        let db = place.database(host, 5432, "tls = false");
-        let text = place.bad(&db, &["list"]);
+        let config = place.database(host, on.kind.port(), "tls = false");
+        let text = place.bad(&config, &["list"]);
         assert!(text.contains("only be on this machine"), "{host}: {text}");
     }
 }
 
 #[test]
 fn settings_that_make_no_sense_are_refused() {
-    let Some(place) = Place::new() else { return };
+    each(settings_that_make_no_sense_are_refused_on);
+}
+
+fn settings_that_make_no_sense_are_refused_on(on: &Db) {
+    let place = Place::on(on);
     let password = place.path("password");
     let with = |line: &str| format!("{}{line}\n", place.direct());
     place.add(&place.direct(), "demo", "1.0-1");
@@ -695,7 +929,12 @@ fn settings_that_make_no_sense_are_refused() {
     std::fs::set_permissions(&password, std::fs::Permissions::from_mode(0o600)).unwrap();
     std::fs::write(&password, "wrong").unwrap();
     let text = place.bad(&place.direct(), &["list"]);
-    assert!(text.contains("password authentication failed"), "{text}");
+    let refused = if on.kind == Kind::Postgres {
+        "password authentication failed"
+    } else {
+        "Access denied"
+    };
+    assert!(text.contains(refused), "{text}");
     assert!(!text.contains("wrong"), "{text}");
     std::fs::write(&password, "test").unwrap();
     place.good(&place.direct(), &["list"]);
@@ -720,7 +959,9 @@ fn settings_that_make_no_sense_are_refused() {
     }
     place.bad(&with("tls = true"), &["list"]);
     // Settings without a kind would silently be a file.
-    let config = place.direct().replace("kind = \"postgres\"\n", "");
+    let config = place
+        .direct()
+        .replace(&format!("kind = \"{}\"\n", on.kind.name()), "");
     let file = place.path("serve.toml");
     let data = place.path("data");
     let text = format!(
@@ -734,9 +975,11 @@ fn settings_that_make_no_sense_are_refused() {
 /// With the wrong configuration, nothing is begun and nothing offered.
 #[test]
 fn a_folder_belongs_to_one_database() {
-    let (Some(place), Some(other)) = (Place::new(), Place::new()) else {
-        return;
-    };
+    each(a_folder_belongs_to_one_database_on);
+}
+
+fn a_folder_belongs_to_one_database_on(on: &Db) {
+    let (place, other) = (Place::on(on), Place::on(on));
     let db = place.direct();
     place.add(&db, "demo", "1.0-1");
     let text = place.bad("", &["list"]);
@@ -747,13 +990,13 @@ fn a_folder_belongs_to_one_database() {
         assert!(text.contains("another database"), "{text}");
     }
     // The other one is still empty.
-    assert!(other.sql("SELECT 1 FROM smartspk.about").is_err());
+    assert!(!other.used());
     // A folder with a file is not taken for an empty one.
     other.add("", "demo", "1.0-1");
     let text = other.bad(&other.direct(), &["list"]);
     assert!(text.contains("database in a file"), "{text}");
     // And a database that has packages of another folder is not taken over.
-    let third = Place::new().unwrap();
+    let third = Place::on(on);
     let text = third.bad(&db, &["token", "list"]);
     assert_ne!(text, "");
     std::fs::create_dir(third.path("data")).unwrap();
@@ -771,9 +1014,11 @@ fn a_folder_belongs_to_one_database() {
 
 #[test]
 fn everything_can_be_moved_and_moved_back() {
-    let (Some(place), Some(second)) = (Place::new(), Place::new()) else {
-        return;
-    };
+    each(everything_can_be_moved_and_moved_back_on);
+}
+
+fn everything_can_be_moved_and_moved_back_on(on: &Db) {
+    let (place, second) = (Place::on(on), Place::on(on));
     let (db, next) = (place.direct(), second.direct());
     place.add("", "demo", "1.0-1");
     place.add("", "demo", "2.0-1");
@@ -814,11 +1059,11 @@ fn everything_can_be_moved_and_moved_back() {
     let text = String::from_utf8(output.stderr).unwrap();
     assert!(text.contains("Stop the server"), "{text}");
     drop(server);
-    assert!(place.sql("SELECT 1 FROM smartspk.about").is_err());
+    assert!(!place.used());
     let output = call("", "");
     assert!(!output.status.success(), "into itself");
     // Into one that silently swallows something.
-    let swallowing = Place::new().unwrap();
+    let swallowing = Place::on(on);
     std::fs::create_dir(swallowing.path("data")).unwrap();
     let private = std::fs::Permissions::from_mode(0o700);
     std::fs::set_permissions(swallowing.path("data"), private).unwrap();
@@ -832,13 +1077,23 @@ fn everything_can_be_moved_and_moved_back() {
         "*",
     ];
     swallowing.good(&swallowing.direct(), &args);
-    for table in ["token", "event"] {
-        let sql = format!("SET session_replication_role = replica;; DELETE FROM smartspk.{table}");
-        swallowing.sql(&sql).unwrap();
+    if on.kind == Kind::Postgres {
+        for table in ["token", "event"] {
+            let sql =
+                format!("SET session_replication_role = replica;; DELETE FROM smartspk.{table}");
+            swallowing.sql(&sql).unwrap();
+        }
+        swallowing
+            .sql("CREATE FUNCTION smartspk.swallow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;; CREATE TRIGGER swallow BEFORE INSERT ON smartspk.feed_key FOR EACH ROW EXECUTE FUNCTION smartspk.swallow()")
+            .unwrap();
+    } else {
+        // These servers cannot leave out a row, but they can change it.
+        swallowing
+            .sql("DROP TRIGGER token_stays;; DROP TRIGGER event_stays;;
+                  SET foreign_key_checks = 0;; DELETE FROM token;; DELETE FROM event;;
+                  CREATE TRIGGER swallow BEFORE INSERT ON feed_key FOR EACH ROW SET NEW.networks = '10.0.0.0/8'")
+            .unwrap();
     }
-    swallowing
-        .sql("CREATE FUNCTION smartspk.swallow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;; CREATE TRIGGER swallow BEFORE INSERT ON smartspk.feed_key FOR EACH ROW EXECUTE FUNCTION smartspk.swallow()")
-        .unwrap();
     let text = String::from_utf8(call("", &swallowing.direct()).stderr).unwrap();
     assert!(text.contains("not the same"), "{text}");
     place.good("", &["list"]);
@@ -846,7 +1101,7 @@ fn everything_can_be_moved_and_moved_back() {
     let way = place.path("data/smartspk.database.part");
     std::fs::create_dir(&way).unwrap();
     std::fs::write(way.join("x"), "x").unwrap();
-    let spare = Place::new().unwrap();
+    let spare = Place::on(on);
     assert!(!call("", &spare.direct()).status.success());
     assert_eq!(place.good("", &["list", "--format", "json"]), list);
     std::fs::remove_dir_all(&way).unwrap();
@@ -887,7 +1142,7 @@ fn everything_can_be_moved_and_moved_back() {
     assert_eq!(place.lines(&db, &["list"]).len(), 3);
     assert_eq!(second.lines(&next, &["list"]).len(), 1);
     // From server to server, and back into a file.
-    let third = Place::new().unwrap();
+    let third = Place::on(on);
     let output = call(&db, &third.direct());
     assert!(output.status.success(), "{output:?}");
     assert!(place.bad(&db, &["list"]).contains("another database"));
@@ -923,17 +1178,111 @@ fn everything_can_be_moved_and_moved_back() {
     }
 }
 
+/// An account that has never logged in, the way the server wants it by default:
+/// with MySQL the password is then encrypted for the server, inside the sandbox.
+#[test]
+fn new_accounts_can_log_in() {
+    each(new_accounts_can_log_in_on);
+}
+
+fn new_accounts_can_log_in_on(on: &Db) {
+    if on.kind == Kind::Postgres {
+        return;
+    }
+    let place = Place::on(on);
+    let user = format!("n{}", place.name);
+    let user = &user[user.len().saturating_sub(30)..];
+    let name = &place.name;
+    command(
+        on,
+        "mysql",
+        &format!(
+            "SET GLOBAL log_bin_trust_function_creators = 1;;
+             CREATE USER '{user}'@'%' IDENTIFIED BY 'test';;
+             GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, INDEX, ALTER, REFERENCES, TRIGGER
+                ON {name}.* TO '{user}'@'%'"
+        ),
+    )
+    .unwrap();
+    let config = place
+        .direct()
+        .replace("user = \"root\"", &format!("user = \"{user}\""));
+    place.add(&config, "demo", "1.0-1");
+    assert_eq!(place.lines(&config, &["list"]).len(), 1);
+    let server = place.serve(&config, "");
+    assert_eq!(versions(&server), ["demo 1.0-1"]);
+    drop(server);
+    let _ = command(on, "mysql", &format!("DROP USER '{user}'@'%'"));
+}
+
+/// From one kind of server to the next, and back into a file: nothing changes.
+#[test]
+fn everything_can_move_between_kinds_of_servers() {
+    let all = servers();
+    if all.len() < 2 {
+        return;
+    }
+    let places: Vec<Place> = all.iter().map(Place::on).collect();
+    let first = &places[0];
+    first.add("", "demo", "1.0-1");
+    first.add("", "demo", "2.0-1");
+    first.good("", &["yank", "demo", "2.0-1", "--reason", "broken"]);
+    first.good("", &["feed", "create", "team"]);
+    first.good("", &["feed", "key", "team", "nas"]);
+    let list = first.good("", &["list", "--format", "json"]);
+    let tokens = first.good("", &["token", "list", "--format", "json"]);
+    let target = first.path("target.toml");
+    let args = ["move-database", "--to", target.to_str().unwrap()];
+    let mut from = String::new();
+    let mut previous: Option<Kind> = None;
+    for place in &places {
+        let to = place.direct();
+        std::fs::write(&target, &to).unwrap();
+        let output = first.run(&from, &args);
+        assert!(
+            output.status.success(),
+            "{:?}: {output:?}",
+            place.server.kind
+        );
+        assert_eq!(first.good(&to, &["list", "--format", "json"]), list);
+        let now = first.good(&to, &["token", "list", "--format", "json"]);
+        assert_eq!(now, tokens);
+        first.good(&to, &["verify"]);
+        // The configuration of before no longer fits, and says why.
+        if let Some(before) = previous {
+            let text = first.bad(&from, &["list"]);
+            let family = |kind: Kind| kind == Kind::Postgres;
+            let expected = if family(before) == family(place.server.kind) {
+                "another database"
+            } else {
+                "another kind of database"
+            };
+            assert!(text.contains(expected), "{text}");
+        }
+        previous = Some(place.server.kind);
+        from = to;
+    }
+    std::fs::write(&target, "").unwrap();
+    assert!(first.run(&from, &args).status.success());
+    assert_eq!(first.good("", &["list", "--format", "json"]), list);
+    first.good("", &["verify"]);
+}
+
 /// Interrupted at any point: the folder belongs to one of them, and everything is there.
 #[test]
 fn an_interrupted_move_loses_nothing() {
-    let Some(place) = Place::new() else { return };
+    each(an_interrupted_move_loses_nothing_on);
+}
+
+fn an_interrupted_move_loses_nothing_on(on: &Db) {
+    let place = Place::on(on);
     for version in 1..6 {
         place.add("", "demo", &format!("{version}.0-1"));
     }
     let target = place.path("target.toml");
     let mut moved = 0;
     for delay in [1, 3, 5, 8, 12, 16, 20, 25, 30, 40, 60, 100] {
-        let other = Place::new().unwrap();
+        let other = Place::on(on);
         std::fs::write(&target, other.direct()).unwrap();
         let mut command = program(&["move-database", "--to", target.to_str().unwrap()]);
         command.env("SMARTSPK_DATA", place.path("data"));

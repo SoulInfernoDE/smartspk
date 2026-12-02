@@ -604,7 +604,7 @@ database-not-here = Datenbanken auf einem Server brauchen Linux oder ein anderes
 database-open-password = { $path } enthält ein Passwort, und andere können es lesen (Modus { $mode }). chmod 600 hilft.
 database-in-use = Jemand benutzt den Datenordner. Bitte zuerst den Server und andere Befehle beenden.
 database-moving = Der Datenordner zieht gerade in eine andere Datenbank um.
-database-no-kind = [database] hat Einstellungen, aber keine Art. Bitte kind = "postgres" setzen.
+database-no-kind = [database] hat Einstellungen, aber keine Art. Bitte kind = "postgres", "mariadb" oder "mysql" setzen.
 database-needs-data = Eine Datenbank braucht einen Datenordner für die Pakete.
 database-bad-host = Der Host der Datenbank ist ein Name, eine Adresse oder der Ordner eines Unix-Sockets.
 database-without-tls = Ohne TLS kann eine Datenbank nur auf diesem Rechner sein.
@@ -619,4 +619,4 @@ database-same = Das ist die Datenbank, in der schon alles steht.
 database-differs = Das Umgezogene ist nicht dasselbe wie das Vorhandene. Es wurde nichts geändert; der Ordner gehört weiterhin zur alten Datenbank.
 database-moved = Umgezogen: { $releases } Veröffentlichungen und { $events } Einträge des Protokolls. Der Ordner gehört jetzt zur neuen Datenbank.
 database-moved-next = Ab jetzt die neue Konfiguration benutzen. Die alte Datenbank bleibt und enthält Hashes von Tokens und Schlüsseln; sie kann gelöscht werden, sobald sie nicht mehr gebraucht wird.
-db-old-server = PostgreSQL { $version } bekommt keine Korrekturen mehr. Nötig ist Version 15 oder neuer.
+db-old-server = { $version } bekommt keine Korrekturen mehr. Nötig ist PostgreSQL 15, MariaDB 10.11 oder MySQL 8.4 oder neuer.

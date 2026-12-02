@@ -395,9 +395,9 @@ since = "0.8.0"
 severity = 9
 before = { occurrence = 5, detection = 7 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk-db/src/postgres/tests.rs::postgres_passes_the_suite", "crates/smartspk-db/src/sqlite/tests.rs::sqlite_passes_the_suite", "crates/smartspk-db/src/postgres/tests.rs::nothing_changes_directly", "crates/smartspk-db/src/sqlite/tests.rs::nothing_changes_directly", "crates/smartspk-db/src/postgres/tests.rs::bytes_are_what_counts", "crates/smartspk-db/src/postgres/tests.rs::changes_at_the_same_time_do_not_get_in_between", "crates/smartspk-db/src/postgres/tests.rs::surroundings_do_not_count"]
-en = { failure = "Databases behave differently", effect = "Rights or uniqueness differ", cause = "Collation, case, transactions", measure = "Fixed binary collation, serialized critical steps, the same test suite for all" }
-de = { failure = "Datenbanken verhalten sich verschieden", effect = "Rechte oder Eindeutigkeit anders", cause = "Kollation, Groß/Klein, Transaktionen", measure = "Feste binäre Kollation, serialisierte kritische Schritte, gleiche Testsuite für alle" }
+tests = ["crates/smartspk-db/src/postgres/tests.rs::postgres_passes_the_suite", "crates/smartspk-db/src/sqlite/tests.rs::sqlite_passes_the_suite", "crates/smartspk-db/src/postgres/tests.rs::nothing_changes_directly", "crates/smartspk-db/src/sqlite/tests.rs::nothing_changes_directly", "crates/smartspk-db/src/postgres/tests.rs::bytes_are_what_counts", "crates/smartspk-db/src/postgres/tests.rs::changes_at_the_same_time_do_not_get_in_between", "crates/smartspk-db/src/postgres/tests.rs::surroundings_do_not_count", "crates/smartspk-db/src/mysql/tests.rs::mysql_passes_the_suite", "crates/smartspk-db/src/mysql/tests.rs::nothing_changes_directly", "crates/smartspk-db/src/mysql/tests.rs::bytes_are_what_counts", "crates/smartspk-db/src/mysql/tests.rs::changes_at_the_same_time_do_not_get_in_between", "crates/smartspk-db/src/mysql/tests.rs::reading_sees_one_moment", "crates/smartspk-db/src/mysql/tests.rs::surroundings_do_not_count", "crates/smartspk-db/src/mysql/tests.rs::again_is_no_error", "crates/smartspk-db/src/mysql/tests.rs::paths_are_sorted"]
+en = { failure = "Databases behave differently", effect = "Rights or uniqueness differ", cause = "Collation, character set, case, transactions", measure = "Fixed binary collation, texts as bytes with MariaDB and MySQL, serialized critical steps, the same test suite for all" }
+de = { failure = "Datenbanken verhalten sich verschieden", effect = "Rechte oder Eindeutigkeit anders", cause = "Kollation, Zeichensatz, Groß/Klein, Transaktionen", measure = "Feste binäre Kollation, Texte als Bytes bei MariaDB und MySQL, serialisierte kritische Schritte, gleiche Testsuite für alle" }
 
 [[area.row]]
 id = "D4"
@@ -465,7 +465,7 @@ since = "0.4.0"
 severity = 8
 before = { occurrence = 3, detection = 7 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk-db/src/sqlite/tests.rs::published_steps_are_never_changed", "crates/smartspk-db/src/sqlite/tests.rs::every_published_schema_leads_to_the_current_one"]
+tests = ["crates/smartspk-db/src/sqlite/tests.rs::published_steps_are_never_changed", "crates/smartspk-db/src/sqlite/tests.rs::every_published_schema_leads_to_the_current_one", "crates/smartspk-db/src/postgres/tests.rs::published_steps_are_never_changed", "crates/smartspk-db/src/mysql/tests.rs::published_steps_are_never_changed"]
 en = { failure = "A published step of the schema is changed afterwards", effect = "Databases differ, depending on when they were made", cause = "Editing an old step instead of adding one", measure = "A checksum of every published step is part of the tests" }
 de = { failure = "Ein veröffentlichter Schemaschritt wird nachträglich geändert", effect = "Datenbanken unterscheiden sich je nach Entstehung", cause = "Alter Schritt bearbeitet statt neuer ergänzt", measure = "Eine Prüfsumme jedes veröffentlichten Schritts ist Teil der Tests" }
 
@@ -475,7 +475,7 @@ since = "0.8.0"
 severity = 8
 before = { occurrence = 6, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/server_database.rs::a_folder_belongs_to_one_database", "crates/smartspk-db/src/postgres/tests.rs::another_database_under_the_same_name_is_not_taken", "crates/smartspk-db/src/postgres/tests.rs::foreign_old_and_newer_databases_are_left_alone"]
+tests = ["crates/smartspk/tests/server_database.rs::a_folder_belongs_to_one_database", "crates/smartspk-db/src/postgres/tests.rs::another_database_under_the_same_name_is_not_taken", "crates/smartspk-db/src/postgres/tests.rs::foreign_old_and_newer_databases_are_left_alone", "crates/smartspk-db/src/mysql/tests.rs::another_database_under_the_same_name_is_not_taken", "crates/smartspk-db/src/mysql/tests.rs::foreign_old_and_newer_databases_are_left_alone"]
 en = { failure = "Data folder used with another database", effect = "Nothing is offered, or versions are accepted twice", cause = "Wrong configuration, other server behind the name, restored copy", measure = "The folder names its database, checked when opening and with every connection; nothing is begun" }
 de = { failure = "Datenordner mit einer anderen Datenbank benutzt", effect = "Nichts wird angeboten, oder Versionen werden zweimal angenommen", cause = "Falsche Konfiguration, anderer Server hinter dem Namen, eingespielte Kopie", measure = "Der Ordner nennt seine Datenbank, geprüft beim Öffnen und bei jeder Verbindung; nichts wird begonnen" }
 
@@ -485,7 +485,7 @@ since = "0.8.0"
 severity = 7
 before = { occurrence = 6, detection = 5 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk-db/src/postgres/tests.rs::lost_connections_are_made_again_and_nothing_happens_twice", "crates/smartspk-db/src/postgres/tests.rs::who_cannot_be_reached_is_away", "crates/smartspk-db/src/postgres/tests.rs::whoever_takes_too_long_gets_no_lock"]
+tests = ["crates/smartspk-db/src/postgres/tests.rs::lost_connections_are_made_again_and_nothing_happens_twice", "crates/smartspk-db/src/postgres/tests.rs::who_cannot_be_reached_is_away", "crates/smartspk-db/src/postgres/tests.rs::whoever_takes_too_long_gets_no_lock", "crates/smartspk-db/src/mysql/tests.rs::lost_connections_are_made_again_and_nothing_happens_twice", "crates/smartspk-db/src/mysql/tests.rs::silent_connections_are_left_behind", "crates/smartspk-db/src/mysql/tests.rs::whoever_takes_too_long_gets_no_lock", "crates/smartspk-db/src/mysql/tests.rs::failures_leave_nothing"]
 en = { failure = "Connection lost in the middle of a change", effect = "Change lost, or made twice", cause = "Network, restart of the server", measure = "One transaction each; repeated only before anything can have happened; limits for time" }
 de = { failure = "Verbindung mitten in einer Änderung verloren", effect = "Änderung verloren oder doppelt", cause = "Netz, Neustart des Servers", measure = "Je eine Transaktion; wiederholt nur, solange nichts geschehen sein kann; Grenzen für die Zeit" }
 
@@ -495,7 +495,7 @@ since = "0.8.0"
 severity = 9
 before = { occurrence = 5, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/server_database.rs::everything_can_be_moved_and_moved_back", "crates/smartspk/tests/server_database.rs::an_interrupted_move_loses_nothing", "crates/smartspk-db/src/postgres/tests.rs::everything_can_be_taken_along"]
+tests = ["crates/smartspk/tests/server_database.rs::everything_can_be_moved_and_moved_back", "crates/smartspk/tests/server_database.rs::an_interrupted_move_loses_nothing", "crates/smartspk-db/src/postgres/tests.rs::everything_can_be_taken_along", "crates/smartspk-db/src/mysql/tests.rs::everything_can_be_taken_along", "crates/smartspk/tests/server_database.rs::everything_can_move_between_kinds_of_servers"]
 en = { failure = "Something gets lost when moving", effect = "Tokens, private feeds or the log are missing; private packages become public", cause = "Interruption, difference between databases, changes meanwhile", measure = "Complete comparison before the folder changes hands in one step; only while nobody uses it; the old one stays" }
 de = { failure = "Beim Umzug geht etwas verloren", effect = "Tokens, private Feeds oder das Protokoll fehlen; private Pakete werden öffentlich", cause = "Unterbrechung, Unterschied der Datenbanken, Änderungen währenddessen", measure = "Vollständiger Vergleich, bevor der Ordner in einem Schritt wechselt; nur solange ihn niemand benutzt; die alte bleibt" }
 
@@ -508,6 +508,36 @@ after = { occurrence = 1, detection = 2 }
 tests = ["crates/smartspk/tests/server_database.rs::everything_works_as_with_a_file", "crates/smartspk/tests/server_database.rs::nobody_reads_along"]
 en = { failure = "The database brings the network to the process that keeps everything", effect = "Whoever takes it over sends packages and secrets away", cause = "Connection made by the keeper itself", measure = "A process of its own connects and has nothing else; the keeper gets finished connections and still has no network" }
 de = { failure = "Die Datenbank bringt das Netz in den Prozess, der alles aufbewahrt", effect = "Wer ihn übernimmt, schickt Pakete und Geheimnisse hinaus", cause = "Der Keeper verbindet sich selbst", measure = "Ein eigener Prozess verbindet sich und hat sonst nichts; der Keeper bekommt fertige Verbindungen und hat weiterhin kein Netz" }
+
+[[area.row]]
+id = "D15"
+since = "0.9.0"
+severity = 9
+before = { occurrence = 3, detection = 7 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/smartspk-db/src/mysql/wire.rs::passwords_are_not_sent_readable", "crates/smartspk-db/src/mysql/wire.rs::files_are_not_given_away", "crates/smartspk-db/src/mysql/wire.rs::one_result_per_statement", "crates/smartspk-db/src/mysql/wire.rs::servers_that_cannot_do_enough_get_nothing", "crates/smartspk-db/src/mysql/wire.rs::answers_without_end_are_not_waited_for", "crates/smartspk/src/link.rs::greetings_are_read_with_care", "crates/smartspk-db/src/mysql/tests.rs::parameters_have_to_fit", "crates/smartspk-db/src/mysql/tests.rs::passwords_are_accepted_as_the_server_wants_them", "crates/smartspk/tests/server_database.rs::new_accounts_can_log_in"]
+en = { failure = "A server of MariaDB or MySQL asks for more than it should", effect = "Files of the machine or the password are given away, statements are smuggled in", cause = "The protocol lets the server ask for files, for the password in plain text, and answer more than once", measure = "Files and several statements are not understood, values travel apart from statements, a password in plain text only over TLS or a Unix socket, more than one answer ends the connection" }
+de = { failure = "Ein Server von MariaDB oder MySQL verlangt mehr, als er soll", effect = "Dateien des Rechners oder das Passwort werden herausgegeben, Anweisungen eingeschleust", cause = "Das Protokoll lässt den Server Dateien und das Passwort im Klartext verlangen und mehrmals antworten", measure = "Dateien und mehrere Anweisungen werden nicht verstanden, Werte reisen getrennt von Anweisungen, ein Passwort im Klartext nur über TLS oder einen Unix-Socket, mehr als eine Antwort beendet die Verbindung" }
+
+[[area.row]]
+id = "D16"
+since = "0.9.0"
+severity = 8
+before = { occurrence = 3, detection = 6 }
+after = { occurrence = 2, detection = 3 }
+tests = ["crates/smartspk-db/src/mysql/tests.rs::tables_cannot_be_emptied_without_the_right_to_remove_them", "crates/smartspk-db/src/mysql/tests.rs::a_manipulated_database_is_noticed"]
+en = { failure = "A table of MariaDB or MySQL is emptied at once", effect = "Releases, tokens or the log are gone past every rule", cause = "TRUNCATE passes by triggers on these servers", measure = "The documented account has no right to remove tables, without which nobody can empty one; the log reveals what is missing" }
+de = { failure = "Eine Tabelle von MariaDB oder MySQL wird auf einmal geleert", effect = "Veröffentlichungen, Tokens oder das Protokoll sind an allen Regeln vorbei weg", cause = "TRUNCATE geht auf diesen Servern an Triggern vorbei", measure = "Das dokumentierte Konto hat kein Recht, Tabellen zu entfernen, ohne das niemand eine leeren kann; das Protokoll verrät, was fehlt" }
+
+[[area.row]]
+id = "D17"
+since = "0.9.0"
+severity = 7
+before = { occurrence = 4, detection = 5 }
+after = { occurrence = 2, detection = 2 }
+tests = ["crates/smartspk-db/src/mysql/tests.rs::an_interrupted_step_is_finished_later", "crates/smartspk-db/src/mysql/schema.rs::steps_are_statements"]
+en = { failure = "An update of the tables of MariaDB or MySQL is interrupted", effect = "Half changed tables, the service does not start", cause = "These servers cannot undo changes of tables", measure = "Every statement of a step can be repeated, a step only counts when it is complete, and is finished the next time" }
+de = { failure = "Ein Update der Tabellen von MariaDB oder MySQL wird unterbrochen", effect = "Halb geänderte Tabellen, der Dienst startet nicht", cause = "Diese Server können Änderungen an Tabellen nicht rückgängig machen", measure = "Jede Anweisung eines Schritts lässt sich wiederholen, ein Schritt zählt erst vollständig und wird beim nächsten Mal vollendet" }
 
 [[area]]
 en = "Access and administration"

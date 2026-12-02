@@ -51,7 +51,7 @@ identities = true
 permissions:
   id-token: write
 steps:
-  - uses: SoulInfernoDE/smartspk/actions/upload@v0.8.0
+  - uses: SoulInfernoDE/smartspk/actions/upload@v0.9.0
     with:
       url: https://packages.example.com
       files: dist/*.spk

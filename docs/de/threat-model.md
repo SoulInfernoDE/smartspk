@@ -45,6 +45,8 @@ den Ordner oder, als dessen Besitzer, in den Datenordner schreiben darf.
 | Vortäuschung | Gefälschte oder fremde Attestierung | Vollständig geprüft in einem Prozess ohne Rechte, mit einer Identität verglichen; die Datenbank lehnt Veröffentlichungen ohne sie ab, wo sie gefordert ist |
 | Vortäuschung | Ein Fremder oder eine Webseite benutzt MCP über das Netz | Tokens, die sonst nichts öffnen, nur die genannte Adresse, kein `Origin`; ab Werk aus, nur lesend |
 | Offenlegung | Jemand liest zwischen smartspk und seiner Datenbank mit oder gibt sich für sie aus | TLS mit geprüftem Zertifikat, ohne Rückweg; bei jeder Verbindung wird geprüft, ob es dieselbe Datenbank ist |
+| Offenlegung | Ein Server von MariaDB oder MySQL verlangt eine Datei, das Passwort im Klartext oder antwortet mehr als gefragt | Dateien und mehrere Anweisungen werden nicht verstanden; ein Passwort im Klartext nur über TLS oder einen Unix-Socket; mehr als eine Antwort beendet die Verbindung |
+| Manipulation | Jemand mit den Rechten von smartspk leert eine Tabelle von MariaDB oder MySQL auf einmal, an ihren Regeln vorbei | Das Konto braucht kein Recht, Tabellen zu entfernen, und ohne dieses kann niemand eine leeren |
 | Manipulation | Eine andere Datenbank unter demselben Namen oder derselbe Ordner mit anderer Konfiguration | Der Ordner nennt seine Datenbank; sonst wird nichts geöffnet und nichts begonnen |
 | Überlastung | Die Datenbank ist nicht erreichbar | Angeboten wird das zuletzt Bekannte, mit Prüfsumme, auch nach einem Neustart |
 | Offenlegung | Das Fragen eines anderen Servers erreicht etwas im eigenen Netz | Nur öffentliche Adressen, sofern keine anderen genannt sind, geprüft nach dem Nachschlagen des Namens und bei jeder Weiterleitung |

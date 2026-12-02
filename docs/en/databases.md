@@ -4,13 +4,17 @@
 
 smartspk keeps everything in SQLite, in a file in the data folder. There is nothing to
 set up and nothing to look after, and that is the right choice for nearly everybody.
-Whoever has a PostgreSQL server that is backed up and looked after anyway can use that
-instead. Packages stay in the data folder in both cases.
+Whoever has a PostgreSQL, MariaDB or MySQL server that is backed up and looked after
+anyway can use that instead. Packages stay in the data folder in every case.
 
 | Database | Versions |
 |---|---|
 | SQLite | built in |
 | PostgreSQL | 15 to 19 |
+| MariaDB | 10.11, 11.4, 11.8, 12.3 |
+| MySQL | 8.4, 9.7 |
+
+Older versions get no corrections any more from those who make them, and are refused.
 
 ## PostgreSQL
 
@@ -43,6 +47,49 @@ password_file = "/etc/smartspk/database-password"
 - Commands need the configuration as well: `smartspk list --config …`, or
   `SMARTSPK_CONFIG`.
 
+## MariaDB and MySQL
+
+```sql
+CREATE DATABASE smartspk;
+CREATE USER 'smartspk'@'%' IDENTIFIED BY '…';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, INDEX, ALTER, REFERENCES, TRIGGER
+    ON smartspk.* TO 'smartspk'@'%';
+```
+
+```toml
+data = "/var/lib/smartspk"
+
+[database]
+kind = "mariadb"               # or "mysql"
+host = "db.example.com"        # or the Unix socket itself, "/run/mysqld/mysqld.sock"
+# port = 3306
+# name = "smartspk"
+# user = "smartspk"
+password_file = "/etc/smartspk/database-password"
+# ca_file = "/etc/smartspk/database-ca.pem"
+# tls = true                   # also within this machine
+```
+
+- **Password, TLS and the configuration** work as with PostgreSQL.
+- **The database belongs to smartspk alone.** One that contains tables of others is left
+  alone, because these servers have no schemas within a database.
+- **No right to remove tables.** A table that is emptied at once (`TRUNCATE`) passes by the
+  rules of the tables, and only whoever may remove a table may empty it. smartspk needs
+  neither, so the account above can do neither.
+- **Binary log.** MySQL keeps one by default, and then only accounts with every right may
+  create the rules of the tables, unless the server allows it:
+  `SET PERSIST log_bin_trust_function_creators = ON;`. With MariaDB the same applies if the
+  binary log is on (`log_bin_trust_function_creators = 1` in its configuration).
+- **Logging in** with `caching_sha2_password` (the usual one of MySQL),
+  `mysql_native_password` (the usual one of MariaDB) or `sha256_password`. The first time
+  an account of MySQL logs in without TLS within this machine, the password is encrypted
+  for the key of the server. A password in plain text only goes over TLS or a Unix socket.
+  `ed25519` and `parsec` of MariaDB are not supported.
+- **Text is kept as bytes.** The character set and the order of the database do not count.
+  Names of packages, versions, feeds and tokens can have up to 255 bytes.
+- **Changes of the tables** cannot be undone on these servers. If an update of smartspk is
+  interrupted while it changes them, it finishes them the next time it starts.
+
 ## A folder belongs to one database
 
 The data folder notes in `smartspk.database` which database it belongs to. With another
@@ -63,7 +110,7 @@ for example a revoked key, only takes effect when it is back.
 
 ## The same rules
 
-Both databases pass the same tests. Releases, log, tokens, keys, sources, identities and
+All databases pass the same tests. Releases, log, tokens, keys, sources, identities and
 attestations cannot be changed afterwards, not even by somebody who talks to the database
 directly with the rights of smartspk. Changes happen one after the other. Text is compared
 byte by byte, whatever language the server prefers. Whoever owns the server can change
@@ -77,13 +124,14 @@ smartspk backup /mnt/backup
 smartspk move-database --config old.toml --to new.toml
 ```
 
-It moves everything, in both directions and also between servers: releases, log, tokens,
+It moves everything, in both directions and also between servers, of the same kind or
+another: releases, log, tokens,
 keys, feeds, sources, identities, attestations, what waits, and numbers. It compares
 completely whether everything arrived, and only then the folder belongs to the new
 database. If anything goes wrong before, nothing has changed. It does not run while
 somebody uses the folder, and only into an empty database.
 
-The old one stays: the file as `smartspk.db.moved-…`, or the schema on the server. It
+The old one stays: the file as `smartspk.db.moved-…`, or the tables on the server. It
 contains hashes of tokens and keys. Delete it when you do not need it any more.
 
 ## Backups

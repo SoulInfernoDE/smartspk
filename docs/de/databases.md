@@ -4,13 +4,18 @@
 
 smartspk bewahrt alles in SQLite auf, in einer Datei im Datenordner. Einzurichten und zu
 pflegen ist nichts, und für fast alle ist das die richtige Wahl. Wer ohnehin einen
-gepflegten und gesicherten PostgreSQL-Server hat, kann stattdessen diesen benutzen. Die
-Pakete bleiben in beiden Fällen im Datenordner.
+gepflegten und gesicherten Server mit PostgreSQL, MariaDB oder MySQL hat, kann stattdessen
+diesen benutzen. Die Pakete bleiben in jedem Fall im Datenordner.
 
 | Datenbank | Versionen |
 |---|---|
 | SQLite | eingebaut |
 | PostgreSQL | 15 bis 19 |
+| MariaDB | 10.11, 11.4, 11.8, 12.3 |
+| MySQL | 8.4, 9.7 |
+
+Ältere Versionen bekommen von ihren Herstellern keine Korrekturen mehr und werden
+abgelehnt.
 
 ## PostgreSQL
 
@@ -44,6 +49,50 @@ password_file = "/etc/smartspk/database-password"
 - Auch Befehle brauchen die Konfiguration: `smartspk list --config …` oder
   `SMARTSPK_CONFIG`.
 
+## MariaDB und MySQL
+
+```sql
+CREATE DATABASE smartspk;
+CREATE USER 'smartspk'@'%' IDENTIFIED BY '…';
+GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, INDEX, ALTER, REFERENCES, TRIGGER
+    ON smartspk.* TO 'smartspk'@'%';
+```
+
+```toml
+data = "/var/lib/smartspk"
+
+[database]
+kind = "mariadb"               # oder "mysql"
+host = "db.example.com"        # oder der Unix-Socket selbst, "/run/mysqld/mysqld.sock"
+# port = 3306
+# name = "smartspk"
+# user = "smartspk"
+password_file = "/etc/smartspk/database-password"
+# ca_file = "/etc/smartspk/database-ca.pem"
+# tls = true                   # auch innerhalb dieses Rechners
+```
+
+- **Passwort, TLS und die Konfiguration** funktionieren wie bei PostgreSQL.
+- **Die Datenbank gehört smartspk allein.** Eine, in der Tabellen anderer stehen, bleibt
+  unangetastet, weil diese Server innerhalb einer Datenbank keine Schemas kennen.
+- **Kein Recht, Tabellen zu entfernen.** Eine Tabelle, die auf einmal geleert wird
+  (`TRUNCATE`), geht an den Regeln der Tabellen vorbei, und leeren darf sie nur, wer sie
+  entfernen darf. smartspk braucht beides nicht, also kann das Konto oben beides nicht.
+- **Binärlog.** MySQL führt eines von Haus aus, und dann dürfen nur Konten mit allen Rechten
+  die Regeln der Tabellen anlegen, außer der Server erlaubt es:
+  `SET PERSIST log_bin_trust_function_creators = ON;`. Bei MariaDB gilt dasselbe, wenn das
+  Binärlog an ist (`log_bin_trust_function_creators = 1` in ihrer Konfiguration).
+- **Anmelden** mit `caching_sha2_password` (dem üblichen von MySQL),
+  `mysql_native_password` (dem üblichen von MariaDB) oder `sha256_password`. Meldet sich ein
+  Konto von MySQL zum ersten Mal ohne TLS innerhalb dieses Rechners an, wird das Passwort
+  für den Schlüssel des Servers verschlüsselt. Ein Passwort im Klartext geht nur über TLS
+  oder einen Unix-Socket. `ed25519` und `parsec` von MariaDB werden nicht unterstützt.
+- **Text wird als Bytes aufbewahrt.** Zeichensatz und Sortierung der Datenbank zählen
+  nicht. Namen von Paketen, Versionen, Feeds und Tokens können bis zu 255 Bytes lang sein.
+- **Änderungen an den Tabellen** lassen sich auf diesen Servern nicht rückgängig machen. Wird
+  ein Update von smartspk unterbrochen, während es sie ändert, vollendet es sie beim
+  nächsten Start.
+
 ## Ein Ordner gehört zu einer Datenbank
 
 Der Datenordner vermerkt in `smartspk.database`, zu welcher Datenbank er gehört. Mit einer
@@ -65,7 +114,7 @@ Beispiel ein widerrufener Schlüssel, wirkt erst, wenn sie wieder da ist.
 
 ## Dieselben Regeln
 
-Beide Datenbanken bestehen dieselben Tests. Veröffentlichungen, Protokoll, Tokens, Schlüssel,
+Alle Datenbanken bestehen dieselben Tests. Veröffentlichungen, Protokoll, Tokens, Schlüssel,
 Quellen, Identitäten und Attestierungen lassen sich nachträglich nicht ändern, auch nicht
 von jemandem, der mit den Rechten von smartspk direkt mit der Datenbank spricht. Änderungen
 geschehen nacheinander. Text wird Byte für Byte verglichen, welche Sprache der Server auch
@@ -80,13 +129,14 @@ smartspk backup /mnt/backup
 smartspk move-database --config alt.toml --to neu.toml
 ```
 
-Der Befehl zieht alles um, in beide Richtungen und auch zwischen Servern: Veröffentlichungen,
+Der Befehl zieht alles um, in beide Richtungen und auch zwischen Servern, gleicher oder
+anderer Art: Veröffentlichungen,
 Protokoll, Tokens, Schlüssel, Feeds, Quellen, Identitäten, Attestierungen, Wartendes und
 Zahlen. Er vergleicht vollständig, ob alles angekommen ist, und erst dann gehört der Ordner
 zur neuen Datenbank. Geht vorher etwas schief, hat sich nichts geändert. Er läuft nicht,
 solange jemand den Ordner benutzt, und nur in eine leere Datenbank.
 
-Die alte bleibt: die Datei als `smartspk.db.moved-…` oder das Schema auf dem Server. Sie
+Die alte bleibt: die Datei als `smartspk.db.moved-…` oder die Tabellen auf dem Server. Sie
 enthält Hashes von Tokens und Schlüsseln und kann gelöscht werden, sobald sie nicht mehr
 gebraucht wird.
 

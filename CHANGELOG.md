@@ -7,6 +7,16 @@ patch versions only bring corrections.
 
 ## Unreleased
 
+## 0.9.0
+
+- MariaDB 10.11 to 12.3 and MySQL 8.4 and 9.7 as well, if wanted: `kind = "mariadb"` or
+  `"mysql"`. With the same rules and the same tests as SQLite and PostgreSQL, encrypted by
+  the same process of its own, also through a Unix socket.
+- `move-database` moves between every kind of database.
+- A server of MariaDB or MySQL that asks for a file, for the password in plain text without
+  TLS, or answers more than it was asked gets nothing.
+- `port` has the usual one of the kind if there is none: 5432 or 3306.
+
 ## 0.8.0
 
 - PostgreSQL 15 to 19 instead of the file, if wanted: `[database]`. Encrypted over the

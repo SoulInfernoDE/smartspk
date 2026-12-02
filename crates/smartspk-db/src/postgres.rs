@@ -8,8 +8,6 @@
 //! whatever the server prefers.
 
 use std::fmt;
-use std::io;
-use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 use tokio::runtime::Runtime;
@@ -316,24 +314,7 @@ const STEPS: &[&str] = &[r#"
         FOR EACH STATEMENT EXECUTE FUNCTION refuse();
 "#];
 
-/// Makes connections to the server, encrypted if that is necessary.
-pub trait Connector: fmt::Debug + Send {
-    fn connect(&mut self) -> io::Result<UnixStream>;
-}
-
-/// Who we are for the server.
-#[derive(Clone)]
-pub struct Login {
-    pub user: String,
-    pub password: Option<String>,
-    pub database: String,
-}
-
-impl fmt::Debug for Login {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Login({} {})", self.user, self.database)
-    }
-}
+pub use crate::remote::{Connector, Login};
 
 #[derive(Debug)]
 pub struct Postgres {
@@ -616,7 +597,10 @@ impl Postgres {
             .ok_or_else(|| away("no answer"))?;
             let (version, encoding): (i64, String) = (row.get(0), row.get(1));
             if version < MIN_SERVER {
-                return Err(DbError::OldServer((version / 10_000).to_string()));
+                return Err(DbError::OldServer(format!(
+                    "PostgreSQL {}",
+                    version / 10_000
+                )));
             }
             if encoding != "UTF8" {
                 return Err(DbError::Unfit(encoding));

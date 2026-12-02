@@ -31,10 +31,28 @@ jobs:
           POSTGRES_PASSWORD: test
         ports: ["127.0.0.1:5432:5432"]
         options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: test
+        ports: ["127.0.0.1:3306:3306"]
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 2s --health-retries 60
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: test
+        ports: ["127.0.0.1:3307:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -ptest"
+          --health-interval 2s --health-retries 60
     env:
       # These machines offer all of this, so a test that skips itself is an error.
-      SMARTSPK_REQUIRE: landlock,seccomp,activation,postgres
+      SMARTSPK_REQUIRE: landlock,seccomp,activation,postgres,mariadb,mysql
       SMARTSPK_TEST_POSTGRES: 127.0.0.1:5432
+      SMARTSPK_TEST_MARIADB: 127.0.0.1:3306
+      SMARTSPK_TEST_MYSQL: 127.0.0.1:3307
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,27 +66,48 @@ jobs:
       - name: Optimized build, as released
         run: cargo test --release -p smartspk --locked
 
+  # Every other version that is supported. The newest ones are in the job above.
   databases:
     strategy:
       fail-fast: false
       matrix:
-        postgres: ["15", "16", "17", "19"]
+        include:
+          - { kind: postgres, image: "postgres:15-alpine", health: pg_isready }
+          - { kind: postgres, image: "postgres:16-alpine", health: pg_isready }
+          - { kind: postgres, image: "postgres:17-alpine", health: pg_isready }
+          - { kind: postgres, image: "postgres:19-alpine", health: pg_isready }
+          - { kind: mariadb, image: "mariadb:10.11", health: "healthcheck.sh --connect --innodb_initialized" }
+          - { kind: mariadb, image: "mariadb:11.8", health: "healthcheck.sh --connect --innodb_initialized" }
+          - { kind: mariadb, image: "mariadb:12.3", health: "healthcheck.sh --connect --innodb_initialized" }
+          - { kind: mysql, image: "mysql:9.7", health: "mysqladmin ping -h 127.0.0.1 -ptest" }
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
-      postgres:
-        image: postgres:${{ matrix.postgres }}-alpine
+      database:
+        image: ${{ matrix.image }}
         env:
           POSTGRES_PASSWORD: test
-        ports: ["127.0.0.1:5432:5432"]
-        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+          MARIADB_ROOT_PASSWORD: test
+          MYSQL_ROOT_PASSWORD: test
+        ports: ["127.0.0.1:5432:5432", "127.0.0.1:3306:3306"]
+        options: >-
+          --health-cmd "${{ matrix.health }}"
+          --health-interval 2s --health-retries 60
     env:
-      SMARTSPK_REQUIRE: postgres
-      SMARTSPK_TEST_POSTGRES: 127.0.0.1:5432
+      SMARTSPK_REQUIRE: ${{ matrix.kind }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Where the server is
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          case "$KIND" in
+            postgres) echo "SMARTSPK_TEST_POSTGRES=127.0.0.1:5432" ;;
+            mariadb) echo "SMARTSPK_TEST_MARIADB=127.0.0.1:3306" ;;
+            mysql) echo "SMARTSPK_TEST_MYSQL=127.0.0.1:3306" ;;
+          esac >> "$GITHUB_ENV"
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - run: cargo test -p smartspk-db --locked
       - run: cargo test -p smartspk --test server_database --locked
@@ -132,7 +171,7 @@ jobs:
           for image in debian:12 debian:13 ubuntu:22.04 ubuntu:24.04; do
             packaging/try-deb.sh "$image" dist/*_amd64.deb corpus/ok.spk
           done
-          for version in 0.1.1 0.2.0 0.3.0 0.4.0 0.5.1 0.6.0 0.7.0; do
+          for version in 0.1.1 0.2.0 0.3.0 0.4.0 0.5.1 0.6.0 0.7.0 0.8.0; do
             gh release download "v$version" --repo "$GITHUB_REPOSITORY" --pattern '*_amd64.deb' --dir old
             packaging/try-deb.sh debian:13 dist/*_amd64.deb corpus/ok.spk "old/smartspk_${version}_amd64.deb"
           done

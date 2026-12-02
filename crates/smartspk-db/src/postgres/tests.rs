@@ -3,8 +3,9 @@
 use super::*;
 use crate::Sqlite;
 use crate::suite::*;
-use std::io::{Read, Write};
+use std::io::{self, Read, Write};
 use std::net::TcpStream;
+use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -197,6 +198,22 @@ fn promoting_respects_releases() {
 #[test]
 fn nothing_changes_directly() {
     fresh(nothing_is_changed_directly);
+}
+
+#[test]
+fn failures_leave_nothing() {
+    fresh(|db| a_failed_change_leaves_nothing(db));
+}
+
+#[test]
+fn paths_are_sorted() {
+    fresh(|db| paths_come_in_order(db));
+}
+
+/// Revoking, withdrawing or moving again is no error.
+#[test]
+fn again_is_no_error() {
+    fresh(|db| what_is_done_already_is_found(db));
 }
 
 #[test]
@@ -582,7 +599,11 @@ fn another_database_under_the_same_name_is_not_taken() {
 #[test]
 fn published_steps_are_never_changed() {
     use sha2::{Digest as _, Sha256};
-    let published: [&str; 0] = [];
+    let published = [
+        // 0.8.0
+        "e3169df059a942ff0e5ace5c770d4d5408b2071270d648f4eecec15b847b1a0a",
+    ];
+    assert_eq!(STEPS.len(), published.len());
     for (step, expected) in STEPS.iter().zip(published) {
         let digest = Sha256::digest(step.as_bytes());
         let sum: Vec<_> = digest.iter().map(|byte| format!("{byte:02x}")).collect();

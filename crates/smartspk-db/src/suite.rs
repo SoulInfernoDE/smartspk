@@ -673,6 +673,10 @@ pub(crate) fn nothing_is_changed_directly(db: &mut dyn Raw) {
         "DELETE FROM token WHERE name NOT IN (SELECT token FROM waiting)",
         "INSERT INTO token (name, hash, rights, packages, networks, created, expires, revoked)
          VALUES ('x', 'short', 'upload', 'a', '', 1, 2, {no})",
+        "INSERT INTO token (name, hash, rights, packages, networks, created, expires, revoked)
+         VALUES ('x', '{sha}', 'upload', 'a', '', 5, 1, {no})",
+        "INSERT INTO feed_key (feed, name, hash, networks, created, expires, revoked)
+         VALUES ('team', 'x', '{sha}', '', 5, 1, {no})",
         "UPDATE waiting SET package = 'other'",
         "UPDATE waiting SET sha256 = replace(sha256, '0', '2')",
         "UPDATE waiting SET token = 'gone'",
@@ -855,10 +859,63 @@ pub(crate) fn nothing_is_cut_off(db: &mut dyn Raw) {
     one.sha256 = "ab".repeat(32);
     db.add(&one, b"a\0b", &draft("add")).unwrap();
     assert_eq!(db.record(&one.sha256).unwrap().unwrap(), b"a\0b");
-    let long = "x".repeat(300_000);
+    // Larger than what some libraries take by default.
+    let long = "x".repeat(6_000_000);
     let sha = one.sha256.clone();
     db.set_withdrawn(&sha, true, &long, &draft("yank")).unwrap();
     let all = db.releases().unwrap();
     assert_eq!(all.last().unwrap().reason, long);
     db.examine().unwrap();
+}
+
+/// Doing something a second time finds what it is about, even if nothing changes.
+pub(crate) fn what_is_done_already_is_found(db: &mut dyn Database) {
+    fill(db);
+    let first = db.releases().unwrap()[0].clone();
+    for _ in 0..2 {
+        db.set_withdrawn(&first.sha256, true, "broken", &draft("yank"))
+            .unwrap();
+        db.set_channel(&first.sha256, Channel::Beta, &draft("move"))
+            .unwrap();
+        db.revoke_token("open", &draft("token-revoke")).unwrap();
+        db.revoke_key("team", "nas", &draft("key-revoke")).unwrap();
+    }
+    db.examine().unwrap();
+}
+
+/// Paths come back in the order of their bytes, also long ones that only differ at
+/// the end.
+pub(crate) fn paths_come_in_order(db: &mut dyn Database) {
+    let long = "/srv/spk/".to_owned() + &"a".repeat(3000);
+    let mut paths = [
+        format!("{long}/b.spk"),
+        format!("{long}/a.spk"),
+        "/srv/spk/Z.spk".to_owned(),
+        "/srv/spk/a.spk".to_owned(),
+    ];
+    let all: Vec<Seen> = paths.iter().map(|path| seen(path, 1)).collect();
+    db.remember(&all, &[]).unwrap();
+    paths.sort();
+    let found: Vec<Vec<u8>> = paths.iter().map(|path| path.as_bytes().to_vec()).collect();
+    assert_eq!(db.seen_paths().unwrap(), found);
+    assert_eq!(
+        db.seen(found[3].as_slice()).unwrap().unwrap().path,
+        found[3]
+    );
+}
+
+/// A change that fails in the middle leaves nothing behind, also not once the next
+/// change is made.
+pub(crate) fn a_failed_change_leaves_nothing(db: &mut dyn Database) {
+    db.add_token(&token("taken", 1), &draft("token-create"))
+        .unwrap();
+    let before = db.dump().unwrap();
+    // The source is written first, then its token is refused.
+    let refused = db.add_source(&source("half"), &token("taken", 2), &draft("source-add"));
+    assert!(matches!(refused, Err(DbError::NameTaken)), "{refused:?}");
+    db.log(&draft("next")).unwrap();
+    let after = db.dump().unwrap();
+    assert_eq!(after.sources, before.sources);
+    assert_eq!(after.tokens, before.tokens);
+    assert_eq!(after.events.len(), before.events.len() + 1);
 }

@@ -2,12 +2,12 @@
 
 [English](../en/testing.md)
 
-Stand von Version 0.8.0. Die Lücken stehen offen da, damit jeder entscheiden
+Stand von Version 0.9.0. Die Lücken stehen offen da, damit jeder entscheiden
 kann, ob es für den eigenen Zweck reicht.
 
 ## Automatische Tests
 
-Bei jeder Änderung laufen mehr als 320 Tests, auf amd64 und arm64, Landlock und
+Bei jeder Änderung laufen mehr als 340 Tests, auf amd64 und arm64, Landlock und
 Systemaufruf-Filter sind dabei Pflicht: Unit-Tests, ein Korpus aus 67 guten und
 kaputten Paketen, Property-Tests mit beschädigten und zufälligen Eingaben, Tests
 des fertigen Programms über TCP, Unix-Sockets und Socket-Aktivierung und der
@@ -48,11 +48,15 @@ veränderten Zeichen ihres Protokolleintrags und Checkpoints geprüft und mit fe
 Teilen. MCP über das Netz fragen Fremde, mit fremden Tokens, unter fremden Namen und von
 Webseiten aus.
 
-SQLite und PostgreSQL bestehen dieselben Tests, auch gegen jemanden, der direkt mit der
-Datenbank spricht. PostgreSQL wird in den Versionen 15 bis 19 ausprobiert: mit mehreren
-gleichzeitig, verlorenen Verbindungen, Neustarts, Datenbanken unter falschem Namen, Sprachen,
-die anders vergleichen, und jemandem dazwischen, der mitlesen will. Der Umzug wird an vielen
-Stellen unterbrochen.
+SQLite, PostgreSQL, MariaDB und MySQL bestehen dieselben Tests, auch gegen jemanden, der
+direkt mit der Datenbank spricht. PostgreSQL wird in den Versionen 15 bis 19 ausprobiert,
+MariaDB in 10.11, 11.4, 11.8 und 12.3, MySQL in 8.4 und 9.7: mit mehreren gleichzeitig,
+verlorenen Verbindungen, Neustarts, Verbindungen, die verstummen, Datenbanken unter falschem
+Namen, Sprachen und Zeichensätzen, die anders vergleichen, Konten, die sich zum ersten Mal
+anmelden, und jemandem dazwischen, der mitlesen will. Ältere Versionen werden abgelehnt. Ein
+Server, der eine Datei verlangt, mehr schickt als gefragt oder ein Passwort im Klartext ohne
+TLS will, bekommt nichts. Der Umzug wird an vielen Stellen unterbrochen und führt von jeder
+Art von Server zu jeder anderen.
 
 ## Von Hand ausprobiert
 

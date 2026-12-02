@@ -198,6 +198,19 @@ pub enum DatabaseKind {
     #[default]
     Sqlite,
     Postgres,
+    Mariadb,
+    Mysql,
+}
+
+impl DatabaseKind {
+    /// How the server is spoken to. MariaDB and MySQL speak the same way.
+    pub fn family(self) -> &'static str {
+        match self {
+            Self::Sqlite => "sqlite",
+            Self::Postgres => "postgres",
+            Self::Mariadb | Self::Mysql => "mysql",
+        }
+    }
 }
 
 /// Where the database is. Passwords are in a file of their own.
@@ -205,9 +218,11 @@ pub enum DatabaseKind {
 #[serde(deny_unknown_fields, default)]
 pub struct DatabaseConfig {
     pub kind: DatabaseKind,
-    /// A name, an address, or the folder of a Unix socket.
+    /// A name, an address, or a Unix socket: its folder with PostgreSQL, the socket
+    /// itself with MariaDB and MySQL.
     pub host: String,
-    pub port: u16,
+    /// The usual one of the kind if there is none.
+    pub port: Option<u16>,
     pub name: String,
     pub user: String,
     pub password_file: Option<PathBuf>,
@@ -222,7 +237,7 @@ impl Default for DatabaseConfig {
         Self {
             kind: DatabaseKind::Sqlite,
             host: "localhost".to_owned(),
-            port: 5432,
+            port: None,
             name: "smartspk".to_owned(),
             user: "smartspk".to_owned(),
             password_file: None,
@@ -247,6 +262,13 @@ impl DatabaseConfig {
 
     pub fn tls(&self) -> bool {
         self.tls.unwrap_or(!self.local())
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port.unwrap_or(match self.kind {
+            DatabaseKind::Mariadb | DatabaseKind::Mysql => 3306,
+            _ => 5432,
+        })
     }
 
     /// For commands, which do not need the rest of the configuration.
@@ -277,7 +299,7 @@ impl DatabaseConfig {
         if self.tls() && host.starts_with('/') {
             return Err(t!("database-tls-socket"));
         }
-        if self.port == 0 || !sound(&self.name, "_-.") || !sound(&self.user, "_-.") {
+        if self.port() == 0 || !sound(&self.name, "_-.") || !sound(&self.user, "_-.") {
             return Err(t!("database-bad-name"));
         }
         Ok(())
@@ -705,6 +727,25 @@ mod tests {
         ] {
             assert!(config(&server(bad)).check().is_err(), "{bad}");
         }
+        // MariaDB and MySQL have a port of their own, and the same rules.
+        for (kind, port) in [("postgres", 5432), ("mariadb", 3306), ("mysql", 3306)] {
+            let found = config(&format!("{data}[database]\nkind = \"{kind}\"\n"));
+            assert!(found.check().is_ok(), "{kind}");
+            assert_eq!(found.database.port(), port, "{kind}");
+            let open = format!("{data}[database]\nkind = \"{kind}\"\nhost = \"db.example.com\"\n");
+            assert!(
+                config(&format!("{open}tls = false")).check().is_err(),
+                "{kind}"
+            );
+            let socket = format!(
+                "{data}[database]\nkind = \"{kind}\"\nhost = \"/run/mysqld/mysqld.sock\"\n"
+            );
+            assert!(config(&socket).check().is_ok(), "{kind}");
+            assert!(!config(&socket).database.tls(), "{kind}");
+            let elsewhere = format!("{data}[database]\nkind = \"{kind}\"\nport = 3307\n");
+            assert_eq!(config(&elsewhere).database.port(), 3307, "{kind}");
+        }
+        assert!(toml::from_str::<Config>("[database]\nkind = \"oracle\"\n").is_err());
         let text = format!("{}password = \"x\"\n", server(""));
         assert!(toml::from_str::<Config>(&text).is_err());
     }

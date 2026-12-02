@@ -513,6 +513,25 @@ fn bytes_are_what_counts() {
 }
 
 #[test]
+fn failures_leave_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    a_failed_change_leaves_nothing(&mut Sqlite::open(dir.path()).unwrap());
+}
+
+#[test]
+fn paths_are_sorted() {
+    let dir = tempfile::tempdir().unwrap();
+    paths_come_in_order(&mut Sqlite::open(dir.path()).unwrap());
+}
+
+/// Revoking, withdrawing or moving again is no error.
+#[test]
+fn again_is_no_error() {
+    let dir = tempfile::tempdir().unwrap();
+    what_is_done_already_is_found(&mut Sqlite::open(dir.path()).unwrap());
+}
+
+#[test]
 fn nothing_is_lost_at_the_end() {
     fresh(nothing_is_cut_off);
 }

@@ -117,7 +117,7 @@ keep_days = 400
 # Where everything is kept. Unless told otherwise, in a file in the data folder. See
 # docs/en/databases.md before changing it.
 # [database]
-# kind = "postgres"
+# kind = "postgres"             # or "mariadb", "mysql"
 # host = "db.example.com"
 # name = "smartspk"
 # user = "smartspk"

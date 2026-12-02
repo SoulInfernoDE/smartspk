@@ -16,9 +16,9 @@ dürfen sich Schnittstellen zwischen Minor-Versionen ändern, mit Hinweis in den
 | 0.5 | Übernahme von Releases aus GitHub, Forgejo und Gitea |
 | 0.6 | Web-Katalog, Statistik ohne personenbezogene Daten, Metriken |
 | 0.7 | CI ohne gespeicherte Geheimnisse (OIDC), Herkunft, MCP über das Netz |
-| **0.8** | PostgreSQL; Umzug zwischen Datenbanken |
-| offen | MariaDB, MySQL |
-| 0.9 | Echte Geräte, arm64, Durchsicht durch andere, eingefrorene Schnittstellen |
+| 0.8 | PostgreSQL; Umzug zwischen Datenbanken |
+| **0.9** | MariaDB, MySQL |
+| 0.10 | Echte Geräte, arm64, Durchsicht durch andere, eingefrorene Schnittstellen |
 | 1.0.0-rc | Nur Korrekturen, mindestens vier Wochen |
 | **1.0.0** | Stabil |
 

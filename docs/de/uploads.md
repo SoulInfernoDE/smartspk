@@ -60,7 +60,7 @@ curl --fail-with-body --header @token-header.txt \
 `token-header.txt` enthält `Authorization: Bearer smartspk_…`. In GitHub Actions:
 
 ```yaml
-- uses: SoulInfernoDE/smartspk/actions/upload@v0.8.0
+- uses: SoulInfernoDE/smartspk/actions/upload@v0.9.0
   with:
     url: https://packages.example.com
     token: ${{ secrets.SMARTSPK_TOKEN }}

@@ -7,6 +7,16 @@ Patch-Versionen bringen nur Korrekturen.
 
 ## Unveröffentlicht
 
+## 0.9.0
+
+- Auf Wunsch auch MariaDB 10.11 bis 12.3 und MySQL 8.4 und 9.7: `kind = "mariadb"` oder
+  `"mysql"`. Mit denselben Regeln und Tests wie SQLite und PostgreSQL, verschlüsselt durch
+  denselben eigenen Prozess, auch über einen Unix-Socket.
+- `move-database` zieht zwischen allen Arten von Datenbanken um.
+- Ein Server von MariaDB oder MySQL, der eine Datei, das Passwort im Klartext ohne TLS
+  verlangt oder mehr antwortet als gefragt, bekommt nichts.
+- Ohne `port` gilt der übliche der jeweiligen Art: 5432 oder 3306.
+
 ## 0.8.0
 
 - Auf Wunsch PostgreSQL 15 bis 19 statt der Datei: `[database]`. Über das Netz
