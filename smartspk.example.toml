@@ -113,3 +113,13 @@ keep_days = 400
 
 # Networks that may ask besides this machine.
 # allow_from = ["192.0.2.0/24"]
+
+# Where everything is kept. Unless told otherwise, in a file in the data folder. See
+# docs/en/databases.md before changing it.
+# [database]
+# kind = "postgres"
+# host = "db.example.com"
+# name = "smartspk"
+# user = "smartspk"
+# password_file = "/etc/smartspk/database-password"
+# ca_file = "/etc/smartspk/database-ca.pem"

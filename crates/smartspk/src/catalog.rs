@@ -100,6 +100,8 @@ pub struct Catalog {
     channels: HashMap<String, Channel>,
     /// When stored packages were released, and how they got here.
     notes: HashMap<String, (i64, String)>,
+    /// Whether it is what is known now. See [`Source::begin`].
+    pub current: bool,
     /// What is attested about stored packages.
     proofs: HashMap<String, Proof>,
     read: HashMap<PathBuf, (Stamp, Outcome)>,
@@ -146,6 +148,11 @@ impl Outcome {
 
 /// Where a catalog gets its knowledge from.
 pub trait Source: std::fmt::Debug + Send {
+    /// Everything is about to be read. Says whether it is what is known now, and not
+    /// what was known before, because the database cannot be reached.
+    fn begin(&mut self) -> Result<bool, String> {
+        Ok(true)
+    }
     /// Examines a file of the folder.
     fn read(&mut self, path: &Path) -> Result<Outcome, String>;
     /// What is in the storage.
@@ -322,6 +329,7 @@ impl Catalog {
     ) -> Result<Self, String> {
         let mut catalog = Self::default();
         let mut withdrawn = HashSet::new();
+        catalog.current = source.begin()?;
         if let Some(blobs) = &places.blobs {
             // First the feeds: what is private must never be listed without it.
             let (feeds, keys) = source.feeds()?;

@@ -20,14 +20,16 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use smartspk_db::{Channel, Download, Feed, Key, Release, Seen, Stamp};
+use smartspk_db::{Channel, DbError, Download, Feed, Key, Release, Seen, Stamp};
 
 use crate::catalog::{Outcome, Proof, Reason, Source, is_spk, open_regular};
-use crate::config::{ImportsConfig, LimitsConfig, UploadsConfig, explain};
+use crate::config::{DatabaseConfig, ImportsConfig, LimitsConfig, UploadsConfig, explain};
+use crate::database::Opener;
 use crate::import::{Fetcher, Importer};
 use crate::intake::{Desk, Intake};
 use crate::keyring::Keyring;
 use crate::sandbox::Sandbox;
+use crate::saved::{self, Saved};
 use crate::statistics::Totals;
 use crate::storage::{self, Storage};
 use crate::{check, i18n, record, sandbox, t};
@@ -53,6 +55,7 @@ enum Request {
         imports: ImportsConfig,
         /// For whom statements of a CI have to be made.
         audience: Option<String>,
+        database: DatabaseConfig,
         language: String,
     },
     Read {
@@ -67,6 +70,7 @@ enum Request {
         downloads: Vec<DownloadRecord>,
         oldest: i64,
     },
+    Begin,
     Totals,
     Proofs,
     Release {
@@ -82,6 +86,8 @@ enum Answer {
     },
     Record(String),
     Releases(Vec<ReleaseRecord>),
+    /// Whether it is what is known now.
+    Begun(bool),
     Totals(Totals),
     Proofs(HashMap<String, Proof>),
     Feeds {
@@ -92,8 +98,8 @@ enum Answer {
     Failed(String),
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-struct ReleaseRecord {
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct ReleaseRecord {
     package: String,
     version: String,
     archs: Vec<String>,
@@ -116,14 +122,14 @@ struct DownloadRecord {
     count: u64,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-struct FeedRecord {
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct FeedRecord {
     name: String,
     packages: Vec<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-struct KeyRecord {
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct KeyRecord {
     feed: String,
     name: String,
     hash: String,
@@ -221,6 +227,7 @@ impl Keeper {
         uploads: &UploadsConfig,
         imports: &ImportsConfig,
         audience: Option<&str>,
+        database: &DatabaseConfig,
     ) -> Result<(Self, Process, Option<Intake>), String> {
         let program = check::this_program();
         let failed = |error: &std::io::Error| explain(&program, error);
@@ -255,6 +262,7 @@ impl Keeper {
             uploads: uploads.cloned(),
             imports: *imports,
             audience: audience.map(str::to_owned),
+            database: database.clone(),
             language: i18n::language().to_owned(),
         });
         match answer {
@@ -290,6 +298,13 @@ impl Keeper {
 }
 
 impl Source for Keeper {
+    fn begin(&mut self) -> Result<bool, String> {
+        match self.ask(&Request::Begin)? {
+            Answer::Begun(current) => Ok(current),
+            _ => Err(t!("keeper-lost")),
+        }
+    }
+
     fn read(&mut self, path: &Path) -> Result<Outcome, String> {
         // The stamp of now. If the file changes meanwhile, the next look at the
         // folder will find out.
@@ -394,6 +409,10 @@ struct Work {
     fresh: Vec<Seen>,
     /// Files the server asked for, until it has read the folder once.
     asked: Option<HashSet<Vec<u8>>>,
+    /// With a database on a server: what is offered, in one consistent view.
+    view: Option<Saved>,
+    /// What was written of it.
+    written: Option<String>,
 }
 
 /// Runs in the process until the server is gone.
@@ -410,6 +429,7 @@ pub fn run() -> ExitCode {
         uploads,
         imports,
         audience,
+        database,
         language,
     })) = receive(&mut stream)
     else {
@@ -442,7 +462,14 @@ pub fn run() -> ExitCode {
             }
         }
     }
-    let (mut work, sandbox) = match Work::start(folder, data.as_deref(), limits) {
+    let opener = match Opener::start(&database) {
+        Ok(opener) => opener,
+        Err(message) => {
+            let _ = send(&mut stream, &Answer::Failed(message));
+            return ExitCode::FAILURE;
+        }
+    };
+    let (mut work, sandbox) = match Work::start(folder, data.as_deref(), limits, &opener) {
         Ok(started) => started,
         Err(message) => {
             let _ = send(&mut stream, &Answer::Failed(message));
@@ -453,7 +480,7 @@ pub fn run() -> ExitCode {
     let mut importer = None;
     let (wish, wishes) = std::sync::mpsc::channel();
     if let (Some(fetcher), Some(data), Some(uploads)) = (fetcher, &data, &uploads) {
-        match Storage::open(data) {
+        match Storage::open_with(data, &opener) {
             Ok(storage) => {
                 importer = Some(Importer::new(storage, limits, uploads.clone(), fetcher));
             }
@@ -465,7 +492,7 @@ pub fn run() -> ExitCode {
     }
     if let (Some(uploads), Some(data)) = (uploads, &data) {
         let stdout = std::io::stdout().as_fd().try_clone_to_owned();
-        match (stdout, Storage::open(data)) {
+        match (stdout, Storage::open_with(data, &opener)) {
             (Ok(stream), Ok(storage)) => {
                 let wish = importer.as_ref().map(|_| wish);
                 let one = Desk::new(storage, limits, uploads, wish, keyring);
@@ -511,12 +538,15 @@ impl Work {
         folder: Option<PathBuf>,
         data: Option<&Path>,
         limits: LimitsConfig,
+        opener: &Opener,
     ) -> Result<(Self, Sandbox), String> {
         let sandbox = {
             let data: Vec<PathBuf> = data.iter().map(|data| data.to_path_buf()).collect();
             sandbox::enter_keeper(folder.as_slice(), &data)
         };
-        let storage = data.map(Storage::open).transpose()?;
+        let storage = data
+            .map(|data| Storage::open_with(data, opener))
+            .transpose()?;
         let work = Self {
             folder,
             storage,
@@ -524,6 +554,8 @@ impl Work {
             rules: format!("{} {}", env!("CARGO_PKG_VERSION"), limits.max_spk_bytes),
             fresh: Vec::new(),
             asked: Some(HashSet::new()),
+            view: None,
+            written: None,
         };
         Ok((work, sandbox))
     }
@@ -542,22 +574,16 @@ impl Work {
                 self.finish(gone)?;
                 Ok(Answer::Done)
             }
+            Request::Begin => Ok(Answer::Begun(self.begin()?)),
             Request::Releases => {
+                if let Some(view) = &self.view {
+                    return Ok(Answer::Releases(view.releases.clone()));
+                }
                 let Some(storage) = &mut self.storage else {
                     return Ok(Answer::Releases(Vec::new()));
                 };
                 let all = storage.db.releases().map_err(|e| storage.explain(&e))?;
-                let all = all.into_iter().map(|r| ReleaseRecord {
-                    package: r.package,
-                    version: r.version,
-                    archs: r.archs,
-                    sha256: r.sha256,
-                    size: r.size,
-                    withdrawn: r.withdrawn,
-                    added: r.added,
-                    channel: r.channel.name().to_owned(),
-                    origin: r.origin,
-                });
+                let all = all.into_iter().map(Into::into);
                 Ok(Answer::Releases(all.collect()))
             }
             Request::Count { downloads, oldest } => {
@@ -577,38 +603,41 @@ impl Work {
                 let Some(storage) = &mut self.storage else {
                     return Ok(Answer::Totals(Totals::new()));
                 };
-                let all = storage.db.downloads(0);
-                let all = all.map_err(|e| storage.explain(&e))?;
+                let all = match storage.db.downloads(0) {
+                    // They are only numbers. Packages are offered without them.
+                    Err(DbError::Away(_)) => Vec::new(),
+                    all => all.map_err(|e| storage.explain(&e))?,
+                };
                 Ok(Answer::Totals(crate::statistics::totals(&all)))
             }
             Request::Proofs => {
+                if let Some(view) = &self.view {
+                    return Ok(Answer::Proofs(view.proofs.clone()));
+                }
                 let Some(storage) = &mut self.storage else {
                     return Ok(Answer::Proofs(HashMap::new()));
                 };
                 Ok(Answer::Proofs(storage.proofs()?))
             }
             Request::Feeds => {
+                if let Some(view) = &self.view {
+                    let (feeds, keys) = (view.feeds.clone(), view.keys.clone());
+                    return Ok(Answer::Feeds { feeds, keys });
+                }
                 let (mut feeds, mut keys) = (Vec::new(), Vec::new());
                 if let Some(storage) = &mut self.storage {
                     let all = storage.db.feeds().map_err(|e| storage.explain(&e))?;
-                    feeds.extend(all.into_iter().map(|feed| FeedRecord {
-                        name: feed.name,
-                        packages: feed.packages,
-                    }));
+                    feeds.extend(all.into_iter().map(Into::into));
                     let all = storage.db.keys().map_err(|e| storage.explain(&e))?;
-                    keys.extend(all.into_iter().map(|key| KeyRecord {
-                        feed: key.feed,
-                        name: key.name,
-                        hash: key.hash,
-                        networks: key.networks,
-                        created: key.created,
-                        expires: key.expires,
-                        revoked: key.revoked,
-                    }));
+                    keys.extend(all.into_iter().map(Into::into));
                 }
                 Ok(Answer::Feeds { feeds, keys })
             }
             Request::Release { sha256 } => {
+                if let Some(view) = &self.view {
+                    let record = view.records.get(sha256).cloned();
+                    return record.map(Answer::Record).ok_or_else(|| t!("db-missing"));
+                }
                 let Some(storage) = &mut self.storage else {
                     return Err(t!("db-missing"));
                 };
@@ -617,6 +646,39 @@ impl Work {
                     None => Err(t!("db-missing")),
                 }
             }
+        }
+    }
+
+    /// With a database on a server, everything is read at once and kept. If it cannot
+    /// be reached, what was kept is what counts.
+    fn begin(&mut self) -> Result<bool, String> {
+        let Some(storage) = &mut self.storage else {
+            return Ok(true);
+        };
+        let Some(id) = storage.server().map(str::to_owned) else {
+            return Ok(true);
+        };
+        match look(storage, &id) {
+            Ok(view) => {
+                // Without it nothing is missing, as long as the server can be reached.
+                if let Err(error) = view.write(storage.folder(), &mut self.written) {
+                    let path = storage.folder().join(saved::FILE);
+                    tracing::warn!("{}", explain(&path, &error));
+                }
+                self.view = Some(view);
+                Ok(true)
+            }
+            Err(DbError::Away(error)) => {
+                if self.view.is_none() {
+                    self.view = Saved::read(storage.folder(), &id);
+                }
+                if self.view.is_none() {
+                    return Err(storage.explain(&DbError::Away(error)));
+                }
+                tracing::debug!("{error}");
+                Ok(false)
+            }
+            Err(error) => Err(storage.explain(&error)),
         }
     }
 
@@ -646,7 +708,11 @@ impl Work {
             Err(error) => return Ok(refused(&error)),
         };
         if let Some(storage) = &mut self.storage {
-            let seen = storage.db.seen(&key).map_err(|e| storage.explain(&e))?;
+            let seen = match storage.db.seen(&key) {
+                // Then it is examined once more.
+                Err(DbError::Away(_)) => None,
+                seen => seen.map_err(|e| storage.explain(&e))?,
+            };
             if let Some(seen) = seen
                 && seen.stamp == stamp
                 && seen.rules == self.rules
@@ -693,14 +759,18 @@ impl Work {
             .filter_map(|text| STANDARD.decode(text).ok())
             .collect();
         if let Some(asked) = self.asked.take() {
-            let known = storage.db.seen_paths().map_err(|e| storage.explain(&e))?;
+            let known = match storage.db.seen_paths() {
+                Err(DbError::Away(_)) => Vec::new(),
+                known => known.map_err(|e| storage.explain(&e))?,
+            };
             gone.extend(known.into_iter().filter(|path| !asked.contains(path)));
         }
         let fresh = std::mem::take(&mut self.fresh);
-        storage
-            .db
-            .remember(&fresh, &gone)
-            .map_err(|e| storage.explain(&e))
+        match storage.db.remember(&fresh, &gone) {
+            // It can be found out again.
+            Err(DbError::Away(_)) => Ok(()),
+            done => done.map_err(|e| storage.explain(&e)),
+        }
     }
 
     fn write(&mut self) -> Result<(), String> {
@@ -708,10 +778,68 @@ impl Work {
             return Ok(());
         };
         let fresh = std::mem::take(&mut self.fresh);
-        storage
-            .db
-            .remember(&fresh, &[])
-            .map_err(|e| storage.explain(&e))
+        match storage.db.remember(&fresh, &[]) {
+            Err(DbError::Away(_)) => Ok(()),
+            done => done.map_err(|e| storage.explain(&e)),
+        }
+    }
+}
+
+/// Everything that is offered, from the database.
+fn look(storage: &mut Storage, id: &str) -> Result<Saved, DbError> {
+    let all = storage.db.dump()?;
+    let proofs = storage::proofs_of(&all.identities, all.attestations);
+    let mut view = Saved {
+        id: id.to_owned(),
+        proofs,
+        ..Saved::default()
+    };
+    for (release, record) in all.releases {
+        view.records
+            .insert(release.sha256.clone(), STANDARD.encode(record));
+        view.releases.push(release.into());
+    }
+    view.feeds.extend(all.feeds.into_iter().map(Into::into));
+    view.keys.extend(all.keys.into_iter().map(Into::into));
+    Ok(view)
+}
+
+impl From<Release> for ReleaseRecord {
+    fn from(r: Release) -> Self {
+        Self {
+            package: r.package,
+            version: r.version,
+            archs: r.archs,
+            sha256: r.sha256,
+            size: r.size,
+            withdrawn: r.withdrawn,
+            added: r.added,
+            channel: r.channel.name().to_owned(),
+            origin: r.origin,
+        }
+    }
+}
+
+impl From<Feed> for FeedRecord {
+    fn from(feed: Feed) -> Self {
+        Self {
+            name: feed.name,
+            packages: feed.packages,
+        }
+    }
+}
+
+impl From<Key> for KeyRecord {
+    fn from(key: Key) -> Self {
+        Self {
+            feed: key.feed,
+            name: key.name,
+            hash: key.hash,
+            networks: key.networks,
+            created: key.created,
+            expires: key.expires,
+            revoked: key.revoked,
+        }
     }
 }
 
@@ -741,6 +869,8 @@ mod tests {
             rules: String::new(),
             fresh: Vec::new(),
             asked: None,
+            view: None,
+            written: None,
         };
         assert!(work.inside(Path::new("/srv/spk/a.spk")));
         assert!(work.inside(Path::new("/srv/spk/sub/a.SPK")));
@@ -791,6 +921,8 @@ mod tests {
             rules: String::new(),
             fresh: Vec::new(),
             asked: None,
+            view: None,
+            written: None,
         };
         let good = DownloadRecord {
             day: crate::statistics::today(),

@@ -5,7 +5,11 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::indexing_slicing))]
 
 mod event;
+#[cfg(feature = "postgres")]
+pub mod postgres;
 mod sqlite;
+#[cfg(test)]
+mod suite;
 
 use std::fmt;
 
@@ -40,6 +44,16 @@ pub enum DbError {
     Missing,
     /// The package needs an attestation, and there is none that counts.
     Unattested,
+    /// The server gets no corrections any more.
+    OldServer(String),
+    /// The server cannot be reached.
+    Away(String),
+    /// The database has an encoding that cannot hold every text.
+    Unfit(String),
+    /// It is another database than the one that was used before.
+    Elsewhere,
+    /// Something is in it already.
+    NotEmpty,
     Other(String),
 }
 
@@ -267,6 +281,39 @@ pub struct Waiting {
     pub channel: Channel,
 }
 
+/// Everything that is in a database, except for what can be found out again.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Snapshot {
+    pub tokens: Vec<Token>,
+    pub identities: Vec<Identity>,
+    pub attestations: Vec<Attestation>,
+    /// With the details stored with them.
+    pub releases: Vec<(Release, Vec<u8>)>,
+    pub waiting: Vec<(Waiting, Vec<u8>)>,
+    pub feeds: Vec<Feed>,
+    pub keys: Vec<Key>,
+    pub sources: Vec<Source>,
+    pub imported: Vec<Imported>,
+    pub demands: Vec<(String, String)>,
+    pub downloads: Vec<Download>,
+    pub events: Vec<Event>,
+}
+
+/// Whether entries follow each other and what was there before.
+pub(crate) fn check_chain(
+    last: &mut Option<(i64, String)>,
+    events: &[Event],
+) -> Result<(), DbError> {
+    for event in events {
+        let previous = last.as_ref().map(|(seq, hash)| (*seq, hash.as_str()));
+        if !event.follows(previous) {
+            return Err(DbError::Damaged(format!("event {}", event.seq)));
+        }
+        *last = Some((event.seq, event.hash.clone()));
+    }
+    Ok(())
+}
+
 /// Everything smartspk keeps. Every method is one transaction: it happens
 /// completely or not at all.
 pub trait Database: fmt::Debug + Send {
@@ -390,6 +437,13 @@ pub trait Database: fmt::Debug + Send {
     fn events(&mut self, after: i64, limit: usize) -> Result<Vec<Event>, DbError>;
     /// Takes over audit entries from a backup into an empty log.
     fn import_events(&mut self, events: &[Event]) -> Result<(), DbError>;
+
+    /// What distinguishes this database from every other one. Empty if it is a file.
+    fn id(&mut self) -> Result<String, DbError>;
+    /// Everything, for another database.
+    fn dump(&mut self) -> Result<Snapshot, DbError>;
+    /// Takes everything over into an empty database.
+    fn load(&mut self, all: &Snapshot) -> Result<(), DbError>;
 
     /// Examines the whole content, not only what is needed at the moment.
     fn examine(&mut self) -> Result<(), DbError>;

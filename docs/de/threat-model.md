@@ -3,7 +3,7 @@
 [English](../en/threat-model.md)
 
 Was smartspk schützt, vor wem, und wo der Schutz endet. Fehler ohne Angreifer
-stehen in der [FMEA](fmea.md). Geschrieben für Version 0.7; es wird vor jeder
+stehen in der [FMEA](fmea.md). Geschrieben für Version 0.8; es wird vor jeder
 Minor-Version überprüft.
 
 ## Was schützenswert ist
@@ -44,6 +44,9 @@ den Ordner oder, als dessen Besitzer, in den Datenordner schreiben darf.
 | Vortäuschung | Gefälschte Aussage einer CI oder eine für jemand anderen | Aussteller, Empfänger, Nummern von Repository und Besitzer, Workflow, Ref und Umgebung werden verglichen; nur asymmetrische Schlüssel vom genannten Server; sie darf hochladen und sonst nichts |
 | Vortäuschung | Gefälschte oder fremde Attestierung | Vollständig geprüft in einem Prozess ohne Rechte, mit einer Identität verglichen; die Datenbank lehnt Veröffentlichungen ohne sie ab, wo sie gefordert ist |
 | Vortäuschung | Ein Fremder oder eine Webseite benutzt MCP über das Netz | Tokens, die sonst nichts öffnen, nur die genannte Adresse, kein `Origin`; ab Werk aus, nur lesend |
+| Offenlegung | Jemand liest zwischen smartspk und seiner Datenbank mit oder gibt sich für sie aus | TLS mit geprüftem Zertifikat, ohne Rückweg; bei jeder Verbindung wird geprüft, ob es dieselbe Datenbank ist |
+| Manipulation | Eine andere Datenbank unter demselben Namen oder derselbe Ordner mit anderer Konfiguration | Der Ordner nennt seine Datenbank; sonst wird nichts geöffnet und nichts begonnen |
+| Überlastung | Die Datenbank ist nicht erreichbar | Angeboten wird das zuletzt Bekannte, mit Prüfsumme, auch nach einem Neustart |
 | Offenlegung | Das Fragen eines anderen Servers erreicht etwas im eigenen Netz | Nur öffentliche Adressen, sofern keine anderen genannt sind, geprüft nach dem Nachschlagen des Namens und bei jeder Weiterleitung |
 | Offenlegung | Zugriffstoken einer Quelle | Nur an den eigenen Server über geprüftes TLS, in einer eigenen Datei, in keinem Backup |
 | Vortäuschung | Gefälschter Webhook | Signatur mit einem Geheimnis je Quelle; der Inhalt wird nicht verwendet |
@@ -63,6 +66,8 @@ den Ordner oder, als dessen Besitzer, in den Datenordner schreiben darf.
 
 - **SQLite ist C-Code.** Es ist der einzige Teil ohne Speichersicherheit. Es sieht nur
   Werte, die vorher geprüft wurden, und seine eigene Datei.
+- **Wem der Datenbankserver gehört,** der kann alles darin ändern, auch das Protokoll. Nur
+  ein anderswo aufbewahrtes Backup verrät das.
 - **Wem der Datenordner gehört,** der kann alles darin ändern, auch das Protokoll. Nur
   ein anderswo aufbewahrtes Backup verrät das.
 - **Bösartige, aber wohlgeformte Pakete.** smartspk kann sie nicht erkennen.

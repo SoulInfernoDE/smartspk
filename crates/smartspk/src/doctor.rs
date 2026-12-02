@@ -31,7 +31,7 @@ pub fn examine(config: &Config) -> Vec<(Mark, String)> {
         folder(config, &mut out);
     }
     if let Some(data) = &config.data {
-        storage(data, &mut out);
+        storage(config, data, &mut out);
     }
     if !config.main_feed {
         out.push((Mark::Good, t!("doctor-main-feed-off")));
@@ -53,7 +53,7 @@ pub fn examine(config: &Config) -> Vec<(Mark, String)> {
 }
 
 /// Looks at the data folder without creating anything.
-fn storage(data: &Path, out: &mut Vec<(Mark, String)>) {
+fn storage(config: &Config, data: &Path, out: &mut Vec<(Mark, String)>) {
     let mut look = || -> Result<(), String> {
         storage::check_folder(data)?;
         if crate::watch::is_network_drive(data) {
@@ -61,10 +61,12 @@ fn storage(data: &Path, out: &mut Vec<(Mark, String)>) {
         }
         let data = std::fs::canonicalize(data).map_err(|e| crate::config::explain(data, &e))?;
         // A new data folder has no database yet.
-        if !data.join(smartspk_db::FILE).exists() {
+        let known = crate::database::mark(&data)?.is_some();
+        if !known && !data.join(smartspk_db::FILE).exists() {
             return Ok(());
         }
-        let mut storage = storage::Storage::open(&data)?;
+        let opener = crate::database::Opener::start(&config.database)?;
+        let mut storage = storage::Storage::open_with(&data, &opener)?;
         let releases = storage.db.releases().map_err(|e| storage.explain(&e))?;
         out.push((Mark::Good, t!("doctor-data")));
         let withdrawn = releases.iter().filter(|r| r.withdrawn).count();

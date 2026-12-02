@@ -17,15 +17,14 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest as _, Sha256};
-use smartspk_db::{
-    Channel, Database, DbError, Draft, Event, FILE, Release, Sqlite, Stamp, Waiting,
-};
+use smartspk_db::{Channel, Database, DbError, Draft, Event, FILE, Release, Stamp, Waiting};
 use spk_format::printable;
 
 use crate::catalog::{
     Outcome, Package, Proof, Reason, Rejected, blob_path, open_regular, stamp_of,
 };
 use crate::config::{LimitsConfig, UploadsConfig, explain, uid};
+use crate::database::{self, Hold, Opener};
 use crate::{check, i18n, record, t};
 
 /// Replaced after every change.
@@ -72,6 +71,11 @@ pub fn explain_db(data: &Path, error: &DbError) -> String {
         DbError::NameTaken => t!("token-name-taken"),
         DbError::Missing => t!("db-missing"),
         DbError::Unattested => t!("db-unattested"),
+        DbError::OldServer(version) => t!("db-old-server", version = printable(version)),
+        DbError::Away(error) => t!("db-away", error = printable(error)),
+        DbError::Unfit(encoding) => t!("db-unfit", encoding = printable(encoding)),
+        DbError::Elsewhere => t!("db-elsewhere"),
+        DbError::NotEmpty => t!("db-not-empty"),
         DbError::Other(error) => t!("db-other", path = path, error = printable(error)),
     }
 }
@@ -173,6 +177,48 @@ pub struct Storage {
     /// What examines packages.
     program: PathBuf,
     pub db: Box<dyn Database>,
+    _hold: Option<Arc<Hold>>,
+    server: Option<String>,
+}
+
+/// Tells servers that something changed in this data folder.
+pub fn announce(data: &Path) -> Result<(), String> {
+    let path = data.join(REVISION);
+    let temporary = data.join(format!("{REVISION}.{}", std::process::id()));
+    let write = || -> std::io::Result<()> {
+        let _ = std::fs::remove_file(&temporary);
+        create_new(&temporary)?.write_all(now().to_string().as_bytes())?;
+        std::fs::rename(&temporary, &path)
+    };
+    write().map_err(|error| explain(&path, &error))
+}
+
+/// What is attested about which package, by somebody who is still trusted.
+pub(crate) fn proofs_of(
+    identities: &[smartspk_db::Identity],
+    attestations: Vec<smartspk_db::Attestation>,
+) -> std::collections::HashMap<String, Proof> {
+    let mut proofs = std::collections::HashMap::new();
+    for one in attestations {
+        let by = identities
+            .iter()
+            .find(|i| i.name == one.identity && !i.removed);
+        let proof = match by {
+            None => continue,
+            Some(identity) if identity.public => Proof {
+                public: true,
+                repository: one.repository,
+                commit: one.commit,
+                run: one.run,
+            },
+            Some(_) => Proof::default(),
+        };
+        let place: &mut Proof = proofs.entry(one.sha256).or_default();
+        if !place.public {
+            *place = proof;
+        }
+    }
+    proofs
 }
 
 /// Copies and returns size and SHA-256 of what was copied.
@@ -437,12 +483,19 @@ fn taken(known: &[Release], release: &Release) -> Option<String> {
 impl Storage {
     /// Opens a prepared data folder.
     pub fn open(data: &Path) -> Result<Self, String> {
+        Self::open_with(data, &Opener::File)
+    }
+
+    /// Opens the database that was configured.
+    pub fn open_with(data: &Path, opener: &Opener) -> Result<Self, String> {
         private_files();
-        let db = Sqlite::open(data).map_err(|error| explain_db(data, &error))?;
+        let hold = database::hold(data, false)?;
         Ok(Self {
             data: data.to_owned(),
             program: check::this_program(),
-            db: Box::new(db),
+            db: opener.open(data)?,
+            _hold: Some(Arc::new(hold)),
+            server: database::mark(data)?.map(|mark| mark.id),
         })
     }
 
@@ -745,25 +798,16 @@ impl Storage {
     pub fn proofs(&mut self) -> Result<std::collections::HashMap<String, Proof>, String> {
         let all = self.db.identities().map_err(|e| self.explain(&e))?;
         let known = self.db.attestations(None);
-        let mut proofs = std::collections::HashMap::new();
-        for one in known.map_err(|e| self.explain(&e))? {
-            let by = all.iter().find(|i| i.name == one.identity && !i.removed);
-            let proof = match by {
-                None => continue,
-                Some(identity) if identity.public => Proof {
-                    public: true,
-                    repository: one.repository,
-                    commit: one.commit,
-                    run: one.run,
-                },
-                Some(_) => Proof::default(),
-            };
-            let place: &mut Proof = proofs.entry(one.sha256).or_default();
-            if !place.public {
-                *place = proof;
-            }
-        }
-        Ok(proofs)
+        Ok(proofs_of(&all, known.map_err(|e| self.explain(&e))?))
+    }
+
+    /// The database on a server this folder belongs to.
+    pub fn server(&self) -> Option<&str> {
+        self.server.as_deref()
+    }
+
+    pub fn folder(&self) -> &Path {
+        &self.data
     }
 
     /// Examines statements about a package, and keeps those that fit an identity.
@@ -973,14 +1017,7 @@ impl Storage {
 
     /// Tells running servers that something changed.
     pub fn announce(&self) -> Result<(), String> {
-        let path = self.data.join(REVISION);
-        let temporary = self.data.join(format!("{REVISION}.{}", std::process::id()));
-        let write = || -> std::io::Result<()> {
-            let _ = std::fs::remove_file(&temporary);
-            create_new(&temporary)?.write_all(now().to_string().as_bytes())?;
-            std::fs::rename(&temporary, &path)
-        };
-        write().map_err(|error| explain(&path, &error))
+        announce(&self.data)
     }
 
     /// Releases of a package in a version, for one architecture or for all.
@@ -1163,6 +1200,7 @@ mod tests {
     use crate::catalog::read_package;
     use crate::catalog::tests::{info, write};
     use crate::check::tests::impostor;
+    use smartspk_db::Sqlite;
     use smartspk_db::Token;
 
     fn opened(dir: &Path) -> Storage {
@@ -1392,6 +1430,18 @@ mod tests {
             self.inner.seen(path)
         }
 
+        fn id(&mut self) -> Result<String, DbError> {
+            self.inner.id()
+        }
+
+        fn dump(&mut self) -> Result<smartspk_db::Snapshot, DbError> {
+            self.inner.dump()
+        }
+
+        fn load(&mut self, all: &smartspk_db::Snapshot) -> Result<(), DbError> {
+            self.inner.load(all)
+        }
+
         fn remember(
             &mut self,
             seen: &[smartspk_db::Seen],
@@ -1609,6 +1659,8 @@ mod tests {
                 fails: true,
             }),
             data: storage.data,
+            _hold: None,
+            server: None,
         };
         let content = std::fs::read(&path).unwrap();
         let mut source = Slow(&content, storage.blobs());

@@ -538,6 +538,13 @@ fn cli() -> Command {
                 .arg(plain_format_arg()),
         )
         .subcommand(storage_command("audit", "cli-audit").arg(plain_format_arg()))
+        .subcommand(
+            storage_command("move-database", "cli-move-database").arg(
+                path_arg("to", "cli-move-database-to")
+                    .long("to")
+                    .required(true),
+            ),
+        )
         .subcommand(storage_command("verify", "cli-verify"))
         .subcommand(
             storage_command("backup", "cli-backup")
@@ -556,6 +563,7 @@ fn cli() -> Command {
         // Started by the program itself.
         .subcommand(Command::new("keeper").hide(true))
         .subcommand(Command::new("fetch").hide(true))
+        .subcommand(Command::new("link").hide(true))
         .subcommand(Command::new("vouch").hide(true))
         .subcommand(
             Command::new("check").hide(true).arg(
@@ -746,6 +754,7 @@ fn main() -> ExitCode {
         Some(("stats", args)) => store::stats(args),
         Some(("audit", args)) => store::audit(args),
         Some(("verify", args)) => store::verify(args),
+        Some(("move-database", args)) => store::move_database(args),
         Some(("backup", args)) => store::make_backup(args),
         Some(("restore", args)) => store::restore(args),
         #[cfg(unix)]
@@ -755,6 +764,8 @@ fn main() -> ExitCode {
         }
         #[cfg(unix)]
         Some(("fetch", _)) => Ok(smartspk::fetch::run()),
+        #[cfg(unix)]
+        Some(("link", _)) => Ok(smartspk::link::run()),
         #[cfg(unix)]
         Some(("vouch", _)) => Ok(smartspk::vouch::run()),
         #[cfg(unix)]
@@ -1097,6 +1108,7 @@ fn serve(config: &Config) -> Result<ExitCode, String> {
         &config.uploads,
         &config.imports,
         config.base_url(),
+        &config.database,
     )?;
     #[cfg(not(unix))]
     let source = smartspk::catalog::Direct(config.limits);

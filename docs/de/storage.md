@@ -27,6 +27,7 @@ verweigert smartspk.
 | `smartspk feed` | Verwaltet private Feeds und ihre Schlüssel |
 | `smartspk source` | Verwaltet andere Server, deren Releases übernommen werden, siehe [Quellen](sources.md) |
 | `smartspk stats` | Zeigt, wie oft Pakete heruntergeladen wurden, siehe [Statistik](catalog.md) |
+| `smartspk move-database` | Zieht mit allem in eine andere Datenbank um, siehe [Datenbanken](databases.md) |
 | `smartspk identity` | Verwaltet vertraute Workflows, siehe [Workflows](identities.md) |
 | `smartspk attest` | Verwaltet Attestierungen, siehe [Workflows](identities.md) |
 | `smartspk token` | Verwaltet Tokens für Uploads |

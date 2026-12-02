@@ -8,6 +8,7 @@ pub mod catalog;
 pub mod check;
 pub mod config;
 pub mod conn;
+pub mod database;
 pub mod doctor;
 pub mod feed;
 #[cfg(unix)]
@@ -24,6 +25,8 @@ pub mod keeper;
 #[cfg(unix)]
 pub mod keyring;
 pub mod limiter;
+#[cfg(unix)]
+pub mod link;
 pub mod listen;
 #[cfg(feature = "mcp")]
 pub mod mcp;
@@ -34,6 +37,8 @@ pub mod preview;
 pub mod record;
 pub mod report;
 pub mod sandbox;
+#[cfg(unix)]
+mod saved;
 pub mod server;
 pub mod statistics;
 pub mod storage;

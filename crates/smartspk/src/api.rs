@@ -104,6 +104,13 @@ fn denied(denial: &Denial) -> Response {
         Denial::Invalid(text) => refuse(StatusCode::UNPROCESSABLE_ENTITY, text),
         Denial::TooLarge => error(StatusCode::PAYLOAD_TOO_LARGE, "archive-too-large"),
         Denial::Full => error(StatusCode::INSUFFICIENT_STORAGE, "upload-full"),
+        Denial::Away(text) => {
+            tracing::warn!("{text}");
+            let mut response = error(StatusCode::SERVICE_UNAVAILABLE, "http-away");
+            let soon = HeaderValue::from_static("60");
+            response.headers_mut().insert(header::RETRY_AFTER, soon);
+            response
+        }
         Denial::Failed(text) => {
             // Details are for whoever runs the server.
             tracing::error!("{text}");

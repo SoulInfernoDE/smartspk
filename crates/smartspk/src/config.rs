@@ -45,6 +45,8 @@ pub struct Config {
     pub uploads: UploadsConfig,
     /// Packages taken over from other servers. Off unless it is switched on.
     pub imports: ImportsConfig,
+    /// Where everything is kept. A file in the data folder unless told otherwise.
+    pub database: DatabaseConfig,
     /// Numbers of downloads. Off unless it is switched on.
     pub statistics: StatisticsConfig,
     /// Numbers about the server. Off unless it has an address.
@@ -74,6 +76,7 @@ impl Default for Config {
             limits: LimitsConfig::default(),
             uploads: UploadsConfig::default(),
             imports: ImportsConfig::default(),
+            database: DatabaseConfig::default(),
             statistics: StatisticsConfig::default(),
             metrics: MetricsConfig::default(),
             catalog: true,
@@ -185,6 +188,99 @@ impl ImportsConfig {
     pub fn every(&self) -> Option<std::time::Duration> {
         (self.every_minutes > 0)
             .then(|| std::time::Duration::from_secs(u64::from(self.every_minutes) * 60))
+    }
+}
+
+/// What keeps everything.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DatabaseKind {
+    #[default]
+    Sqlite,
+    Postgres,
+}
+
+/// Where the database is. Passwords are in a file of their own.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct DatabaseConfig {
+    pub kind: DatabaseKind,
+    /// A name, an address, or the folder of a Unix socket.
+    pub host: String,
+    pub port: u16,
+    pub name: String,
+    pub user: String,
+    pub password_file: Option<PathBuf>,
+    /// Certificate authority, instead of the usual ones.
+    pub ca_file: Option<PathBuf>,
+    /// Over the network always, within this machine only if this is set.
+    pub tls: Option<bool>,
+}
+
+impl Default for DatabaseConfig {
+    fn default() -> Self {
+        Self {
+            kind: DatabaseKind::Sqlite,
+            host: "localhost".to_owned(),
+            port: 5432,
+            name: "smartspk".to_owned(),
+            user: "smartspk".to_owned(),
+            password_file: None,
+            ca_file: None,
+            tls: None,
+        }
+    }
+}
+
+impl DatabaseConfig {
+    /// Whether the host is this machine, going by its name. The address that is found
+    /// has to be one as well.
+    fn local(&self) -> bool {
+        let address = self
+            .host
+            .trim_matches(['[', ']'])
+            .parse::<std::net::IpAddr>();
+        self.host.starts_with('/')
+            || self.host == "localhost"
+            || address.is_ok_and(|ip| canonical(ip).is_loopback())
+    }
+
+    pub fn tls(&self) -> bool {
+        self.tls.unwrap_or(!self.local())
+    }
+
+    /// For commands, which do not need the rest of the configuration.
+    pub fn check_for_use(&self) -> Result<(), String> {
+        if self.kind == DatabaseKind::Sqlite {
+            return Ok(());
+        }
+        self.check()
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        let host = self.host.as_str();
+        let sound = |text: &str, more: &str| {
+            !text.is_empty()
+                && text.len() <= 200
+                && text
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || more.contains(c))
+        };
+        let folder = host.starts_with('/') && !host.contains("..") && sound(host, "/._-");
+        if !folder && !sound(host, ".-:[]") {
+            return Err(t!("database-bad-host"));
+        }
+        // A password that travels readable is a stolen password.
+        if !self.tls() && !self.local() {
+            return Err(t!("database-without-tls"));
+        }
+        if self.tls() && host.starts_with('/') {
+            return Err(t!("database-tls-socket"));
+        }
+        if self.port == 0 || !sound(&self.name, "_-.") || !sound(&self.user, "_-.") {
+            return Err(t!("database-bad-name"));
+        }
+        Ok(())
     }
 }
 
@@ -301,6 +397,7 @@ impl Config {
             return Err(t!("config-proxy-everyone", net = net));
         }
         self.check_uploads()?;
+        self.check_database()?;
         self.check_numbers()?;
         let limits = &self.limits;
         let uploads = &self.uploads;
@@ -322,6 +419,23 @@ impl Config {
             }
         }
         Ok(())
+    }
+
+    fn check_database(&self) -> Result<(), String> {
+        let database = &self.database;
+        if database.kind == DatabaseKind::Sqlite {
+            let usual = DatabaseConfig::default();
+            // Somebody who enters a host wants to use it.
+            return if *database == usual {
+                Ok(())
+            } else {
+                Err(t!("database-no-kind"))
+            };
+        }
+        if self.data.is_none() {
+            return Err(t!("database-needs-data"));
+        }
+        database.check()
     }
 
     fn check_uploads(&self) -> Result<(), String> {
@@ -543,6 +657,56 @@ mod tests {
     #[test]
     fn unknown_settings_are_refused() {
         assert!(toml::from_str::<Config>("folder = \"x\"\npublik = true").is_err());
+    }
+
+    #[test]
+    fn databases_are_not_reached_in_the_open() {
+        let data = "data = \"/var/lib/smartspk\"\n";
+        let server = |more: &str| format!("{data}[database]\nkind = \"postgres\"\n{more}\n");
+        assert!(config(data).check().is_ok());
+        assert!(config(&server("")).check().is_ok());
+        assert!(config("[database]\nkind = \"postgres\"\n").check().is_err());
+        assert!(
+            config(&format!("{data}[database]\nhost = \"x\"\n"))
+                .check()
+                .is_err()
+        );
+        for (host, encrypted) in [
+            ("localhost", false),
+            ("127.0.0.1", false),
+            ("127.1.2.3", false),
+            ("[::1]", false),
+            ("/var/run/postgresql", false),
+            ("db.example.com", true),
+            ("localhost.example.com", true),
+            ("192.0.2.1", true),
+            ("[2001:db8::1]", true),
+            ("::ffff:192.0.2.1", true),
+        ] {
+            let line = format!("host = \"{host}\"");
+            let found = config(&server(&line));
+            assert!(found.check().is_ok(), "{host}");
+            assert_eq!(found.database.tls(), encrypted, "{host}");
+            let open = config(&server(&format!("{line}\ntls = false")));
+            assert_eq!(open.check().is_err(), encrypted, "{host}");
+            let closed = config(&server(&format!("{line}\ntls = true")));
+            assert_eq!(closed.check().is_ok(), !host.starts_with('/'), "{host}");
+        }
+        for bad in [
+            "host = \"\"",
+            "host = \"a b\"",
+            "host = \"/run/../tmp\"",
+            "host = \"x/y\"",
+            "host = \"a@b\"",
+            "port = 0",
+            "name = \"\"",
+            "name = \"a'b\"",
+            "user = \"a b\"",
+        ] {
+            assert!(config(&server(bad)).check().is_err(), "{bad}");
+        }
+        let text = format!("{}password = \"x\"\n", server(""));
+        assert!(toml::from_str::<Config>(&text).is_err());
     }
 
     #[test]

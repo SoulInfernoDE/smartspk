@@ -7,6 +7,18 @@ Patch-Versionen bringen nur Korrekturen.
 
 ## Unveröffentlicht
 
+## 0.8.0
+
+- Auf Wunsch PostgreSQL 15 bis 19 statt der Datei: `[database]`. Über das Netz
+  verschlüsselt, durch einen eigenen Prozess, mit denselben Regeln und Tests wie SQLite.
+- Pakete werden angeboten, solange die Datenbank nicht erreichbar ist, auch nach einem
+  Neustart.
+- `move-database` zieht mit allem in eine andere Datenbank um und zurück und vergleicht es.
+- Ein Datenordner gehört zu einer Datenbank und wird mit einer anderen Konfiguration nicht
+  geöffnet.
+- Private Feeds ohne Schlüssel lassen sich in der Datenbank nicht mehr direkt umbenennen.
+- Neue Zahl `smartspk_database_up`.
+
 ## 0.7.0
 
 - Workflows von GitHub und Forgejo können ohne gespeichertes Geheimnis hochladen:

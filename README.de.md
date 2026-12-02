@@ -18,7 +18,7 @@ und verteilen wollen, öffentlich oder privat. Wer seine Pakete schon in
 Forgejo, Gitea oder auf GitHub hat und sie nur im Paket-Zentrum anzeigen will,
 braucht smartspk nicht; dafür genügt ein reiner Lese-Feed.
 
-> **Stand: 0.7.** Pakete prüfen, einen Ordner anbieten, Pakete in einer eigenen Ablage
+> **Stand: 0.8.** Pakete prüfen, einen Ordner anbieten, Pakete in einer eigenen Ablage
 > aufbewahren, Uploads annehmen, Releases übernehmen, Kanäle, private Feeds,
 > Seiten für Browser, Workflows ohne Geheimnis und Attestierungen funktionieren. Das Übrige folgt in kleinen Schritten,
 > siehe [Fahrplan](docs/de/roadmap.md). Bis 1.0 kann sich zwischen
@@ -35,7 +35,8 @@ braucht smartspk nicht; dafür genügt ein reiner Lese-Feed.
 - **Paketquelle:** bietet einen Ordner dem Paket-Zentrum an, gefiltert nach
   Plattform, DSM-Version, Modell und Beta-Kanal.
 - **Ablage:** bewahrt Pakete dauerhaft auf, mit nie ersetzbaren Versionen,
-  Zurückziehen, Protokoll, Backup und Wiederherstellung. SQLite ist eingebaut.
+  Zurückziehen, Protokoll, Backup und Wiederherstellung. SQLite ist eingebaut,
+  [PostgreSQL](docs/de/databases.md) ist möglich.
   Freiwillig: Ohne Datenordner schreibt smartspk nichts. Siehe
   [Ablage](docs/de/storage.md).
 - **Uploads:** aus einer CI, mit `make publish` von spksrc oder mit curl, mit Tokens,
@@ -138,7 +139,7 @@ dazu gibt es ein Container-Image. Jede Datei trägt eine Attestierung, die den
 Workflow und den Commit nennt, aus dem sie gebaut wurde:
 
 ```sh
-gh attestation verify smartspk_0.7.0_linux_amd64 --repo SoulInfernoDE/smartspk
+gh attestation verify smartspk_0.8.0_linux_amd64 --repo SoulInfernoDE/smartspk
 ```
 
 Das braucht eine neuere Version von `gh`; die 2.45 aus Ubuntu 24.04 kennt den
@@ -150,7 +151,7 @@ Befehlszeile:
 
 ```sh
 docker run --read-only --cap-drop ALL -p 127.0.0.1:8085:8080 \
-  -v "$PWD/packages:/packages:ro" ghcr.io/soulinfernode/smartspk:0.7.0 \
+  -v "$PWD/packages:/packages:ro" ghcr.io/soulinfernode/smartspk:0.8.0 \
   serve /packages --listen 0.0.0.0:8080 --public --public-url http://127.0.0.1:8085
 ```
 

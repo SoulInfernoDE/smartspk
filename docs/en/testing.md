@@ -2,12 +2,12 @@
 
 [Deutsch](../de/testing.md)
 
-State of version 0.7.0. Honest about the gaps, so that you can decide whether it
+State of version 0.8.0. Honest about the gaps, so that you can decide whether it
 is enough for you.
 
 ## Automatic tests
 
-More than 270 tests run on every change, on amd64 and arm64, with Landlock and the system
+More than 320 tests run on every change, on amd64 and arm64, with Landlock and the system
 call filter required: unit tests, a corpus of 67 good and broken
 packages, property tests with damaged and random input, tests of the finished
 program over TCP, Unix sockets and socket activation, and the MCP server over
@@ -44,6 +44,11 @@ Statements of a CI are forged in every way that is known for them, and every sin
 an identity names is changed. A real attestation is examined with every single character
 of its log entry and checkpoint changed, and with parts missing. MCP over the network is
 asked by strangers, with foreign tokens, under foreign names and by web pages.
+
+SQLite and PostgreSQL pass the same tests, also against somebody who talks to the database
+directly. PostgreSQL is tried in versions 15 to 19: with several at the same time, lost
+connections, restarts, databases under a wrong name, languages that compare differently,
+and somebody in between who wants to read along. Moving is interrupted at many points.
 
 ## Tried by hand
 

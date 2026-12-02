@@ -11,7 +11,7 @@ use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension as _, Transac
 
 use crate::{
     Attestation, Channel, Database, DbError, Download, Draft, Event, Feed, Identity, Imported, Key,
-    Release, Seen, Source, Stamp, Token, Waiting,
+    Release, Seen, Snapshot, Source, Stamp, Token, Waiting, check_chain,
 };
 
 /// Name of the file in the data folder.
@@ -266,6 +266,10 @@ const STEPS: &[&str] = &[
                     AND attestation.sha256 = NEW.sha256
             )
         BEGIN SELECT RAISE(ABORT, 'the attestation is missing'); END;
+",
+    "
+    CREATE TRIGGER feed_is_fixed BEFORE UPDATE ON feed
+        BEGIN SELECT RAISE(ABORT, 'feeds are never changed'); END;
 ",
 ];
 
@@ -565,6 +569,178 @@ fn insert_token(db: &Connection, token: &Token) -> Result<(), DbError> {
     Ok(())
 }
 
+fn insert_waiting(db: &Connection, waiting: &Waiting, record: &[u8]) -> Result<(), DbError> {
+    let what = (
+        waiting.package.as_str(),
+        waiting.version.as_str(),
+        waiting.archs.as_slice(),
+    );
+    taken(db, "release_arch", what)?;
+    taken(db, "waiting_arch", what)?;
+    db.execute(
+        "INSERT INTO waiting
+         (package, version, sha256, size, uploaded, token, record, channel)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        (
+            &waiting.package,
+            &waiting.version,
+            &waiting.sha256,
+            waiting.size.cast_signed(),
+            waiting.uploaded,
+            &waiting.token,
+            record,
+            waiting.channel.name(),
+        ),
+    )?;
+    let id = db.last_insert_rowid();
+    for arch in &waiting.archs {
+        db.execute(
+            "INSERT INTO waiting_arch (waiting, package, version, arch)
+             VALUES (?1, ?2, ?3, ?4)",
+            (id, &waiting.package, &waiting.version, arch),
+        )?;
+    }
+    Ok(())
+}
+
+fn insert_key(db: &Connection, key: &Key) -> Result<(), DbError> {
+    let used: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM feed_key WHERE feed = ?1 AND name = ?2)",
+        (&key.feed, &key.name),
+        |row| row.get(0),
+    )?;
+    if used {
+        return Err(DbError::NameTaken);
+    }
+    db.execute(
+        "INSERT INTO feed_key (feed, name, hash, networks, created, expires, revoked)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        (
+            &key.feed,
+            &key.name,
+            &key.hash,
+            key.networks.join(" "),
+            key.created,
+            key.expires,
+            key.revoked,
+        ),
+    )?;
+    Ok(())
+}
+
+fn insert_source(db: &Connection, source: &Source) -> Result<(), DbError> {
+    let used: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM source WHERE name = ?1)",
+        [&source.name],
+        |row| row.get(0),
+    )?;
+    if used {
+        return Err(DbError::NameTaken);
+    }
+    db.execute(
+        "INSERT INTO source VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        (
+            &source.name,
+            &source.kind,
+            &source.base,
+            &source.repository,
+            &source.pattern,
+            &source.prereleases,
+            source.newest,
+            source.networks.join(" "),
+            source.removed,
+        ),
+    )?;
+    Ok(())
+}
+
+fn insert_identity(db: &Connection, identity: &Identity) -> Result<(), DbError> {
+    let used: bool = db.query_row(
+        "SELECT EXISTS (SELECT 1 FROM identity WHERE name = ?1)",
+        [&identity.name],
+        |row| row.get(0),
+    )?;
+    if used {
+        return Err(DbError::NameTaken);
+    }
+    db.execute(
+        "INSERT INTO identity VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        (
+            &identity.name,
+            &identity.kind,
+            &identity.issuer,
+            &identity.repository,
+            &identity.repository_id,
+            &identity.owner_id,
+            &identity.workflow,
+            &identity.reference,
+            &identity.environment,
+            identity.self_hosted,
+            identity.public,
+            identity.networks.join(" "),
+            identity.removed,
+        ),
+    )?;
+    Ok(())
+}
+
+fn insert_attestation(db: &Connection, one: &Attestation) -> Result<usize, DbError> {
+    Ok(db.execute(
+        "INSERT INTO attestation
+             (sha256, identity, repository, commit_id, reference, run, bundle, time)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT (sha256, identity) DO NOTHING",
+        (
+            &one.sha256,
+            &one.identity,
+            &one.repository,
+            &one.commit,
+            &one.reference,
+            &one.run,
+            &one.bundle,
+            one.time,
+        ),
+    )?)
+}
+
+fn insert_import(db: &Connection, one: &Imported) -> Result<usize, DbError> {
+    Ok(db.execute(
+        "INSERT OR IGNORE INTO imported (source, asset, name, outcome, time)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        (&one.source, &one.asset, &one.name, &one.outcome, one.time),
+    )?)
+}
+
+fn insert_download(db: &Connection, one: &Download) -> Result<(), DbError> {
+    db.execute(
+        "INSERT INTO download VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+         ON CONFLICT DO UPDATE SET count = min(count + excluded.count, ?8)",
+        (
+            one.day,
+            &one.package,
+            &one.version,
+            &one.platform,
+            &one.dsm,
+            &one.kind,
+            i64::try_from(one.count).unwrap_or(i64::MAX).min(MOST),
+            MOST,
+        ),
+    )?;
+    Ok(())
+}
+
+const MOST: i64 = 1_000_000_000_000;
+
+fn imported_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<Imported> {
+    Ok(Imported {
+        source: row.get(0)?,
+        asset: row.get(1)?,
+        name: row.get(2)?,
+        outcome: row.get(3)?,
+        time: row.get(4)?,
+    })
+}
+
 fn words(text: &str) -> Vec<String> {
     text.split_whitespace().map(str::to_owned).collect()
 }
@@ -791,36 +967,7 @@ impl Database for Sqlite {
 
     fn hold(&mut self, waiting: &Waiting, record: &[u8], draft: &Draft) -> Result<(), DbError> {
         self.write(|db| {
-            let what = (
-                waiting.package.as_str(),
-                waiting.version.as_str(),
-                waiting.archs.as_slice(),
-            );
-            taken(db, "release_arch", what)?;
-            taken(db, "waiting_arch", what)?;
-            db.execute(
-                "INSERT INTO waiting
-                 (package, version, sha256, size, uploaded, token, record, channel)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                (
-                    &waiting.package,
-                    &waiting.version,
-                    &waiting.sha256,
-                    waiting.size.cast_signed(),
-                    waiting.uploaded,
-                    &waiting.token,
-                    record,
-                    waiting.channel.name(),
-                ),
-            )?;
-            let id = db.last_insert_rowid();
-            for arch in &waiting.archs {
-                db.execute(
-                    "INSERT INTO waiting_arch (waiting, package, version, arch)
-                     VALUES (?1, ?2, ?3, ?4)",
-                    (id, &waiting.package, &waiting.version, arch),
-                )?;
-            }
+            insert_waiting(db, waiting, record)?;
             append(db, draft)
         })
     }
@@ -943,27 +1090,7 @@ impl Database for Sqlite {
 
     fn add_key(&mut self, key: &Key, draft: &Draft) -> Result<(), DbError> {
         self.write(|db| {
-            let used: bool = db.query_row(
-                "SELECT EXISTS (SELECT 1 FROM feed_key WHERE feed = ?1 AND name = ?2)",
-                (&key.feed, &key.name),
-                |row| row.get(0),
-            )?;
-            if used {
-                return Err(DbError::NameTaken);
-            }
-            db.execute(
-                "INSERT INTO feed_key (feed, name, hash, networks, created, expires, revoked)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                (
-                    &key.feed,
-                    &key.name,
-                    &key.hash,
-                    key.networks.join(" "),
-                    key.created,
-                    key.expires,
-                    key.revoked,
-                ),
-            )?;
+            insert_key(db, key)?;
             append(db, draft)
         })
     }
@@ -992,29 +1119,8 @@ impl Database for Sqlite {
 
     fn add_source(&mut self, source: &Source, token: &Token, draft: &Draft) -> Result<(), DbError> {
         self.write(|db| {
-            let used: bool = db.query_row(
-                "SELECT EXISTS (SELECT 1 FROM source WHERE name = ?1)",
-                [&source.name],
-                |row| row.get(0),
-            )?;
-            if used {
-                return Err(DbError::NameTaken);
-            }
+            insert_source(db, source)?;
             insert_token(db, token)?;
-            db.execute(
-                "INSERT INTO source VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                (
-                    &source.name,
-                    &source.kind,
-                    &source.base,
-                    &source.repository,
-                    &source.pattern,
-                    &source.prereleases,
-                    source.newest,
-                    source.networks.join(" "),
-                    source.removed,
-                ),
-            )?;
             append(db, draft)
         })
     }
@@ -1061,33 +1167,8 @@ impl Database for Sqlite {
         draft: &Draft,
     ) -> Result<(), DbError> {
         self.write(|db| {
-            let used: bool = db.query_row(
-                "SELECT EXISTS (SELECT 1 FROM identity WHERE name = ?1)",
-                [&identity.name],
-                |row| row.get(0),
-            )?;
-            if used {
-                return Err(DbError::NameTaken);
-            }
+            insert_identity(db, identity)?;
             insert_token(db, token)?;
-            db.execute(
-                "INSERT INTO identity VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-                (
-                    &identity.name,
-                    &identity.kind,
-                    &identity.issuer,
-                    &identity.repository,
-                    &identity.repository_id,
-                    &identity.owner_id,
-                    &identity.workflow,
-                    &identity.reference,
-                    &identity.environment,
-                    identity.self_hosted,
-                    identity.public,
-                    identity.networks.join(" "),
-                    identity.removed,
-                ),
-            )?;
             append(db, draft)
         })
     }
@@ -1169,23 +1250,7 @@ impl Database for Sqlite {
 
     fn attest(&mut self, attestation: &Attestation, draft: &Draft) -> Result<(), DbError> {
         self.write(|db| {
-            let changed = db.execute(
-                "INSERT INTO attestation
-                     (sha256, identity, repository, commit_id, reference, run, bundle, time)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-                 ON CONFLICT (sha256, identity) DO NOTHING",
-                (
-                    &attestation.sha256,
-                    &attestation.identity,
-                    &attestation.repository,
-                    &attestation.commit,
-                    &attestation.reference,
-                    &attestation.run,
-                    &attestation.bundle,
-                    attestation.time,
-                ),
-            )?;
-            if changed == 0 {
+            if insert_attestation(db, attestation)? == 0 {
                 return Ok(());
             }
             append(db, draft)
@@ -1225,30 +1290,14 @@ impl Database for Sqlite {
         let mut query = self.db.prepare(
             "SELECT source, asset, name, outcome, time FROM imported WHERE source = ?1 ORDER BY id",
         )?;
-        let rows = query.query_map([source], |row| {
-            Ok(Imported {
-                source: row.get(0)?,
-                asset: row.get(1)?,
-                name: row.get(2)?,
-                outcome: row.get(3)?,
-                time: row.get(4)?,
-            })
-        })?;
+        let rows = query.query_map([source], imported_of)?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
     fn remember_import(&mut self, one: &Imported) -> Result<(), DbError> {
-        self.write(|db| {
-            let added = db.execute(
-                "INSERT OR IGNORE INTO imported (source, asset, name, outcome, time)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                (&one.source, &one.asset, &one.name, &one.outcome, one.time),
-            )?;
-            if added == 1 {
-                Ok(())
-            } else {
-                Err(DbError::NameTaken)
-            }
+        self.write(|db| match insert_import(db, one)? {
+            1 => Ok(()),
+            _ => Err(DbError::NameTaken),
         })
     }
 
@@ -1264,20 +1313,8 @@ impl Database for Sqlite {
             return Ok(());
         }
         self.write(|db| {
-            let mut add = db.prepare(
-                "INSERT INTO download VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-                 ON CONFLICT DO UPDATE SET count = min(count + excluded.count, 1000000000000)",
-            )?;
             for one in downloads {
-                add.execute((
-                    one.day,
-                    &one.package,
-                    &one.version,
-                    &one.platform,
-                    &one.dsm,
-                    &one.kind,
-                    i64::try_from(one.count).unwrap_or(i64::MAX),
-                ))?;
+                insert_download(db, one)?;
             }
             db.execute("DELETE FROM download WHERE day < ?1", [oldest])?;
             Ok(())
@@ -1351,20 +1388,119 @@ impl Database for Sqlite {
         let (mut last, mut after) = (None, 0);
         loop {
             let events = self.events(after, 1000)?;
-            if events.is_empty() {
+            let Some(end) = events.last() else {
                 return Ok(());
-            }
-            for event in events {
-                let previous = last
-                    .as_ref()
-                    .map(|(seq, hash): &(i64, String)| (*seq, hash.as_str()));
-                if !event.follows(previous) {
-                    return Err(DbError::Damaged(format!("event {}", event.seq)));
-                }
-                after = event.seq;
-                last = Some((event.seq, event.hash));
-            }
+            };
+            after = end.seq;
+            check_chain(&mut last, &events)?;
         }
+    }
+
+    fn id(&mut self) -> Result<String, DbError> {
+        Ok(String::new())
+    }
+
+    fn dump(&mut self) -> Result<Snapshot, DbError> {
+        // Nobody changes anything while everything is read.
+        self.db.execute_batch("BEGIN IMMEDIATE")?;
+        let all = self.read_all();
+        self.db.execute_batch("ROLLBACK")?;
+        all
+    }
+
+    fn load(&mut self, all: &Snapshot) -> Result<(), DbError> {
+        self.write(|db| {
+            for table in [
+                "release", "waiting", "token", "feed", "source", "identity", "event", "download",
+                "demand",
+            ] {
+                let query = format!("SELECT EXISTS (SELECT 1 FROM {table})");
+                if db.query_row(&query, [], |row| row.get(0))? {
+                    return Err(DbError::NotEmpty);
+                }
+            }
+            for token in &all.tokens {
+                insert_token(db, token)?;
+            }
+            for identity in &all.identities {
+                insert_identity(db, identity)?;
+            }
+            for attestation in &all.attestations {
+                insert_attestation(db, attestation)?;
+            }
+            for (release, record) in &all.releases {
+                insert_release(db, release, record)?;
+            }
+            for (waiting, record) in &all.waiting {
+                insert_waiting(db, waiting, record)?;
+            }
+            for feed in &all.feeds {
+                db.execute("INSERT INTO feed VALUES (?1)", [&feed.name])?;
+                for package in &feed.packages {
+                    let sql = "INSERT INTO feed_package VALUES (?1, ?2)";
+                    db.execute(sql, (&feed.name, package))?;
+                }
+            }
+            for key in &all.keys {
+                insert_key(db, key)?;
+            }
+            for source in &all.sources {
+                insert_source(db, source)?;
+            }
+            for one in &all.imported {
+                insert_import(db, one)?;
+            }
+            // Only now: otherwise what was released before something was demanded
+            // would be refused.
+            for (package, identity) in &all.demands {
+                db.execute("INSERT INTO demand VALUES (?1, ?2)", (package, identity))?;
+            }
+            for one in &all.downloads {
+                insert_download(db, one)?;
+            }
+            for event in &all.events {
+                insert(db, event)?;
+            }
+            Ok(())
+        })
+    }
+}
+
+impl Sqlite {
+    fn read_all(&mut self) -> Result<Snapshot, DbError> {
+        let records = |db: &Connection, table: &str| -> Result<Vec<Vec<u8>>, DbError> {
+            let mut query = db.prepare(&format!("SELECT record FROM {table} ORDER BY id"))?;
+            let rows = query.query_map([], |row| row.get(0))?;
+            Ok(rows.collect::<Result<_, _>>()?)
+        };
+        let releases = self.releases()?;
+        let releases = releases.into_iter().zip(records(&self.db, "release")?);
+        let waiting = self.waiting()?;
+        let waiting = waiting.into_iter().zip(records(&self.db, "waiting")?);
+        let mut attestations = self.attestations(None)?;
+        for one in &mut attestations {
+            one.bundle = self.bundle(&one.sha256, &one.identity)?.unwrap_or_default();
+        }
+        let mut query = self
+            .db
+            .prepare("SELECT source, asset, name, outcome, time FROM imported ORDER BY id")?;
+        let imported = query.query_map([], imported_of)?;
+        let imported = imported.collect::<Result<_, _>>()?;
+        drop(query);
+        Ok(Snapshot {
+            releases: releases.collect(),
+            waiting: waiting.collect(),
+            attestations,
+            imported,
+            tokens: self.tokens()?,
+            identities: self.identities()?,
+            feeds: self.feeds()?,
+            keys: self.keys()?,
+            sources: self.sources()?,
+            demands: self.demands()?,
+            downloads: self.downloads(i64::MIN)?,
+            events: self.events(i64::MIN, usize::MAX)?,
+        })
     }
 }
 

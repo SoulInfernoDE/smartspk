@@ -24,9 +24,17 @@ jobs:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["127.0.0.1:5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
     env:
       # These machines offer all of this, so a test that skips itself is an error.
-      SMARTSPK_REQUIRE: landlock,seccomp,activation
+      SMARTSPK_REQUIRE: landlock,seccomp,activation,postgres
+      SMARTSPK_TEST_POSTGRES: 127.0.0.1:5432
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,6 +47,31 @@ jobs:
         run: cargo test -p smartspk --no-default-features --locked
       - name: Optimized build, as released
         run: cargo test --release -p smartspk --locked
+
+  databases:
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["15", "16", "17", "19"]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["127.0.0.1:5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+    env:
+      SMARTSPK_REQUIRE: postgres
+      SMARTSPK_TEST_POSTGRES: 127.0.0.1:5432
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test -p smartspk-db --locked
+      - run: cargo test -p smartspk --test server_database --locked
 
   oldest-rust:
     runs-on: ubuntu-24.04
@@ -99,7 +132,7 @@ jobs:
           for image in debian:12 debian:13 ubuntu:22.04 ubuntu:24.04; do
             packaging/try-deb.sh "$image" dist/*_amd64.deb corpus/ok.spk
           done
-          for version in 0.1.1 0.2.0 0.3.0 0.4.0 0.5.1 0.6.0; do
+          for version in 0.1.1 0.2.0 0.3.0 0.4.0 0.5.1 0.6.0 0.7.0; do
             gh release download "v$version" --repo "$GITHUB_REPOSITORY" --pattern '*_amd64.deb' --dir old
             packaging/try-deb.sh debian:13 dist/*_amd64.deb corpus/ok.spk "old/smartspk_${version}_amd64.deb"
           done

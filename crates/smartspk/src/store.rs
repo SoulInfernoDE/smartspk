@@ -31,14 +31,18 @@ fn open_storage(
         storage::prepare(&data)?
     } else {
         let data = std::fs::canonicalize(&data).map_err(|error| explain(&data, &error))?;
-        let database = data.join(smartspk_db::FILE);
-        std::fs::symlink_metadata(&database).map_err(|error| explain(&database, &error))?;
+        if smartspk::database::mark(&data)?.is_none() {
+            let database = data.join(smartspk_db::FILE);
+            std::fs::symlink_metadata(&database).map_err(|error| explain(&database, &error))?;
+        }
         storage::prepare(&data)?
     };
+    config.database.check_for_use()?;
+    let opener = smartspk::database::Opener::start(&config.database)?;
     let mut writable = write.to_vec();
     writable.push(data.clone());
     sandbox::enter_keeper(read, &writable);
-    Ok((Storage::open(&data)?, config))
+    Ok((Storage::open_with(&data, &opener)?, config))
 }
 
 pub(crate) fn add(args: &ArgMatches) -> Result<ExitCode, String> {
@@ -1166,5 +1170,34 @@ pub(crate) fn demand(args: &ArgMatches, wanted: bool) -> Result<ExitCode, String
         None => t!("attest-waived", package = package),
     };
     print(|out| writeln!(out, "✓ {text}"))?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Moves everything into the database another configuration names.
+pub(crate) fn move_database(args: &ArgMatches) -> Result<ExitCode, String> {
+    use smartspk::database::{self, Opener};
+    let mut config = load_config(args)?.unwrap_or_default();
+    take_data(args, &mut config);
+    let data = config.data.clone().ok_or_else(|| t!("data-missing"))?;
+    let data = std::fs::canonicalize(&data).map_err(|error| explain(&data, &error))?;
+    let path = args.get_one::<PathBuf>("to").cloned().unwrap_or_default();
+    let target = Config::load(&path)?;
+    config.database.check_for_use()?;
+    target.database.check_for_use()?;
+    let data = storage::prepare(&data)?;
+    let from = Opener::start(&config.database)?;
+    let to = Opener::start(&target.database)?;
+    sandbox::enter_keeper(&[], std::slice::from_ref(&data));
+    let moved = database::relocate(&data, &from, &to)?;
+    storage::announce(&data)?;
+    let text = t!(
+        "database-moved",
+        releases = moved.releases,
+        events = moved.events
+    );
+    print(|out| {
+        writeln!(out, "✓ {text}")?;
+        writeln!(out, "! {}", t!("database-moved-next"))
+    })?;
     Ok(ExitCode::SUCCESS)
 }

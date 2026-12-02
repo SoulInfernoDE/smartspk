@@ -124,6 +124,13 @@ pub fn enter_fetch() -> Sandbox {
     }
 }
 
+/// For the process that connects to a database server: like the one that asks other
+/// servers. `host` may be the folder of a Unix socket.
+pub fn enter_link(host: &str) -> Sandbox {
+    let _ = host;
+    enter_fetch()
+}
+
 /// For the process that examines a package: only what is already open.
 pub fn enter_check() -> Sandbox {
     Sandbox {

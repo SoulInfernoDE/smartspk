@@ -82,4 +82,5 @@ nur im Speicher. Sie nennen weder Pakete noch Clients.
 | `smartspk_packages_offered`, `smartspk_packages_refused` | Pakete und abgelehnte Dateien |
 | `smartspk_refreshes_total`, `smartspk_failed_refreshes_total` | Wie oft Pakete gelesen wurden |
 | `smartspk_ready`, `smartspk_keeper_up` | 1, wenn alles läuft |
+| `smartspk_database_up` | 1, wenn die Datenbank erreichbar ist |
 | `smartspk_uptime_seconds`, `smartspk_info` | Seit wann und welche Version |

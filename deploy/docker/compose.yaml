@@ -1,7 +1,7 @@
 # smartspk behind a reverse proxy that terminates HTTPS.
 services:
   smartspk:
-    image: ghcr.io/soulinfernode/smartspk:0.7.0
+    image: ghcr.io/soulinfernode/smartspk:0.8.0
     restart: unless-stopped
     # Only a proxy on this machine can connect. Remove "127.0.0.1:" if the proxy
     # runs on another one.

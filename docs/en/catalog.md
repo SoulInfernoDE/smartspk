@@ -80,4 +80,5 @@ name neither packages nor clients.
 | `smartspk_packages_offered`, `smartspk_packages_refused` | Packages and refused files |
 | `smartspk_refreshes_total`, `smartspk_failed_refreshes_total` | How often packages were read |
 | `smartspk_ready`, `smartspk_keeper_up` | 1 if everything runs |
+| `smartspk_database_up` | 1 if the database can be reached |
 | `smartspk_uptime_seconds`, `smartspk_info` | Since when, and which version |

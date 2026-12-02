@@ -91,7 +91,7 @@ impl Server {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(20);
+        let deadline = Instant::now() + Duration::from_secs(60);
         while TcpStream::connect(address).is_err()
             || !get(address, "/healthz", "").0.contains(" 200 ")
         {

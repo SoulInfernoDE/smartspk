@@ -35,6 +35,9 @@ use crate::view::{self, Link, View};
 use crate::watch::Watcher;
 use crate::{feed, i18n, t, web};
 
+/// Until a database that cannot be reached is asked again.
+const AWAY: Duration = Duration::from_secs(30);
+
 /// Memory for prepared answers. Different devices are few, so this is plenty.
 const MAX_CACHED_BYTES: usize = 8 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -187,6 +190,15 @@ impl App {
                 )
             );
         }
+        if current.ready && current.catalog.current != next.current {
+            if next.current {
+                tracing::info!("{}", t!("database-back"));
+            } else {
+                tracing::error!("{}", t!("database-away"));
+            }
+        } else if !current.ready && !next.current {
+            tracing::error!("{}", t!("database-away"));
+        }
         for rejected in &next.rejected {
             let known = current
                 .catalog
@@ -235,7 +247,11 @@ impl App {
             // Folders that appeared before they were watched may hold files already.
             let missed = watcher.follow(&folders);
             if !missed {
-                let time = poll.or(watcher.fallback());
+                let mut time = poll.or(watcher.fallback());
+                // Nobody reports that the database is back.
+                if !self.published().catalog.current {
+                    time = Some(time.map_or(AWAY, |time| time.min(AWAY)));
+                }
                 tokio::select! {
                     () = watcher.changed() => {}
                     () = self.rescan.notified() => {}
@@ -531,6 +547,7 @@ async fn metrics(State(app): State<Arc<App>>, Extension(peer): Extension<Peer>) 
     let keeper = !app.lost.load(Ordering::Relaxed);
     let now = Now {
         offered: published.catalog.packages.len(),
+        current: published.catalog.current,
         refused: published.catalog.rejected.len(),
         ready: published.ready && keeper,
         keeper,

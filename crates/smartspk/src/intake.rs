@@ -66,6 +66,8 @@ pub enum Denial {
     Invalid(String),
     TooLarge,
     Full,
+    /// The database cannot be reached at the moment.
+    Away(String),
     Failed(String),
 }
 
@@ -429,7 +431,11 @@ impl Desk {
     }
 
     fn failed(&self, error: &smartspk_db::DbError) -> Denial {
-        Denial::Failed(self.storage.explain(error))
+        let text = self.storage.explain(error);
+        match error {
+            smartspk_db::DbError::Away(_) | smartspk_db::DbError::Busy => Denial::Away(text),
+            _ => Denial::Failed(text),
+        }
     }
 
     /// Who shows a statement of a CI is taken for the token of the identity it fits.

@@ -26,6 +26,7 @@ and must not be inside the folder with packages. smartspk refuses anything else.
 | `smartspk feed` | Manages private feeds and their keys |
 | `smartspk source` | Manages other servers whose releases are taken over, see [Sources](sources.md) |
 | `smartspk stats` | Shows how often packages were downloaded, see [Statistics](catalog.md) |
+| `smartspk move-database` | Moves everything into another database, see [Databases](databases.md) |
 | `smartspk identity` | Manages trusted workflows, see [Workflows](identities.md) |
 | `smartspk attest` | Manages attestations, see [Workflows](identities.md) |
 | `smartspk token` | Manages tokens for uploads |

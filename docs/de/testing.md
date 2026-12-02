@@ -2,12 +2,12 @@
 
 [English](../en/testing.md)
 
-Stand von Version 0.7.0. Die Lücken stehen offen da, damit jeder entscheiden
+Stand von Version 0.8.0. Die Lücken stehen offen da, damit jeder entscheiden
 kann, ob es für den eigenen Zweck reicht.
 
 ## Automatische Tests
 
-Bei jeder Änderung laufen mehr als 270 Tests, auf amd64 und arm64, Landlock und
+Bei jeder Änderung laufen mehr als 320 Tests, auf amd64 und arm64, Landlock und
 Systemaufruf-Filter sind dabei Pflicht: Unit-Tests, ein Korpus aus 67 guten und
 kaputten Paketen, Property-Tests mit beschädigten und zufälligen Eingaben, Tests
 des fertigen Programms über TCP, Unix-Sockets und Socket-Aktivierung und der
@@ -47,6 +47,12 @@ einer Identität wird verändert. Eine echte Attestierung wird mit jedem einzeln
 veränderten Zeichen ihres Protokolleintrags und Checkpoints geprüft und mit fehlenden
 Teilen. MCP über das Netz fragen Fremde, mit fremden Tokens, unter fremden Namen und von
 Webseiten aus.
+
+SQLite und PostgreSQL bestehen dieselben Tests, auch gegen jemanden, der direkt mit der
+Datenbank spricht. PostgreSQL wird in den Versionen 15 bis 19 ausprobiert: mit mehreren
+gleichzeitig, verlorenen Verbindungen, Neustarts, Datenbanken unter falschem Namen, Sprachen,
+die anders vergleichen, und jemandem dazwischen, der mitlesen will. Der Umzug wird an vielen
+Stellen unterbrochen.
 
 ## Von Hand ausprobiert
 

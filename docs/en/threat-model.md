@@ -3,7 +3,7 @@
 [Deutsch](../de/threat-model.md)
 
 What smartspk protects, against whom, and where the protection ends. Failures
-without an attacker are in the [FMEA](fmea.md). Written for version 0.7; it is
+without an attacker are in the [FMEA](fmea.md). Written for version 0.8; it is
 reviewed before every minor version.
 
 ## What is worth protecting
@@ -43,6 +43,9 @@ whoever may write to the folder or, as its owner, to the data folder.
 | Spoofing | Forged statement of a CI, or one for somebody else | Issuer, recipient, numbers of repository and owner, workflow, ref and environment are compared; only asymmetric keys from the named server; it may upload and nothing else |
 | Spoofing | Forged or foreign attestation | Examined completely in a process without rights, compared with an identity; the database refuses releases without one where it is required |
 | Spoofing | A stranger or a web page uses MCP over the network | Tokens that open nothing else, only the named address, no `Origin`; off by default, read-only |
+| Information disclosure | Somebody reads along between smartspk and its database, or pretends to be it | TLS with a certificate that is examined, without a way back; the identity of the database is checked with every connection |
+| Tampering | Another database under the same name, or the same folder with another configuration | The folder names its database; nothing is opened and nothing begun otherwise |
+| Denial of service | The database cannot be reached | What was known last is offered, with a checksum, also after a restart |
 | Information disclosure | Asking another server reaches something in one's own network | Only public addresses unless others are named, checked after the name was looked up and for every redirect |
 | Information disclosure | Access token of a source | Only to its own server over verified TLS, in a file of its own, in no backup |
 | Spoofing | Forged webhook | Signature with a secret per source; the content is not used |
@@ -62,6 +65,8 @@ whoever may write to the folder or, as its owner, to the data folder.
 
 - **SQLite is C code.** It is the only part that is not memory safe. It only sees
   values that were checked before, and its own file.
+- **Who owns the database server** can change everything in it, including the log. Only a
+  backup kept elsewhere reveals that.
 - **Who owns the data folder** can change everything in it, including the log. Only a
   backup kept elsewhere reveals that.
 - **Malicious but well-formed packages.** smartspk cannot recognize them.

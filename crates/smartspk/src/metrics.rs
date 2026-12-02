@@ -23,6 +23,8 @@ pub struct Metrics {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Now {
     pub offered: usize,
+    /// Whether the database can be reached.
+    pub current: bool,
     pub refused: usize,
     pub ready: bool,
     pub keeper: bool,
@@ -176,6 +178,12 @@ impl Metrics {
                 "gauge",
                 "1 if the process that notices changes runs.",
                 flag(now.keeper),
+            ),
+            (
+                "database_up",
+                "gauge",
+                "1 if the database can be reached.",
+                flag(now.current),
             ),
             (
                 "uptime_seconds",

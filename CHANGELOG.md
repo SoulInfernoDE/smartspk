@@ -7,6 +7,16 @@ patch versions only bring corrections.
 
 ## Unreleased
 
+## 0.8.0
+
+- PostgreSQL 15 to 19 instead of the file, if wanted: `[database]`. Encrypted over the
+  network, by a process of its own, with the same rules and the same tests as SQLite.
+- Packages are offered while the database cannot be reached, also after a restart.
+- `move-database` moves everything into another database and back, and compares it.
+- A data folder belongs to one database, and is not opened with another configuration.
+- Private feeds without keys cannot be renamed in the database directly any more.
+- New number `smartspk_database_up`.
+
 ## 0.7.0
 
 - Workflows of GitHub and Forgejo can upload without a stored secret: `identity`,

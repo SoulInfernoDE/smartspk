@@ -289,15 +289,15 @@ pub fn check_authority(pem: &str) -> Result<(), String> {
     roots(Some(pem)).map(|_| ())
 }
 
-fn tls(target: &Target) -> Result<rustls::ClientConfig, String> {
-    let roots = roots(target.authority.as_deref())?;
+/// Certificates are always examined.
+pub(crate) fn tls(authority: Option<&str>) -> Result<rustls::ClientConfig, String> {
+    let roots = roots(authority)?;
     let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let mut config = rustls::ClientConfig::builder_with_provider(provider)
+    let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|error| error.to_string())?
         .with_root_certificates(roots)
         .with_no_client_auth();
-    config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(config)
 }
 
@@ -340,7 +340,9 @@ async fn exchange(
     })
     .await?;
     let name = ServerName::try_from(host.clone()).map_err(|error| failed(&error))?;
-    let connector = TlsConnector::from(Arc::new(tls(target)?));
+    let mut config = tls(target.authority.as_deref())?;
+    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    let connector = TlsConnector::from(Arc::new(config));
     let stream = in_time(CONNECT, async {
         connector
             .connect(name, stream)
