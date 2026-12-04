@@ -18,7 +18,7 @@ cargo xtask fmea && cargo xtask languages && cargo xtask private
 ## Regeln
 
 - Kein `unsafe`, keine Panik im Produktivcode, keine neue Abhängigkeit ohne Grund.
-- Programmtexte gehören nach `crates/smartspk/locales`, nie in den Code.
+- Programmtexte gehören nach `crates/nasdepot/locales`, nie in den Code.
 - Eine neue Fehlermöglichkeit braucht eine Zeile in `docs/fmea.toml` und ihren
   Test im selben Pull Request. Danach `cargo xtask fmea --write` ausführen.
 - Eine neue Regel oder ein behobener Lesefehler braucht einen Fall in

@@ -49,10 +49,10 @@ jobs:
           --health-interval 2s --health-retries 60
     env:
       # These machines offer all of this, so a test that skips itself is an error.
-      SMARTSPK_REQUIRE: landlock,seccomp,activation,postgres,mariadb,mysql
-      SMARTSPK_TEST_POSTGRES: 127.0.0.1:5432
-      SMARTSPK_TEST_MARIADB: 127.0.0.1:3306
-      SMARTSPK_TEST_MYSQL: 127.0.0.1:3307
+      NASDEPOT_REQUIRE: landlock,seccomp,activation,postgres,mariadb,mysql
+      NASDEPOT_TEST_POSTGRES: 127.0.0.1:5432
+      NASDEPOT_TEST_MARIADB: 127.0.0.1:3306
+      NASDEPOT_TEST_MYSQL: 127.0.0.1:3307
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,9 +62,9 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features --locked
       - run: cargo test --workspace --features spk-format/testing --locked
       - name: Without MCP
-        run: cargo test -p smartspk --no-default-features --locked
+        run: cargo test -p nasdepot --no-default-features --locked
       - name: Optimized build, as released
-        run: cargo test --release -p smartspk --locked
+        run: cargo test --release -p nasdepot --locked
 
   # Every other version that is supported. The newest ones are in the job above.
   databases:
@@ -94,7 +94,7 @@ jobs:
           --health-cmd "${{ matrix.health }}"
           --health-interval 2s --health-retries 60
     env:
-      SMARTSPK_REQUIRE: ${{ matrix.kind }}
+      NASDEPOT_REQUIRE: ${{ matrix.kind }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,13 +104,13 @@ jobs:
           KIND: ${{ matrix.kind }}
         run: |
           case "$KIND" in
-            postgres) echo "SMARTSPK_TEST_POSTGRES=127.0.0.1:5432" ;;
-            mariadb) echo "SMARTSPK_TEST_MARIADB=127.0.0.1:3306" ;;
-            mysql) echo "SMARTSPK_TEST_MYSQL=127.0.0.1:3306" ;;
+            postgres) echo "NASDEPOT_TEST_POSTGRES=127.0.0.1:5432" ;;
+            mariadb) echo "NASDEPOT_TEST_MARIADB=127.0.0.1:3306" ;;
+            mysql) echo "NASDEPOT_TEST_MYSQL=127.0.0.1:3306" ;;
           esac >> "$GITHUB_ENV"
       - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - run: cargo test -p smartspk-db --locked
-      - run: cargo test -p smartspk --test server_database --locked
+      - run: cargo test -p nasdepot-db --locked
+      - run: cargo test -p nasdepot --test server_database --locked
 
   oldest-rust:
     runs-on: ubuntu-24.04
@@ -153,25 +153,26 @@ jobs:
       - run: rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-musl && rustup default stable
       # SQLite is C and is compiled in.
       - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends musl-tools
-      - run: cargo build --release --locked --target x86_64-unknown-linux-musl -p smartspk
+      - run: cargo build --release --locked --target x86_64-unknown-linux-musl -p nasdepot
         env:
           CC_x86_64_unknown_linux_musl: musl-gcc
       - name: Try the image
         run: |
-          install -Dm0755 target/x86_64-unknown-linux-musl/release/smartspk out/amd64/smartspk
+          install -Dm0755 target/x86_64-unknown-linux-musl/release/nasdepot out/amd64/nasdepot
           cargo xtask corpus corpus
-          docker build --build-arg TARGETARCH=amd64 --file deploy/docker/Dockerfile.release --tag smartspk:try .
-          packaging/try-image.sh smartspk:try corpus/ok.spk
+          docker build --build-arg TARGETARCH=amd64 --file deploy/docker/Dockerfile.release --tag nasdepot:try .
+          packaging/try-image.sh nasdepot:try corpus/ok.spk
       - name: Try the .deb
         env:
           GH_TOKEN: ${{ github.token }}
-          SMARTSPK_REQUIRE: landlock
+          NASDEPOT_REQUIRE: landlock
         run: |
-          packaging/build-deb.sh target/x86_64-unknown-linux-musl/release/smartspk amd64 dist
+          packaging/build-deb.sh target/x86_64-unknown-linux-musl/release/nasdepot amd64 dist
           for image in debian:12 debian:13 ubuntu:22.04 ubuntu:24.04; do
             packaging/try-deb.sh "$image" dist/*_amd64.deb corpus/ok.spk
           done
-          for version in 0.1.1 0.2.0 0.3.0 0.4.0 0.5.1 0.6.0 0.7.0 0.8.0; do
+          # Until 0.9 the program and its package were called smartspk.
+          for version in 0.1.1 0.2.0 0.3.0 0.4.0 0.5.1 0.6.0 0.7.0 0.8.0 0.9.0; do
             gh release download "v$version" --repo "$GITHUB_REPOSITORY" --pattern '*_amd64.deb' --dir old
             packaging/try-deb.sh debian:13 dist/*_amd64.deb corpus/ok.spk "old/smartspk_${version}_amd64.deb"
           done

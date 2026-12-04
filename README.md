@@ -1,8 +1,10 @@
-<h1 align="center">smartspk</h1>
+<h1 align="center">Smart NAS Depot</h1>
 
 <p align="center">
-  <img src="docs/logo.svg" width="128" alt="smartspk logo">
+  <img src="docs/logo.svg" width="128" alt="Smart NAS Depot logo">
 </p>
+
+<p align="center"><em>A package source and registry for .spk files. Formerly smartspk.</em></p>
 
 [Deutsch](README.de.md)
 
@@ -15,11 +17,13 @@ static binary, no database server, no scripts in the browser.
 packages for Synology DSM and want to check, approve and distribute them from
 their own server, publicly or privately. If your packages already live in
 Forgejo, Gitea or GitHub and you only want to show them in Package Center, you
-do not need smartspk; a read-only feed is enough.
+do not need Smart NAS Depot; a read-only feed is enough.
 
-> **Status: 0.8.** Checking packages, serving a folder, keeping packages in a storage
+> **Status: 0.10.** Checking packages, serving a folder, keeping packages in a storage
 > of their own, receiving uploads, taking over releases, channels, private feeds,
-> pages for browsers, workflows without secrets and attestations work. The rest follows in small steps, see the
+> pages for browsers, workflows without secrets, attestations and databases on a
+> server work. Until 0.9 the program was called smartspk; an update takes over
+> everything of it, see [Renamed](docs/en/renamed.md). The rest follows in small steps, see the
 > [roadmap](docs/en/roadmap.md). Until 1.0 anything may change between minor
 > versions. [What has been tested and what has not](docs/en/testing.md).
 
@@ -35,7 +39,7 @@ do not need smartspk; a read-only feed is enough.
 - **Storage:** keeps packages for good, with versions that can never be replaced,
   withdrawal, audit log, backup and restore. SQLite is built in, [PostgreSQL, MariaDB
   and MySQL](docs/en/databases.md) are possible. Optional: without
-  a data folder smartspk writes nothing. See [Storage](docs/en/storage.md).
+  a data folder Smart NAS Depot writes nothing. See [Storage](docs/en/storage.md).
 - **Uploads:** from a CI, with spksrc's `make publish` or with curl, with tokens that
   are limited to packages, rights, networks and time. Every upload waits until
   somebody else releases it. Off by default. See [Uploads](docs/en/uploads.md).
@@ -57,26 +61,26 @@ do not need smartspk; a read-only feed is enough.
 ## Checking packages
 
 ```sh
-smartspk lint mypackage.spk
-smartspk inspect mypackage.spk
-smartspk explain icon-size
-smartspk preview ./packages --arch r1000 --dsm 7.2-72806
+nasdepot lint mypackage.spk
+nasdepot inspect mypackage.spk
+nasdepot explain icon-size
+nasdepot preview ./packages --arch r1000 --dsm 7.2-72806
 ```
 
 `lint` ends with 1 if there are errors, `--strict` also for warnings. In GitHub
 or Forgejo Actions, `--format github` shows the findings as annotations:
 
 ```yaml
-- run: smartspk lint --strict --format github dist/*.spk
+- run: nasdepot lint --strict --format github dist/*.spk
 ```
 
 ## Serving a folder
 
 ```sh
-smartspk serve ./packages
+nasdepot serve ./packages
 ```
 
-By default only this machine can connect. To let devices in, smartspk wants two
+By default only this machine can connect. To let devices in, Smart NAS Depot wants two
 decisions: the address under which they reach it, and who may use it.
 
 ```toml
@@ -87,14 +91,14 @@ allow_from = ["192.0.2.0/24"]   # or: public = true
 ```
 
 ```sh
-smartspk doctor --config smartspk.toml
-smartspk serve --config smartspk.toml
+nasdepot doctor --config nasdepot.toml
+nasdepot serve --config nasdepot.toml
 ```
 
 Behind a proxy on the same machine, a Unix socket or systemd socket activation
 makes a port unnecessary, see [Sockets](docs/en/sockets.md). HTTPS is up to the
 proxy for now. Examples are in [deploy](deploy); all
-settings are in [smartspk.example.toml](smartspk.example.toml). In DSM, open
+settings are in [nasdepot.example.toml](nasdepot.example.toml). In DSM, open
 Package Center, then Settings, Package Sources, Add, and enter the address. DSM
 shows a notice for every package that is not from Synology; signing cannot
 change that.
@@ -106,10 +110,10 @@ recycle bins, are skipped.
 ## Keeping packages
 
 ```sh
-smartspk add demo.spk --data ./data
-smartspk yank demo 1.0-1 --data ./data
-smartspk backup /backup/smartspk --data ./data
-smartspk serve --data ./data
+nasdepot add demo.spk --data ./data
+nasdepot yank demo 1.0-1 --data ./data
+nasdepot backup /backup/nasdepot --data ./data
+nasdepot serve --data ./data
 ```
 
 A folder and the storage can be served together. What is promised, and how to
@@ -117,13 +121,13 @@ practice restoring a backup, is in [Storage](docs/en/storage.md).
 
 ## Easy on disks
 
-As long as nothing changes, smartspk neither reads nor writes anything on the
+As long as nothing changes, Smart NAS Depot neither reads nor writes anything on the
 disk, so drives can sleep. The system reports changes in the folder; lists and
 icons come from memory. After a change only the changed files are read. With
 a data folder that is also true after a restart: unchanged packages are not even
 opened. Without one, all packages are read once at every start. On network drives
 other machines' changes are not reported; set `rescan_seconds` or run
-`systemctl reload smartspk` after changes.
+`systemctl reload nasdepot` after changes.
 
 ## Installing
 
@@ -132,7 +136,7 @@ there is a container image. Every file carries an attestation that names the
 workflow and the commit it was built from:
 
 ```sh
-gh attestation verify smartspk_0.9.0_linux_amd64 --repo SoulInfernoDE/smartspk
+gh attestation verify nasdepot_0.10.0_linux_amd64 --repo SoulInfernoDE/synology-nas-depot
 ```
 
 This takes a recent version of `gh`; the 2.45 that Ubuntu 24.04 ships does not
@@ -143,16 +147,16 @@ as in [compose.yaml](deploy/docker/compose.yaml) or on the command line:
 
 ```sh
 docker run --read-only --cap-drop ALL -p 127.0.0.1:8085:8080 \
-  -v "$PWD/packages:/packages:ro" ghcr.io/soulinfernode/smartspk:0.9.0 \
+  -v "$PWD/packages:/packages:ro" ghcr.io/soulinfernode/nasdepot:0.10.0 \
   serve /packages --listen 0.0.0.0:8080 --public --public-url http://127.0.0.1:8085
 ```
 
-From source: `cargo build --release -p smartspk`. SQLite is compiled in, which
+From source: `cargo build --release -p nasdepot`. SQLite is compiled in, which
 takes a C compiler; no system library is needed.
 
 ## Security
 
-smartspk is built on the assumption that packages are hostile. Nothing is
+Smart NAS Depot is built on the assumption that packages are hostile. Nothing is
 unpacked or executed; the program contains no `unsafe` code of its own. On Linux
 it consists of separate processes with few rights each: the one that talks to the
 network cannot write, the one that writes has no network, and the one that reads
@@ -162,7 +166,7 @@ enforces. The
 [FMEA](docs/en/fmea.md) covers failures, and the CI refuses a release if a test
 the FMEA asks for is missing.
 
-**Passing the checks does not mean that a package is harmless.** smartspk is not
+**Passing the checks does not mean that a package is harmless.** Smart NAS Depot is not
 a virus scanner. Please report problems as described in [SECURITY](SECURITY.md).
 
 ## License
@@ -170,5 +174,5 @@ a virus scanner. Please report problems as described in [SECURITY](SECURITY.md).
 The program is licensed under [GPL-3.0-or-later](LICENSE), the library
 `spk-format` under MIT or Apache-2.0.
 
-smartspk is not affiliated with, endorsed or sponsored by Synology Inc.
+Smart NAS Depot is not affiliated with, endorsed or sponsored by Synology Inc.
 Synology and DSM are trademarks of Synology Inc.

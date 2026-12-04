@@ -13,9 +13,9 @@ What a device sees depends on the address it was given. Both need a data folder.
 | `canary` | `https://packages.example.com/canary/` | everything |
 
 ```sh
-smartspk add demo.spk --channel beta
-smartspk approve demo 2.0-1 --channel beta
-smartspk move demo 2.0-1 --channel stable
+nasdepot add demo.spk --channel beta
+nasdepot approve demo 2.0-1 --channel beta
+nasdepot move demo 2.0-1 --channel stable
 ```
 
 Whoever uploads proposes a channel (`POST /api/packages?channel=beta`), whoever
@@ -28,10 +28,10 @@ on which beta updates are switched on, in whatever channel they are.
 ## Withdrawing
 
 ```sh
-smartspk yank demo 2.0-1 --reason "loses data"
+nasdepot yank demo 2.0-1 --reason "loses data"
 ```
 
-The version leaves every list and every link at once. The reason is in `smartspk list`
+The version leaves every list and every link at once. The reason is in `nasdepot list`
 and in the log. Devices that have it keep it: DSM does not install an older version, so
 only a newer one helps them.
 
@@ -41,11 +41,11 @@ A package in a private feed is in no other list, whatever channel it is in, and 
 it is in the folder. Names that differ only in upper and lower case count as the same.
 
 ```sh
-smartspk feed create team
-smartspk feed add team demo
-smartspk feed key team nas-of-anna --from 192.0.2.0/24 --days 365
-smartspk feed list
-smartspk feed revoke team nas-of-anna
+nasdepot feed create team
+nasdepot feed add team demo
+nasdepot feed key team nas-of-anna --from 192.0.2.0/24 --days 365
+nasdepot feed list
+nasdepot feed revoke team nas-of-anna
 ```
 
 `feed key` prints the address to enter in Package Center, once. Give every device its
@@ -73,14 +73,14 @@ unless you add `--make-public`.
   and an answer that looks like any wrong address. A good key is never refused because of
   somebody else's wrong ones.
 - **Nothing is mixed up:** prepared answers are kept per channel and per key.
-- **smartspk logs no addresses.** Your proxy does. For nginx, this keeps the keys out:
+- **Smart NAS Depot logs no addresses.** Your proxy does. For nginx, this keeps the keys out:
 
 ```nginx
 map $request_uri $logged_uri {
     ~^/f/  "/f/...";
     default $request_uri;
 }
-log_format smartspk '$remote_addr [$time_local] "$request_method $logged_uri" $status';
+log_format nasdepot '$remote_addr [$time_local] "$request_method $logged_uri" $status';
 ```
 
 - **Backups contain the feeds and not the keys.** What is private stays so after a

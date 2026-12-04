@@ -16,8 +16,9 @@ interfaces may change between minor versions, with a note in the changelog.
 | 0.6 | Web catalog, statistics without personal data, metrics |
 | 0.7 | CI without stored secrets (OIDC), provenance, MCP over the network |
 | 0.8 | PostgreSQL; moving between databases |
-| **0.9** | MariaDB, MySQL |
-| 0.10 | Real devices, arm64, review by others, frozen interfaces |
+| 0.9 | MariaDB, MySQL |
+| **0.10** | New name: Smart NAS Depot |
+| 0.11 | Real devices, arm64, review by others, frozen interfaces |
 | 1.0.0-rc | Corrections only, at least four weeks |
 | **1.0.0** | Stable |
 

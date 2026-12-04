@@ -12,7 +12,7 @@ Uploads sind ab Werk aus. Sie brauchen einen Datenordner und eine https-Adresse,
 ein Token, der lesbar reist, ist ein gestohlener Token:
 
 ```toml
-data = "/var/lib/smartspk"
+data = "/var/lib/nasdepot"
 public_url = "https://packages.example.com"
 
 [uploads]
@@ -21,16 +21,16 @@ enabled = true
 # allow_from = ["192.0.2.0/24"]    # nur aus diesen Netzen
 ```
 
-Alle Einstellungen stehen in [smartspk.example.toml](../../smartspk.example.toml). Ein
+Alle Einstellungen stehen in [nasdepot.example.toml](../../nasdepot.example.toml). Ein
 Proxy davor muss große Anfragen durchlassen (nginx: `client_max_body_size`).
 
 ## Tokens
 
 ```sh
-smartspk token create ci --right upload --package demo --days 90
-smartspk token create chef --right release --package demo --from 192.0.2.7
-smartspk token list
-smartspk token revoke ci
+nasdepot token create ci --right upload --package demo --days 90
+nasdepot token create chef --right release --package demo --from 192.0.2.7
+nasdepot token list
+nasdepot token revoke ci
 ```
 
 | Recht | Erlaubt |
@@ -47,7 +47,7 @@ smartspk token revoke ci
   einem vorhandenen nur in Groß- und Kleinschreibung unterscheiden.
 - Jeder Token läuft ab, spätestens nach 366 Tagen, und lässt sich auf Netze beschränken.
 - Gespeichert wird nur ein Hash. Der Token wird einmal angezeigt und beginnt mit
-  `smartspk_`, damit Secret-Scanner ihn erkennen. Er ist nie Teil eines Backups: Ein
+  `nasdepot_`, damit Secret-Scanner ihn erkennen. Er ist nie Teil eines Backups: Ein
   widerrufener Token kommt mit einem alten nicht zurück.
 
 ## Hochladen
@@ -57,13 +57,13 @@ curl --fail-with-body --header @token-header.txt \
   --data-binary @demo.spk https://packages.example.com/api/packages
 ```
 
-`token-header.txt` enthält `Authorization: Bearer smartspk_…`. In GitHub Actions:
+`token-header.txt` enthält `Authorization: Bearer nasdepot_…`. In GitHub Actions:
 
 ```yaml
-- uses: SoulInfernoDE/smartspk/actions/upload@v0.9.0
+- uses: SoulInfernoDE/synology-nas-depot/actions/upload@v0.10.0
   with:
     url: https://packages.example.com
-    token: ${{ secrets.SMARTSPK_TOKEN }}
+    token: ${{ secrets.NASDEPOT_TOKEN }}
     files: dist/*.spk
 ```
 
@@ -72,7 +72,7 @@ Ganz ohne gespeichertes Geheimnis: siehe [Workflows](identities.md).
 Mit spksrc funktioniert `make publish` wie mit spkrepo:
 
 ```sh
-make publish PUBLISH_URL=https://packages.example.com/api PUBLISH_API_KEY=smartspk_…
+make publish PUBLISH_URL=https://packages.example.com/api PUBLISH_API_KEY=nasdepot_…
 ```
 
 spksrc prüft beim Veröffentlichen das Zertifikat des Servers nicht. Jemand dazwischen
@@ -93,10 +93,10 @@ beschränkt ist.
 ## Freigeben
 
 ```sh
-smartspk waiting
-smartspk lint /var/lib/smartspk/waiting/*.spk
-smartspk approve demo 1.0-1 --sha256 ab12…
-smartspk reject demo 1.0-1
+nasdepot waiting
+nasdepot lint /var/lib/nasdepot/waiting/*.spk
+nasdepot approve demo 1.0-1 --sha256 ab12…
+nasdepot reject demo 1.0-1
 ```
 
 Ausgeführt wird das als Besitzer des Datenordners, siehe [Ablage](storage.md). Über das
@@ -118,7 +118,7 @@ wurde, wurde nie jemandem angeboten, also ist seine Version wieder frei. Was nie
 freigibt, wird nach 30 Tagen weggeworfen.
 
 Ein Assistent kann ansehen, was wartet, ohne etwas freigeben zu können:
-`smartspk mcp --root /var/lib/smartspk/waiting`, siehe [MCP](mcp.md).
+`nasdepot mcp --root /var/lib/nasdepot/waiting`, siehe [MCP](mcp.md).
 
 ## Was schützt
 
@@ -126,7 +126,7 @@ Ein Assistent kann ansehen, was wartet, ohne etwas freigeben zu können:
   kein Netz hat, schlägt den Token bei jeder einzelnen Handlung nach. Wer den Server
   übernimmt, erreicht die Quarantäne nicht, kann aber Tokens sehen und benutzen, die in
   dieser Zeit durchkommen. Wer das ausschließen will, gibt lokal frei, mit
-  `smartspk approve`.
+  `nasdepot approve`.
 - **Grenzen** für falsche Tokens, Uploads je Stunde und Token, gleichzeitige Uploads,
   Wartendes, Gesamtgröße, freien Platz, Zeit und Geschwindigkeit. Sind sie erreicht,
   ruhen die Uploads, und Geräte merken nichts davon.

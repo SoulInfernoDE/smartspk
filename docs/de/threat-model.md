@@ -2,7 +2,7 @@
 
 [English](../en/threat-model.md)
 
-Was smartspk schützt, vor wem, und wo der Schutz endet. Fehler ohne Angreifer
+Was Smart NAS Depot schützt, vor wem, und wo der Schutz endet. Fehler ohne Angreifer
 stehen in der [FMEA](fmea.md). Geschrieben für Version 0.8; es wird vor jeder
 Minor-Version überprüft.
 
@@ -44,9 +44,9 @@ den Ordner oder, als dessen Besitzer, in den Datenordner schreiben darf.
 | Vortäuschung | Gefälschte Aussage einer CI oder eine für jemand anderen | Aussteller, Empfänger, Nummern von Repository und Besitzer, Workflow, Ref und Umgebung werden verglichen; nur asymmetrische Schlüssel vom genannten Server; sie darf hochladen und sonst nichts |
 | Vortäuschung | Gefälschte oder fremde Attestierung | Vollständig geprüft in einem Prozess ohne Rechte, mit einer Identität verglichen; die Datenbank lehnt Veröffentlichungen ohne sie ab, wo sie gefordert ist |
 | Vortäuschung | Ein Fremder oder eine Webseite benutzt MCP über das Netz | Tokens, die sonst nichts öffnen, nur die genannte Adresse, kein `Origin`; ab Werk aus, nur lesend |
-| Offenlegung | Jemand liest zwischen smartspk und seiner Datenbank mit oder gibt sich für sie aus | TLS mit geprüftem Zertifikat, ohne Rückweg; bei jeder Verbindung wird geprüft, ob es dieselbe Datenbank ist |
+| Offenlegung | Jemand liest zwischen Smart NAS Depot und seiner Datenbank mit oder gibt sich für sie aus | TLS mit geprüftem Zertifikat, ohne Rückweg; bei jeder Verbindung wird geprüft, ob es dieselbe Datenbank ist |
 | Offenlegung | Ein Server von MariaDB oder MySQL verlangt eine Datei, das Passwort im Klartext oder antwortet mehr als gefragt | Dateien und mehrere Anweisungen werden nicht verstanden; ein Passwort im Klartext nur über TLS oder einen Unix-Socket; mehr als eine Antwort beendet die Verbindung |
-| Manipulation | Jemand mit den Rechten von smartspk leert eine Tabelle von MariaDB oder MySQL auf einmal, an ihren Regeln vorbei | Das Konto braucht kein Recht, Tabellen zu entfernen, und ohne dieses kann niemand eine leeren |
+| Manipulation | Jemand mit den Rechten von Smart NAS Depot leert eine Tabelle von MariaDB oder MySQL auf einmal, an ihren Regeln vorbei | Das Konto braucht kein Recht, Tabellen zu entfernen, und ohne dieses kann niemand eine leeren |
 | Manipulation | Eine andere Datenbank unter demselben Namen oder derselbe Ordner mit anderer Konfiguration | Der Ordner nennt seine Datenbank; sonst wird nichts geöffnet und nichts begonnen |
 | Überlastung | Die Datenbank ist nicht erreichbar | Angeboten wird das zuletzt Bekannte, mit Prüfsumme, auch nach einem Neustart |
 | Offenlegung | Das Fragen eines anderen Servers erreicht etwas im eigenen Netz | Nur öffentliche Adressen, sofern keine anderen genannt sind, geprüft nach dem Nachschlagen des Namens und bei jeder Weiterleitung |
@@ -72,7 +72,7 @@ den Ordner oder, als dessen Besitzer, in den Datenordner schreiben darf.
   ein anderswo aufbewahrtes Backup verrät das.
 - **Wem der Datenordner gehört,** der kann alles darin ändern, auch das Protokoll. Nur
   ein anderswo aufbewahrtes Backup verrät das.
-- **Bösartige, aber wohlgeformte Pakete.** smartspk kann sie nicht erkennen.
+- **Bösartige, aber wohlgeformte Pakete.** Smart NAS Depot kann sie nicht erkennen.
 - **Was DSM tut.** DSM vergleicht Downloads mit der MD5-Summe in der Liste. Das
   erkennt Schäden, schützt aber nicht vor Angreifern.
 - **Andere Paketquellen auf demselben Gerät.** DSM nimmt die höchste Version eines
@@ -87,7 +87,7 @@ den Ordner oder, als dessen Besitzer, in den Datenordner schreiben darf.
   werden, entscheidet ein Mensch, der [Attestierungen](identities.md) fordern kann. Wer
   Repository und Workflow beherrscht, kann allerdings auch attestieren.
 - **Der Prozess, der andere Server fragt,** darf `/etc` lesen, weil das Nachschlagen von
-  Namen es braucht. Nichts Geheimes von smartspk liegt dort.
+  Namen es braucht. Nichts Geheimes von Smart NAS Depot liegt dort.
 - **Ein übernommener Server** sieht Tokens, die ihn durchlaufen, und kann sie benutzen.
   Aus der Quarantäne bekommt er nichts, und ohne Token nichts.
 - **Assistenten** können durch Texte in Paketen beeinflusst werden, siehe

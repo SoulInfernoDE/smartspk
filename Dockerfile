@@ -8,14 +8,14 @@ COPY Cargo.toml Cargo.lock clippy.toml ./
 COPY .cargo .cargo
 COPY crates crates
 COPY xtask xtask
-RUN cargo build --release --locked -p smartspk
+RUN cargo build --release --locked -p nasdepot
 
 FROM scratch
-COPY --from=build --chown=0:0 /src/target/release/smartspk /smartspk
+COPY --from=build --chown=0:0 /src/target/release/nasdepot /nasdepot
 USER 65532:65532
 EXPOSE 8080
-ENV SMARTSPK_CONFIG=/etc/smartspk/smartspk.toml
+ENV NASDEPOT_CONFIG=/etc/nasdepot/nasdepot.toml
 # No HEALTHCHECK: Docker writes to the disk for every single check. Whoever wants
 # one can set it, see deploy/docker/compose.yaml.
-ENTRYPOINT ["/smartspk"]
+ENTRYPOINT ["/nasdepot"]
 CMD ["serve", "/packages"]

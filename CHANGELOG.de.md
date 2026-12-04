@@ -7,6 +7,18 @@ Patch-Versionen bringen nur Korrekturen.
 
 ## Unveröffentlicht
 
+## 0.10.0
+
+- smartspk heißt jetzt Smart NAS Depot: der Befehl `nasdepot`, das Paket `nasdepot`,
+  das Image `ghcr.io/soulinfernode/nasdepot`, das Repository `synology-nas-depot`.
+  Siehe [Umbenannt](docs/de/renamed.md).
+- Ein Update übernimmt alles: Das Paket ersetzt smartspk und verschiebt dessen
+  Datenordner, Konfiguration und Einstellungen der Units; Datenordner und Datenbanken
+  bekommen beim ersten Start ihre neuen Namen; Tokens und Schlüssel von vorher bleiben
+  gültig; die alten Umgebungsvariablen gelten weiter; `smartspk` bleibt als Verweis.
+- Neue Tokens, Schlüssel, Kennzahlen, Sockets und Ressourcen von MCP tragen den neuen
+  Namen.
+
 ## 0.9.0
 
 - Auf Wunsch auch MariaDB 10.11 bis 12.3 und MySQL 8.4 und 9.7: `kind = "mariadb"` oder

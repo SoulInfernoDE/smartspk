@@ -18,7 +18,7 @@ cargo xtask fmea && cargo xtask languages && cargo xtask private
 ## Rules
 
 - No `unsafe`, no panics in production code, no new dependency without a reason.
-- Texts of the program belong into `crates/smartspk/locales`, never into code.
+- Texts of the program belong into `crates/nasdepot/locales`, never into code.
 - A new way to fail needs a row in `docs/fmea.toml` and its test in the same
   pull request. Afterwards run `cargo xtask fmea --write`.
 - A new rule or a fixed reader bug needs a case in `crates/spk-format/corpus`.

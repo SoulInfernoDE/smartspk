@@ -1,0 +1,15 @@
+# The container's port is only reachable through the mapping in compose.yaml,
+# but nasdepot cannot know that, so it wants a decision.
+listen = "0.0.0.0:8080"
+
+# Address under which devices reach the server.
+public_url = "https://packages.example.com"
+
+# Who may use it: either everyone ...
+public = true
+# ... or certain networks.
+# allow_from = ["192.0.2.0/24", "2001:db8::/32"]
+
+# The address the reverse proxy has from the container's point of view. Until it
+# is set, all devices share one rate limit.
+# trusted_proxies = ["192.0.2.1/32"]

@@ -13,7 +13,7 @@ since = "0.3.0"
 severity = 10
 before = { occurrence = 5, detection = 7 }
 after = { occurrence = 2, detection = 3 }
-tests = ["crates/smartspk/tests/uploads.rs::a_token_is_only_good_for_what_it_says", "crates/smartspk/tests/uploads.rs::an_upload_waits_until_somebody_else_releases_it", "crates/smartspk/tests/uploads.rs::an_expired_token_is_worthless", "crates/smartspk/src/token.rs::a_token_is_only_made_if_it_makes_sense", "crates/smartspk/src/token.rs::a_token_is_good_only_where_when_and_for_what_it_was_made"]
+tests = ["crates/nasdepot/tests/uploads.rs::a_token_is_only_good_for_what_it_says", "crates/nasdepot/tests/uploads.rs::an_upload_waits_until_somebody_else_releases_it", "crates/nasdepot/tests/uploads.rs::an_expired_token_is_worthless", "crates/nasdepot/src/token.rs::a_token_is_only_made_if_it_makes_sense", "crates/nasdepot/src/token.rs::a_token_is_good_only_where_when_and_for_what_it_was_made"]
 en = { failure = "Foreign SPK under a known package name", effect = "Malicious code on many devices", cause = "Stolen token", measure = "Tokens per package, with expiry and network; new versions wait for a release with another right; every upload is reported in the log" }
 de = { failure = "Fremdes SPK unter bekanntem Paketnamen", effect = "Schadcode auf vielen Geräten", cause = "Gestohlener Token", measure = "Token je Paket, mit Ablauf und Netz; neue Versionen warten auf Freigabe mit anderem Recht; jeder Upload steht im Log" }
 
@@ -23,7 +23,7 @@ since = "0.3.0"
 severity = 10
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 2, detection = 3 }
-tests = ["crates/smartspk/tests/uploads.rs::a_token_is_only_good_for_what_it_says", "crates/smartspk/src/token.rs::a_token_is_only_made_if_it_makes_sense"]
+tests = ["crates/nasdepot/tests/uploads.rs::a_token_is_only_good_for_what_it_says", "crates/nasdepot/src/token.rs::a_token_is_only_made_if_it_makes_sense"]
 en = { failure = "A new package name captures a foreign package", effect = "A device takes the wrong package as an update", cause = "Names can be chosen freely", measure = "Only the admin creates names; list of blocked names" }
 de = { failure = "Neuer Paketname kapert ein fremdes Paket", effect = "Gerät nimmt das falsche Paket als Aktualisierung", cause = "Namen frei wählbar", measure = "Namen legt nur der Admin an; Sperrliste" }
 
@@ -33,7 +33,7 @@ since = "0.2.0"
 severity = 9
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/storage.rs::a_version_is_never_replaced", "crates/smartspk-db/src/sqlite/tests.rs::releases_and_the_log_cannot_be_changed_even_directly", "crates/smartspk/tests/storage.rs::a_running_server_notices_what_is_stored_and_withdrawn"]
+tests = ["crates/nasdepot/tests/storage.rs::a_version_is_never_replaced", "crates/nasdepot-db/src/sqlite/tests.rs::releases_and_the_log_cannot_be_changed_even_directly", "crates/nasdepot/tests/storage.rs::a_running_server_notices_what_is_stored_and_withdrawn"]
 en = { failure = "An existing version is replaced", effect = "Same version, other content", cause = "Versions are not immutable", measure = "Unique in the database, file stored by SHA-256, withdrawal only" }
 de = { failure = "Vorhandene Version wird ersetzt", effect = "Gleiche Version, anderer Inhalt", cause = "Fehlende Unveränderlichkeit", measure = "Eindeutig in der Datenbank, Datei nach SHA-256, nur Zurückziehen" }
 
@@ -43,7 +43,7 @@ since = "0.2.0"
 severity = 7
 before = { occurrence = 5, detection = 4 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/storage.rs::an_interrupted_add_is_never_offered", "crates/smartspk/src/storage.rs::first_the_content_then_the_name_then_the_entry", "crates/smartspk/tests/storage.rs::packages_with_errors_are_not_stored"]
+tests = ["crates/nasdepot/tests/storage.rs::an_interrupted_add_is_never_offered", "crates/nasdepot/src/storage.rs::first_the_content_then_the_name_then_the_entry", "crates/nasdepot/tests/storage.rs::packages_with_errors_are_not_stored"]
 en = { failure = "An interrupted upload is offered", effect = "Installation fails", cause = "File visible before it is complete", measure = "Temporary file, fsync, atomic rename, then the database entry" }
 de = { failure = "Abgebrochener Upload wird angeboten", effect = "Installation schlägt fehl", cause = "Datei vor Abschluss sichtbar", measure = "Temporäre Datei, fsync, atomares Umbenennen, dann Datenbankeintrag" }
 
@@ -53,7 +53,7 @@ since = "0.3.0"
 severity = 7
 before = { occurrence = 6, detection = 4 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/uploads.rs::a_full_drive_stops_uploads_and_nothing_else", "crates/smartspk/tests/uploads.rs::uploads_are_limited_per_token", "crates/smartspk/tests/uploads.rs::what_nobody_wants_is_thrown_away_after_some_time"]
+tests = ["crates/nasdepot/tests/uploads.rs::a_full_drive_stops_uploads_and_nothing_else", "crates/nasdepot/tests/uploads.rs::uploads_are_limited_per_token", "crates/nasdepot/tests/uploads.rs::what_nobody_wants_is_thrown_away_after_some_time"]
 en = { failure = "The disk fills up", effect = "Service stops", cause = "No limits", measure = "Limits per token and in total, minimum free space, feed runs from memory" }
 de = { failure = "Platte läuft voll", effect = "Dienst steht", cause = "Keine Grenzen", measure = "Grenzen je Token und gesamt, Mindestplatz, Feed läuft aus dem RAM" }
 
@@ -63,7 +63,7 @@ since = "0.3.0"
 severity = 10
 before = { occurrence = 3, detection = 7 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/uploads.rs::only_what_was_examined_is_released", "crates/smartspk/tests/uploads.rs::an_interrupted_release_can_be_repeated", "crates/smartspk-db/src/sqlite/tests.rs::promoting_respects_releases"]
+tests = ["crates/nasdepot/tests/uploads.rs::only_what_was_examined_is_released", "crates/nasdepot/tests/uploads.rs::an_interrupted_release_can_be_repeated", "crates/nasdepot-db/src/sqlite/tests.rs::promoting_respects_releases"]
 en = { failure = "Something else is released than what was examined", effect = "Unchecked package on devices", cause = "File or entry changed while it was waiting", measure = "Decisions name the content by its SHA-256, which is calculated again before the release; entries cannot be changed" }
 de = { failure = "Freigegeben wird etwas anderes als das Geprüfte", effect = "Ungeprüftes Paket auf Geräten", cause = "Datei oder Eintrag in der Wartezeit verändert", measure = "Entscheidungen nennen den Inhalt mit SHA-256, die vor der Freigabe neu berechnet wird; Einträge sind unveränderlich" }
 
@@ -73,7 +73,7 @@ since = "0.3.0"
 severity = 10
 before = { occurrence = 3, detection = 7 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/uploads.rs::the_server_cannot_reach_what_is_waiting", "crates/smartspk/tests/uploads.rs::a_token_is_only_good_for_what_it_says", "crates/smartspk/src/intake.rs::the_keeper_believes_nobody"]
+tests = ["crates/nasdepot/tests/uploads.rs::the_server_cannot_reach_what_is_waiting", "crates/nasdepot/tests/uploads.rs::a_token_is_only_good_for_what_it_says", "crates/nasdepot/src/intake.rs::the_keeper_believes_nobody"]
 en = { failure = "The server process is taken over and releases packages", effect = "Malicious code on many devices", cause = "The process for the network decides by itself", measure = "The keeper looks up the token for every action; the quarantine is out of reach of the server" }
 de = { failure = "Der Serverprozess wird übernommen und gibt Pakete frei", effect = "Schadcode auf vielen Geräten", cause = "Der Prozess am Netz entscheidet selbst", measure = "Der Keeper schlägt den Token bei jeder Handlung nach; die Quarantäne ist für den Server unerreichbar" }
 
@@ -83,7 +83,7 @@ since = "0.3.0"
 severity = 6
 before = { occurrence = 5, detection = 5 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/uploads.rs::several_uploads_at_once_do_not_mix", "crates/smartspk/tests/uploads.rs::an_interrupted_upload_leaves_nothing", "crates/smartspk/tests/uploads.rs::large_packages_arrive_in_pieces_and_complete", "crates/smartspk/tests/uploads.rs::packages_with_errors_are_refused_with_a_reason"]
+tests = ["crates/nasdepot/tests/uploads.rs::several_uploads_at_once_do_not_mix", "crates/nasdepot/tests/uploads.rs::an_interrupted_upload_leaves_nothing", "crates/nasdepot/tests/uploads.rs::large_packages_arrive_in_pieces_and_complete", "crates/nasdepot/tests/uploads.rs::packages_with_errors_are_refused_with_a_reason"]
 en = { failure = "Slow, broken or simultaneous uploads disturb each other or the feed", effect = "No uploads, no updates", cause = "One connection for everything, no limits", measure = "A connection of its own between the processes, limits for time, speed and number, what is given up is removed" }
 de = { failure = "Langsame, abgebrochene oder gleichzeitige Uploads stören einander oder den Feed", effect = "Keine Uploads, keine Aktualisierungen", cause = "Eine Verbindung für alles, keine Grenzen", measure = "Eigene Verbindung zwischen den Prozessen, Grenzen für Zeit, Tempo und Anzahl, Aufgegebenes wird entfernt" }
 
@@ -97,7 +97,7 @@ since = "0.1.0"
 severity = 6
 before = { occurrence = 6, detection = 4 }
 after = { occurrence = 3, detection = 2 }
-tests = ["crates/spk-format/tests/robustness.rs::damaged_packages_never_panic", "crates/spk-format/tests/robustness.rs::random_bytes_never_panic", "crates/spk-format/tests/robustness.rs::limits_hold", "crates/spk-format/tests/robustness.rs::many_entries_are_read_in_reasonable_time", "crates/smartspk/src/check.rs::a_process_that_fails_hangs_or_lies_is_not_believed"]
+tests = ["crates/spk-format/tests/robustness.rs::damaged_packages_never_panic", "crates/spk-format/tests/robustness.rs::random_bytes_never_panic", "crates/spk-format/tests/robustness.rs::limits_hold", "crates/spk-format/tests/robustness.rs::many_entries_are_read_in_reasonable_time", "crates/nasdepot/src/check.rs::a_process_that_fails_hangs_or_lies_is_not_believed"]
 en = { failure = "The parser crashes or hangs", effect = "Checks stop", cause = "Manipulated archive", measure = "Own strict parser with limits, no unpacking, property tests; a process of its own with limits for memory and time" }
 de = { failure = "Parser stürzt ab oder hängt", effect = "Prüfungen stehen", cause = "Manipuliertes Archiv", measure = "Eigener strenger Parser mit Grenzen, kein Entpacken, Property-Tests; eigener Prozess mit Grenzen für Speicher und Zeit" }
 
@@ -107,7 +107,7 @@ since = "0.1.0"
 severity = 10
 before = { occurrence = 3, detection = 7 }
 after = { occurrence = 1, detection = 4 }
-tests = ["crates/smartspk/src/sandbox.rs::the_call_filter_forbids_writing_programs_and_connections", "crates/smartspk/src/sandbox.rs::the_file_sandbox_leaves_only_the_folder", "crates/smartspk/tests/program.rs::the_mcp_server_speaks_only_the_protocol_and_ends_with_its_client"]
+tests = ["crates/nasdepot/src/sandbox.rs::the_call_filter_forbids_writing_programs_and_connections", "crates/nasdepot/src/sandbox.rs::the_file_sandbox_leaves_only_the_folder", "crates/nasdepot/tests/program.rs::the_mcp_server_speaks_only_the_protocol_and_ends_with_its_client"]
 en = { failure = "The parser leads to code execution", effect = "Server taken over", cause = "Error in a library", measure = "No unsafe code of our own, no C parser, sandbox without writing, programs and network" }
 de = { failure = "Parser führt zu Codeausführung", effect = "Server übernommen", cause = "Fehler in einer Bibliothek", measure = "Kein eigenes unsafe, kein C-Parser, Sandbox ohne Schreiben, Programme und Netz" }
 
@@ -127,7 +127,7 @@ since = "0.6.0"
 severity = 9
 before = { occurrence = 5, detection = 8 }
 after = { occurrence = 2, detection = 4 }
-tests = ["crates/smartspk/tests/web.rs::every_package_page_says_what_the_check_is_not", "crates/smartspk/tests/web.rs::the_origin_is_kept_without_names"]
+tests = ["crates/nasdepot/tests/web.rs::every_package_page_says_what_the_check_is_not", "crates/nasdepot/tests/web.rs::the_origin_is_kept_without_names"]
 en = { failure = "The linter misses malicious code", effect = "Users trust wrongly", cause = "The linter is not a virus scanner", measure = "Clear wording on every page of a package and in the documentation, shown origin, waiting files can be scanned by any scanner before a release" }
 de = { failure = "Linter übersieht Schadcode", effect = "Nutzer vertrauen zu Unrecht", cause = "Der Linter ist kein Virenscanner", measure = "Klare Worte auf jeder Paketseite und in der Doku, gezeigte Herkunft, wartende Dateien lassen sich vor der Freigabe mit jedem Scanner prüfen" }
 
@@ -137,7 +137,7 @@ since = "0.1.0"
 severity = 6
 before = { occurrence = 5, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/spk-format/src/finding.rs::values_from_packages_cannot_disturb_a_terminal", "crates/smartspk/src/report.rs::a_package_cannot_inject_workflow_commands"]
+tests = ["crates/spk-format/src/finding.rs::values_from_packages_cannot_disturb_a_terminal", "crates/nasdepot/src/report.rs::a_package_cannot_inject_workflow_commands"]
 en = { failure = "Texts from a package control a terminal or a CI run", effect = "Misleading output, injected commands", cause = "Control characters, workflow commands", measure = "Every text from a package is made harmless before output" }
 de = { failure = "Texte aus einem Paket steuern Terminal oder CI", effect = "Irreführende Ausgabe, eingeschleuste Befehle", cause = "Steuerzeichen, Workflow-Befehle", measure = "Jeder Text aus einem Paket wird vor der Ausgabe entschärft" }
 
@@ -147,7 +147,7 @@ since = "0.2.0"
 severity = 10
 before = { occurrence = 3, detection = 7 }
 after = { occurrence = 1, detection = 3 }
-tests = ["crates/smartspk/src/sandbox.rs::the_check_process_can_open_nothing", "crates/smartspk/src/record.rs::manipulated_records_are_refused", "crates/smartspk/tests/storage.rs::both_processes_are_confined", "crates/smartspk/tests/storage.rs::the_check_process_has_no_rights_and_little_of_everything", "crates/smartspk/src/storage.rs::a_lying_check_process_stores_nothing"]
+tests = ["crates/nasdepot/src/sandbox.rs::the_check_process_can_open_nothing", "crates/nasdepot/src/record.rs::manipulated_records_are_refused", "crates/nasdepot/tests/storage.rs::both_processes_are_confined", "crates/nasdepot/tests/storage.rs::the_check_process_has_no_rights_and_little_of_everything", "crates/nasdepot/src/storage.rs::a_lying_check_process_stores_nothing"]
 en = { failure = "A package takes over the process that examines it", effect = "Access to files, network and other packages", cause = "Mistake in the reader or in a library", measure = "Process without any rights, its answer is checked again, the hash of stored packages is calculated independently" }
 de = { failure = "Ein Paket übernimmt den Prozess, der es prüft", effect = "Zugriff auf Dateien, Netz und andere Pakete", cause = "Fehler im Leser oder in einer Bibliothek", measure = "Prozess ohne jedes Recht, seine Antwort wird erneut geprüft, die Prüfsumme abgelegter Pakete unabhängig berechnet" }
 
@@ -171,7 +171,7 @@ since = "0.1.0"
 severity = 8
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/program.rs::changed_files_are_never_delivered_unchecked", "crates/smartspk/src/catalog.rs::a_half_copied_file_is_refused_until_it_is_complete", "crates/smartspk/src/catalog.rs::changed_files_are_read_again_and_unchanged_files_are_not"]
+tests = ["crates/nasdepot/tests/program.rs::changed_files_are_never_delivered_unchecked", "crates/nasdepot/src/catalog.rs::a_half_copied_file_is_refused_until_it_is_complete", "crates/nasdepot/src/catalog.rs::changed_files_are_read_again_and_unchanged_files_are_not"]
 en = { failure = "A file is delivered that was not checked", effect = "Installation fails or runs unchecked content", cause = "File changed after the check", measure = "Identity of the file is checked on every download and during it" }
 de = { failure = "Ungeprüfte Datei wird ausgeliefert", effect = "Installation scheitert oder ungeprüfter Inhalt läuft", cause = "Datei nach der Prüfung verändert", measure = "Identität der Datei wird bei jedem Download und währenddessen geprüft" }
 
@@ -181,7 +181,7 @@ since = "0.4.0"
 severity = 8
 before = { occurrence = 4, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/feeds.rs::a_withdrawn_version_disappears_everywhere", "crates/smartspk/tests/feeds.rs::a_channel_contains_everything_that_is_more_mature"]
+tests = ["crates/nasdepot/tests/feeds.rs::a_withdrawn_version_disappears_everywhere", "crates/nasdepot/tests/feeds.rs::a_channel_contains_everything_that_is_more_mature"]
 en = { failure = "A withdrawn version stays visible", effect = "A faulty package is still installed", cause = "Stale cached answers", measure = "Cached answers belong to one catalog, which is replaced as a whole" }
 de = { failure = "Zurückgezogene Version bleibt sichtbar", effect = "Fehlerhaftes Paket wird weiter installiert", cause = "Veraltete Antworten", measure = "Zwischengespeicherte Antworten gehören zu einem Katalog, der im Ganzen getauscht wird" }
 
@@ -191,7 +191,7 @@ since = "0.4.0"
 severity = 9
 before = { occurrence = 3, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/feeds.rs::a_private_package_is_only_in_its_feed", "crates/smartspk/tests/feeds.rs::prepared_answers_belong_to_one_audience", "crates/smartspk/tests/feeds.rs::a_private_server_tells_strangers_nothing", "crates/smartspk/src/view.rs::a_private_package_is_in_no_other_list"]
+tests = ["crates/nasdepot/tests/feeds.rs::a_private_package_is_only_in_its_feed", "crates/nasdepot/tests/feeds.rs::prepared_answers_belong_to_one_audience", "crates/nasdepot/tests/feeds.rs::a_private_server_tells_strangers_nothing", "crates/nasdepot/src/view.rs::a_private_package_is_in_no_other_list"]
 en = { failure = "A private package appears in a public feed", effect = "Data leak", cause = "Cache without the feed as key", measure = "Feed is part of every remembered answer and every signature; what is in a private feed is in no other list" }
 de = { failure = "Privates Paket in öffentlichem Feed", effect = "Datenabfluss", cause = "Cache ohne Feed als Schlüssel", measure = "Feed ist Teil jeder gemerkten Antwort und jeder Signatur; was in einem privaten Feed ist, steht in keiner anderen Liste" }
 
@@ -201,7 +201,7 @@ since = "0.4.0"
 severity = 7
 before = { occurrence = 5, detection = 6 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/feeds.rs::keys_are_in_no_log_and_nowhere_on_the_disk", "crates/smartspk/tests/feeds.rs::a_revoked_key_takes_its_links_with_it", "crates/smartspk/src/token.rs::keys_and_tokens_are_not_interchangeable"]
+tests = ["crates/nasdepot/tests/feeds.rs::keys_are_in_no_log_and_nowhere_on_the_disk", "crates/nasdepot/tests/feeds.rs::a_revoked_key_takes_its_links_with_it", "crates/nasdepot/src/token.rs::keys_and_tokens_are_not_interchangeable"]
 en = { failure = "A secret appears in logs", effect = "Access to a private feed", cause = "Full address logged", measure = "Addresses are not logged; links carry signatures instead of the key; several keys, revoked one by one" }
 de = { failure = "Geheimnis steht in Protokollen", effect = "Zugang zum privaten Feed", cause = "Adresse vollständig protokolliert", measure = "Gekürzte Pfade in Protokollen; mehrere Schlüssel, einzeln widerrufbar" }
 
@@ -211,7 +211,7 @@ since = "0.8.0"
 severity = 6
 before = { occurrence = 5, detection = 3 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/server_database.rs::packages_are_offered_without_the_database", "crates/smartspk/tests/server_database.rs::what_was_kept_is_not_believed_blindly"]
+tests = ["crates/nasdepot/tests/server_database.rs::packages_are_offered_without_the_database", "crates/nasdepot/tests/server_database.rs::what_was_kept_is_not_believed_blindly"]
 en = { failure = "No feed while the database is down", effect = "No updates", cause = "Feed depends on the database", measure = "Catalog in memory and as a checked file on disk" }
 de = { failure = "Kein Feed während Datenbankausfall", effect = "Keine Aktualisierungen", cause = "Feed hängt an der Datenbank", measure = "Katalog im RAM und als geprüfte Datei auf Platte" }
 
@@ -221,7 +221,7 @@ since = "0.1.0"
 severity = 7
 before = { occurrence = 4, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/src/catalog.rs::the_same_version_twice_is_not_offered_at_all"]
+tests = ["crates/nasdepot/src/catalog.rs::the_same_version_twice_is_not_offered_at_all"]
 en = { failure = "Two different files for the same version", effect = "It depends on chance which one is installed", cause = "File copied or replaced by mistake", measure = "Neither of them is offered, with a message naming both" }
 de = { failure = "Zwei verschiedene Dateien für dieselbe Version", effect = "Zufall entscheidet, welche installiert wird", cause = "Datei versehentlich kopiert oder ersetzt", measure = "Keine von beiden wird angeboten, mit Meldung beider Namen" }
 
@@ -231,7 +231,7 @@ since = "0.1.0"
 severity = 6
 before = { occurrence = 6, detection = 4 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/src/conn.rs::a_peer_that_does_not_read_is_dropped", "crates/smartspk/src/conn.rs::the_number_of_connections_is_limited_and_shutdown_is_clean", "crates/smartspk/src/server.rs::prepared_answers_stay_in_bounded_memory", "crates/smartspk/src/limiter.rs::memory_is_bounded_under_a_flood", "crates/smartspk/src/limiter.rs::refills_over_time_and_counts_every_client_alone"]
+tests = ["crates/nasdepot/src/conn.rs::a_peer_that_does_not_read_is_dropped", "crates/nasdepot/src/conn.rs::the_number_of_connections_is_limited_and_shutdown_is_clean", "crates/nasdepot/src/server.rs::prepared_answers_stay_in_bounded_memory", "crates/nasdepot/src/limiter.rs::memory_is_bounded_under_a_flood", "crates/nasdepot/src/limiter.rs::refills_over_time_and_counts_every_client_alone"]
 en = { failure = "Slow or numerous clients block the service", effect = "Outage", cause = "No limits", measure = "Limits for connections, requests, downloads, header and write time, memory" }
 de = { failure = "Langsame oder zahlreiche Clients blockieren den Dienst", effect = "Ausfall", cause = "Keine Grenzen", measure = "Grenzen für Verbindungen, Anfragen, Downloads, Kopf- und Schreibzeit, Speicher" }
 
@@ -241,7 +241,7 @@ since = "0.1.0"
 severity = 8
 before = { occurrence = 4, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/program.rs::requests_that_are_not_from_a_device", "crates/smartspk/src/web.rs::texts_cannot_become_markup", "crates/smartspk/src/feed.rs::renders_what_package_center_reads", "crates/spk-format/src/png.rs::reads_dimensions_and_refuses_polyglots"]
+tests = ["crates/nasdepot/tests/program.rs::requests_that_are_not_from_a_device", "crates/nasdepot/src/web.rs::texts_cannot_become_markup", "crates/nasdepot/src/feed.rs::renders_what_package_center_reads", "crates/spk-format/src/png.rs::reads_dimensions_and_refuses_polyglots"]
 en = { failure = "Content of a package runs in a browser", effect = "Foreign code in the browser or the DSM desktop", cause = "Description, link or icon not checked", measure = "Everything escaped, strict CSP without scripts, only http(s) links, checked PNG only" }
 de = { failure = "Inhalt eines Pakets läuft im Browser", effect = "Fremder Code im Browser oder DSM-Desktop", cause = "Beschreibung, Link oder Symbol ungeprüft", measure = "Alles maskiert, strikte CSP ohne Skripte, nur http(s)-Links, nur geprüfte PNG" }
 
@@ -251,7 +251,7 @@ since = "0.1.0"
 severity = 7
 before = { occurrence = 6, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/src/catalog.rs::deleted_files_in_a_recycle_bin_are_not_offered"]
+tests = ["crates/nasdepot/src/catalog.rs::deleted_files_in_a_recycle_bin_are_not_offered"]
 en = { failure = "Deleted packages are offered", effect = "A withdrawn package comes back", cause = "Recycle bins and snapshots lie in the folder", measure = "Folders starting with a dot, # or @ are skipped" }
 de = { failure = "Gelöschte Pakete werden angeboten", effect = "Ein zurückgezogenes Paket kehrt zurück", cause = "Papierkörbe und Schnappschüsse liegen im Ordner", measure = "Ordner, die mit Punkt, # oder @ beginnen, werden übersprungen" }
 
@@ -261,7 +261,7 @@ since = "0.4.0"
 severity = 9
 before = { occurrence = 4, detection = 7 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/feeds.rs::private_stays_private_after_a_restore", "crates/smartspk/src/backup.rs::a_backup_reads_back_exactly_what_was_written", "crates/smartspk/src/backup.rs::backups_of_earlier_versions_can_be_read"]
+tests = ["crates/nasdepot/tests/feeds.rs::private_stays_private_after_a_restore", "crates/nasdepot/src/backup.rs::a_backup_reads_back_exactly_what_was_written", "crates/nasdepot/src/backup.rs::backups_of_earlier_versions_can_be_read"]
 en = { failure = "A private package is public after a restore", effect = "Data leak", cause = "The backup does not contain the feeds", measure = "Feeds are part of the backup and are restored before the packages; keys are not part of it" }
 de = { failure = "Ein privates Paket ist nach dem Einspielen öffentlich", effect = "Datenleck", cause = "Das Backup enthält die Feeds nicht", measure = "Feeds gehören zum Backup und werden vor den Paketen eingespielt; Schlüssel gehören nicht dazu" }
 
@@ -271,7 +271,7 @@ since = "0.4.0"
 severity = 8
 before = { occurrence = 5, detection = 6 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/feeds.rs::nothing_becomes_public_by_accident", "crates/smartspk/tests/feeds.rs::a_private_server_tells_strangers_nothing"]
+tests = ["crates/nasdepot/tests/feeds.rs::nothing_becomes_public_by_accident", "crates/nasdepot/tests/feeds.rs::a_private_server_tells_strangers_nothing"]
 en = { failure = "A package becomes public by mistake", effect = "Data leak", cause = "Taken out of its feed, or forgotten", measure = "Leaving the last private feed takes a decision of its own; the main feed can be switched off" }
 de = { failure = "Ein Paket wird aus Versehen öffentlich", effect = "Datenleck", cause = "Aus dem Feed genommen oder vergessen", measure = "Das Verlassen des letzten privaten Feeds braucht eine eigene Entscheidung; der allgemeine Feed lässt sich ausschalten" }
 
@@ -281,7 +281,7 @@ since = "0.4.0"
 severity = 8
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/src/view.rs::a_link_works_only_for_its_package_its_key_and_its_time", "crates/smartspk/src/view.rs::the_signature_is_hmac_sha256", "crates/smartspk/tests/feeds.rs::keys_are_limited_to_networks_and_time", "crates/smartspk/tests/feeds.rs::guessing_keys_is_stopped_early"]
+tests = ["crates/nasdepot/src/view.rs::a_link_works_only_for_its_package_its_key_and_its_time", "crates/nasdepot/src/view.rs::the_signature_is_hmac_sha256", "crates/nasdepot/tests/feeds.rs::keys_are_limited_to_networks_and_time", "crates/nasdepot/tests/feeds.rs::guessing_keys_is_stopped_early"]
 en = { failure = "A link or a key opens more than it should", effect = "Data leak", cause = "Signature not bound to package, key, time and network", measure = "HMAC over package, key and end, compared in constant time; the key is looked up for every request; limits for guessing" }
 de = { failure = "Ein Link oder Schlüssel öffnet mehr, als er soll", effect = "Datenleck", cause = "Signatur nicht an Paket, Schlüssel, Zeit und Netz gebunden", measure = "HMAC über Paket, Schlüssel und Ende, in konstanter Zeit verglichen; der Schlüssel wird bei jeder Anfrage nachgeschlagen; Grenzen für das Raten" }
 
@@ -291,7 +291,7 @@ since = "0.4.0"
 severity = 7
 before = { occurrence = 5, detection = 6 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/uploads.rs::channels_are_proposed_by_the_upload_and_decided_by_the_release", "crates/smartspk/tests/feeds.rs::a_channel_contains_everything_that_is_more_mature"]
+tests = ["crates/nasdepot/tests/uploads.rs::channels_are_proposed_by_the_upload_and_decided_by_the_release", "crates/nasdepot/tests/feeds.rs::a_channel_contains_everything_that_is_more_mature"]
 en = { failure = "An immature version reaches all devices", effect = "Failures on many devices", cause = "Channel chosen by whoever uploads, or confused", measure = "Only whoever releases decides about the channel; an unknown channel is refused and never counts as stable" }
 de = { failure = "Eine unreife Version erreicht alle Geräte", effect = "Ausfälle auf vielen Geräten", cause = "Kanal vom Hochladenden gewählt oder verwechselt", measure = "Nur wer freigibt, entscheidet über den Kanal; ein unbekannter wird abgelehnt und gilt nie als stable" }
 
@@ -301,7 +301,7 @@ since = "0.5.1"
 severity = 6
 before = { occurrence = 7, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/feeds.rs::links_outlive_a_restart"]
+tests = ["crates/nasdepot/tests/feeds.rs::links_outlive_a_restart"]
 en = { failure = "Links in a list that a device still has do not work any more", effect = "Installing from a private feed fails", cause = "The secret for signatures ends with the process, but DSM keeps lists", measure = "Signatures follow from the stored key and outlive a restart" }
 de = { failure = "Links in einer Liste, die ein Gerät noch hat, funktionieren nicht mehr", effect = "Installieren aus einem privaten Feed schlägt fehl", cause = "Das Geheimnis für Signaturen endet mit dem Prozess, DSM behält Listen aber", measure = "Signaturen folgen aus dem gespeicherten Schlüssel und überleben einen Neustart" }
 
@@ -311,7 +311,7 @@ since = "0.5.1"
 severity = 6
 before = { occurrence = 5, detection = 6 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/feeds.rs::guessing_keys_is_stopped_early"]
+tests = ["crates/nasdepot/tests/feeds.rs::guessing_keys_is_stopped_early"]
 en = { failure = "Wrong keys of one device lock out others", effect = "No updates from private feeds", cause = "Limit per address, several devices behind one proxy; DSM asks twice with a wrong key", measure = "A good key is never refused; only wrong ones are counted and slowed down" }
 de = { failure = "Falsche Schlüssel eines Geräts sperren andere aus", effect = "Keine Aktualisierungen aus privaten Feeds", cause = "Grenze je Adresse, mehrere Geräte hinter einem Proxy; DSM fragt mit falschem Schlüssel zweimal", measure = "Ein guter Schlüssel wird nie abgewiesen; nur falsche werden gezählt und gebremst" }
 
@@ -321,7 +321,7 @@ since = "0.6.0"
 severity = 9
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/web.rs::texts_from_packages_stay_texts", "crates/smartspk/src/web.rs::texts_cannot_become_markup"]
+tests = ["crates/nasdepot/tests/web.rs::texts_from_packages_stay_texts", "crates/nasdepot/src/web.rs::texts_cannot_become_markup"]
 en = { failure = "Text from a package becomes code in the browser", effect = "Attack on visitors", cause = "Not escaped, dangerous links", measure = "Every text is escaped, links only with http(s), no scripts, strict rules for the browser, sandbox" }
 de = { failure = "Text aus einem Paket wird im Browser zu Code", effect = "Angriff auf Besucher", cause = "Nicht maskiert, gefährliche Links", measure = "Jeder Text wird maskiert, Links nur mit http(s), keine Skripte, strenge Regeln für den Browser, Sandbox" }
 
@@ -331,7 +331,7 @@ since = "0.6.0"
 severity = 8
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/web.rs::pages_of_private_packages_take_the_key", "crates/smartspk/tests/web.rs::every_link_on_every_page_works"]
+tests = ["crates/nasdepot/tests/web.rs::pages_of_private_packages_take_the_key", "crates/nasdepot/tests/web.rs::every_link_on_every_page_works"]
 en = { failure = "A page shows a private package or gives its key away", effect = "Data leak", cause = "Another way to the packages than the feed; address passed on when leaving", measure = "Pages use the same view as the feed; links carry signatures; no address is passed on; nothing is kept by others" }
 de = { failure = "Eine Seite zeigt ein privates Paket oder verrät dessen Schlüssel", effect = "Datenleck", cause = "Anderer Weg zu den Paketen als der Feed; Adresse beim Verlassen weitergegeben", measure = "Seiten benutzen dieselbe Sicht wie der Feed; Links tragen Signaturen; keine Adresse wird weitergegeben; andere bewahren nichts auf" }
 
@@ -341,7 +341,7 @@ since = "0.6.0"
 severity = 8
 before = { occurrence = 5, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/web.rs::downloads_are_counted_without_personal_data", "crates/smartspk/src/statistics.rs::only_harmless_facts_are_counted", "crates/smartspk/tests/web.rs::numbers_are_shown_only_if_that_was_decided"]
+tests = ["crates/nasdepot/tests/web.rs::downloads_are_counted_without_personal_data", "crates/nasdepot/src/statistics.rs::only_harmless_facts_are_counted", "crates/nasdepot/tests/web.rs::numbers_are_shown_only_if_that_was_decided"]
 en = { failure = "Statistics contain personal data", effect = "Breach of privacy", cause = "Addresses, models or keys counted along", measure = "Only known platforms, two digits of the version of DSM and the kind; off by default, publishing is a decision of its own" }
 de = { failure = "Die Statistik enthält personenbezogene Daten", effect = "Verletzung der Privatsphäre", cause = "Adressen, Modelle oder Schlüssel mitgezählt", measure = "Nur bekannte Plattformen, zwei Stellen der DSM-Version und die Art; ab Werk aus, Veröffentlichen ist eine eigene Entscheidung" }
 
@@ -351,7 +351,7 @@ since = "0.6.0"
 severity = 5
 before = { occurrence = 6, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/web.rs::counting_leaves_the_disk_alone", "crates/smartspk/tests/web.rs::only_complete_downloads_count", "crates/smartspk/src/statistics.rs::the_memory_for_numbers_is_bounded", "crates/smartspk/src/statistics.rs::only_numbers_that_can_be_are_kept", "crates/smartspk/src/server.rs::numbers_are_written_once_and_never_for_nothing", "crates/smartspk/src/keeper.rs::the_keeper_does_not_believe_every_number"]
+tests = ["crates/nasdepot/tests/web.rs::counting_leaves_the_disk_alone", "crates/nasdepot/tests/web.rs::only_complete_downloads_count", "crates/nasdepot/src/statistics.rs::the_memory_for_numbers_is_bounded", "crates/nasdepot/src/statistics.rs::only_numbers_that_can_be_are_kept", "crates/nasdepot/src/server.rs::numbers_are_written_once_and_never_for_nothing", "crates/nasdepot/src/keeper.rs::the_keeper_does_not_believe_every_number"]
 en = { failure = "Counting keeps drives awake, fills the memory or counts wrongly", effect = "Wear, failure, useless numbers", cause = "A write per download, invented names, broken downloads counted", measure = "Gathered in bounded memory and written rarely; only complete downloads; the keeper accepts only numbers that can be" }
 de = { failure = "Zählen hält Laufwerke wach, füllt den Speicher oder zählt falsch", effect = "Verschleiß, Ausfall, nutzlose Zahlen", cause = "Schreiben je Download, erfundene Namen, abgebrochene Downloads gezählt", measure = "In begrenztem Speicher gesammelt und selten geschrieben; nur vollständige Downloads; der Keeper nimmt nur mögliche Zahlen an" }
 
@@ -361,7 +361,7 @@ since = "0.6.0"
 severity = 7
 before = { occurrence = 5, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/web.rs::metrics_are_on_an_address_of_their_own_and_name_nobody", "crates/smartspk/tests/web.rs::metrics_are_only_for_the_named_networks", "crates/smartspk/src/config.rs::numbers_take_a_decision"]
+tests = ["crates/nasdepot/tests/web.rs::metrics_are_on_an_address_of_their_own_and_name_nobody", "crates/nasdepot/tests/web.rs::metrics_are_only_for_the_named_networks", "crates/nasdepot/src/config.rs::numbers_take_a_decision"]
 en = { failure = "Metrics can be read by strangers or name packages and clients", effect = "Information for attackers, breach of privacy", cause = "On the same address as the feed, labels with names", measure = "An address of their own, off by default, only this machine and named networks, no names in them" }
 de = { failure = "Metriken sind für Fremde lesbar oder nennen Pakete und Clients", effect = "Hinweise für Angreifer, Verletzung der Privatsphäre", cause = "Auf derselben Adresse wie der Feed, Namen in den Labels", measure = "Eigene Adresse, ab Werk aus, nur dieser Rechner und genannte Netze, keine Namen darin" }
 
@@ -375,7 +375,7 @@ since = "0.2.0"
 severity = 8
 before = { occurrence = 3, detection = 5 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk-db/src/sqlite/tests.rs::old_libraries_are_refused", "crates/smartspk-db/src/sqlite/tests.rs::the_connection_is_hardened", "crates/smartspk-db/src/sqlite/tests.rs::damage_is_noticed_at_the_start", "crates/smartspk-db/src/sqlite/tests.rs::a_killed_process_leaves_a_sound_database", "crates/smartspk/tests/storage.rs::a_damaged_database_is_not_used"]
+tests = ["crates/nasdepot-db/src/sqlite/tests.rs::old_libraries_are_refused", "crates/nasdepot-db/src/sqlite/tests.rs::the_connection_is_hardened", "crates/nasdepot-db/src/sqlite/tests.rs::damage_is_noticed_at_the_start", "crates/nasdepot-db/src/sqlite/tests.rs::a_killed_process_leaves_a_sound_database", "crates/nasdepot/tests/storage.rs::a_damaged_database_is_not_used"]
 en = { failure = "Database damaged", effect = "Tokens, audit and channels lost", cause = "Crash, network drive, SQLite bug", measure = "SQLite 3.51.3 or newer enforced, rollback journal written through (synchronous=EXTRA), check at every start, warning on network drives, backup" }
 de = { failure = "Datenbank beschädigt", effect = "Tokens, Audit, Kanäle verloren", cause = "Absturz, Netzlaufwerk, SQLite-Fehler", measure = "SQLite ab 3.51.3 erzwungen, durchgeschriebenes Rollback-Journal (synchronous=EXTRA), Prüfung bei jedem Start, Warnung bei Netzlaufwerken, Backup" }
 
@@ -385,7 +385,7 @@ since = "0.2.0"
 severity = 8
 before = { occurrence = 4, detection = 4 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk-db/src/sqlite/tests.rs::every_earlier_schema_is_brought_up_to_date", "crates/smartspk-db/src/sqlite/tests.rs::a_failed_migration_changes_nothing", "crates/smartspk-db/src/sqlite/tests.rs::files_of_other_programs_and_newer_versions_are_left_alone"]
+tests = ["crates/nasdepot-db/src/sqlite/tests.rs::every_earlier_schema_is_brought_up_to_date", "crates/nasdepot-db/src/sqlite/tests.rs::a_failed_migration_changes_nothing", "crates/nasdepot-db/src/sqlite/tests.rs::files_of_other_programs_and_newer_versions_are_left_alone"]
 en = { failure = "Schema migration fails", effect = "Service does not start", cause = "Skipped versions, interruption", measure = "Examined copy before the migration, all steps in one transaction, every earlier schema tested" }
 de = { failure = "Schema-Migration misslingt", effect = "Dienst startet nicht", cause = "Versionssprung, Abbruch", measure = "Geprüfte Kopie vor der Migration, alle Schritte in einer Transaktion, jedes frühere Schema getestet" }
 
@@ -395,7 +395,7 @@ since = "0.8.0"
 severity = 9
 before = { occurrence = 5, detection = 7 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk-db/src/postgres/tests.rs::postgres_passes_the_suite", "crates/smartspk-db/src/sqlite/tests.rs::sqlite_passes_the_suite", "crates/smartspk-db/src/postgres/tests.rs::nothing_changes_directly", "crates/smartspk-db/src/sqlite/tests.rs::nothing_changes_directly", "crates/smartspk-db/src/postgres/tests.rs::bytes_are_what_counts", "crates/smartspk-db/src/postgres/tests.rs::changes_at_the_same_time_do_not_get_in_between", "crates/smartspk-db/src/postgres/tests.rs::surroundings_do_not_count", "crates/smartspk-db/src/mysql/tests.rs::mysql_passes_the_suite", "crates/smartspk-db/src/mysql/tests.rs::nothing_changes_directly", "crates/smartspk-db/src/mysql/tests.rs::bytes_are_what_counts", "crates/smartspk-db/src/mysql/tests.rs::changes_at_the_same_time_do_not_get_in_between", "crates/smartspk-db/src/mysql/tests.rs::reading_sees_one_moment", "crates/smartspk-db/src/mysql/tests.rs::surroundings_do_not_count", "crates/smartspk-db/src/mysql/tests.rs::again_is_no_error", "crates/smartspk-db/src/mysql/tests.rs::paths_are_sorted"]
+tests = ["crates/nasdepot-db/src/postgres/tests.rs::postgres_passes_the_suite", "crates/nasdepot-db/src/sqlite/tests.rs::sqlite_passes_the_suite", "crates/nasdepot-db/src/postgres/tests.rs::nothing_changes_directly", "crates/nasdepot-db/src/sqlite/tests.rs::nothing_changes_directly", "crates/nasdepot-db/src/postgres/tests.rs::bytes_are_what_counts", "crates/nasdepot-db/src/postgres/tests.rs::changes_at_the_same_time_do_not_get_in_between", "crates/nasdepot-db/src/postgres/tests.rs::surroundings_do_not_count", "crates/nasdepot-db/src/mysql/tests.rs::mysql_passes_the_suite", "crates/nasdepot-db/src/mysql/tests.rs::nothing_changes_directly", "crates/nasdepot-db/src/mysql/tests.rs::bytes_are_what_counts", "crates/nasdepot-db/src/mysql/tests.rs::changes_at_the_same_time_do_not_get_in_between", "crates/nasdepot-db/src/mysql/tests.rs::reading_sees_one_moment", "crates/nasdepot-db/src/mysql/tests.rs::surroundings_do_not_count", "crates/nasdepot-db/src/mysql/tests.rs::again_is_no_error", "crates/nasdepot-db/src/mysql/tests.rs::paths_are_sorted"]
 en = { failure = "Databases behave differently", effect = "Rights or uniqueness differ", cause = "Collation, character set, case, transactions", measure = "Fixed binary collation, texts as bytes with MariaDB and MySQL, serialized critical steps, the same test suite for all" }
 de = { failure = "Datenbanken verhalten sich verschieden", effect = "Rechte oder Eindeutigkeit anders", cause = "Kollation, Zeichensatz, Groß/Klein, Transaktionen", measure = "Feste binäre Kollation, Texte als Bytes bei MariaDB und MySQL, serialisierte kritische Schritte, gleiche Testsuite für alle" }
 
@@ -405,7 +405,7 @@ since = "0.8.0"
 severity = 8
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/server_database.rs::nobody_reads_along", "crates/smartspk/tests/server_database.rs::settings_that_make_no_sense_are_refused"]
+tests = ["crates/nasdepot/tests/server_database.rs::nobody_reads_along", "crates/nasdepot/tests/server_database.rs::settings_that_make_no_sense_are_refused"]
 en = { failure = "Unencrypted connection to the database", effect = "Credentials can be read", cause = "TLS optional", measure = "Verified TLS required except on loopback and Unix sockets; password from a file only" }
 de = { failure = "Unverschlüsselte Verbindung zur Datenbank", effect = "Zugangsdaten mitlesbar", cause = "TLS optional", measure = "Geprüftes TLS Pflicht außer Loopback und Unix-Socket; Passwort nur aus Datei" }
 
@@ -415,7 +415,7 @@ since = "0.2.0"
 severity = 9
 before = { occurrence = 5, detection = 7 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/storage.rs::a_backup_brings_everything_back", "crates/smartspk/tests/storage.rs::damaged_backups_are_noticed", "crates/smartspk/src/backup.rs::damaged_backups_are_refused"]
+tests = ["crates/nasdepot/tests/storage.rs::a_backup_brings_everything_back", "crates/nasdepot/tests/storage.rs::damaged_backups_are_noticed", "crates/nasdepot/src/backup.rs::damaged_backups_are_refused"]
 en = { failure = "A backup cannot be restored", effect = "Total loss", cause = "Backup never tested", measure = "Backup reads its result back; neutral format; documented exercise" }
 de = { failure = "Backup nicht wiederherstellbar", effect = "Totalverlust", cause = "Backup nie geprüft", measure = "Backup liest das Ergebnis zurück; neutrales Format; dokumentierte Übung" }
 
@@ -425,7 +425,7 @@ since = "0.2.0"
 severity = 8
 before = { occurrence = 5, detection = 6 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/storage.rs::a_restart_opens_no_unchanged_package", "crates/smartspk/src/keeper.rs::files_that_just_changed_are_not_remembered"]
+tests = ["crates/nasdepot/tests/storage.rs::a_restart_opens_no_unchanged_package", "crates/nasdepot/src/keeper.rs::files_that_just_changed_are_not_remembered"]
 en = { failure = "The index describes an earlier state of a file", effect = "Changed package offered unchecked", cause = "File changed while the server was off", measure = "Size, both times, device and inode; nothing is kept that changed just now; other rules, other index" }
 de = { failure = "Der Index beschreibt einen früheren Stand einer Datei", effect = "Verändertes Paket ungeprüft angeboten", cause = "Datei geändert, während der Server aus war", measure = "Größe, beide Zeiten, Gerät und Inode; was sich eben erst geändert hat, wird nicht gemerkt; andere Regeln, anderer Index" }
 
@@ -435,7 +435,7 @@ since = "0.2.0"
 severity = 8
 before = { occurrence = 4, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/storage.rs::verify_finds_every_changed_file", "crates/smartspk-db/src/sqlite/tests.rs::a_manipulated_log_is_noticed", "crates/smartspk-db/src/sqlite/tests.rs::a_recalculated_entry_is_noticed"]
+tests = ["crates/nasdepot/tests/storage.rs::verify_finds_every_changed_file", "crates/nasdepot-db/src/sqlite/tests.rs::a_manipulated_log_is_noticed", "crates/nasdepot-db/src/sqlite/tests.rs::a_recalculated_entry_is_noticed"]
 en = { failure = "Stored packages or the audit log are changed afterwards", effect = "Other content, missing evidence", cause = "Disk error, person with access", measure = "Files read-only and named by their hash, chained log, `verify`; devices get the checksum of the original" }
 de = { failure = "Abgelegte Pakete oder das Protokoll werden nachträglich geändert", effect = "Anderer Inhalt, fehlende Nachweise", cause = "Plattenfehler, Person mit Zugriff", measure = "Dateien nur lesbar und nach Prüfsumme benannt, verkettetes Protokoll, `verify`; Geräte erhalten die Prüfsumme des Originals" }
 
@@ -445,7 +445,7 @@ since = "0.2.0"
 severity = 8
 before = { occurrence = 4, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/storage.rs::the_data_folder_has_to_be_private"]
+tests = ["crates/nasdepot/tests/storage.rs::the_data_folder_has_to_be_private"]
 en = { failure = "Others can read or change the data folder", effect = "Foreign packages, later stolen tokens", cause = "Wrong access rights or owner", measure = "Refused unless it belongs to the user and to nobody else; never inside the folder with packages" }
 de = { failure = "Andere können den Datenordner lesen oder ändern", effect = "Fremde Pakete, später gestohlene Tokens", cause = "Falsche Rechte oder falscher Besitzer", measure = "Verweigert, wenn er nicht dem Benutzer allein gehört; nie innerhalb des Paketordners" }
 
@@ -455,7 +455,7 @@ since = "0.2.0"
 severity = 6
 before = { occurrence = 5, detection = 6 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/storage.rs::an_idle_server_with_a_database_leaves_the_disk_alone", "crates/smartspk-db/src/sqlite/tests.rs::reading_leaves_the_disk_alone"]
+tests = ["crates/nasdepot/tests/storage.rs::an_idle_server_with_a_database_leaves_the_disk_alone", "crates/nasdepot-db/src/sqlite/tests.rs::reading_leaves_the_disk_alone"]
 en = { failure = "The database keeps drives awake", effect = "Wear, noise, power", cause = "Writing without need", measure = "Lists never touch the database, nothing is written without a change, no write-ahead log" }
 de = { failure = "Die Datenbank hält Laufwerke wach", effect = "Verschleiß, Lärm, Strom", cause = "Schreiben ohne Anlass", measure = "Listen berühren die Datenbank nie, ohne Änderung wird nichts geschrieben, kein Write-Ahead-Log" }
 
@@ -465,7 +465,7 @@ since = "0.4.0"
 severity = 8
 before = { occurrence = 3, detection = 7 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk-db/src/sqlite/tests.rs::published_steps_are_never_changed", "crates/smartspk-db/src/sqlite/tests.rs::every_published_schema_leads_to_the_current_one", "crates/smartspk-db/src/postgres/tests.rs::published_steps_are_never_changed", "crates/smartspk-db/src/mysql/tests.rs::published_steps_are_never_changed"]
+tests = ["crates/nasdepot-db/src/sqlite/tests.rs::published_steps_are_never_changed", "crates/nasdepot-db/src/sqlite/tests.rs::every_published_schema_leads_to_the_current_one", "crates/nasdepot-db/src/postgres/tests.rs::published_steps_are_never_changed", "crates/nasdepot-db/src/mysql/tests.rs::published_steps_are_never_changed"]
 en = { failure = "A published step of the schema is changed afterwards", effect = "Databases differ, depending on when they were made", cause = "Editing an old step instead of adding one", measure = "A checksum of every published step is part of the tests" }
 de = { failure = "Ein veröffentlichter Schemaschritt wird nachträglich geändert", effect = "Datenbanken unterscheiden sich je nach Entstehung", cause = "Alter Schritt bearbeitet statt neuer ergänzt", measure = "Eine Prüfsumme jedes veröffentlichten Schritts ist Teil der Tests" }
 
@@ -475,7 +475,7 @@ since = "0.8.0"
 severity = 8
 before = { occurrence = 6, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/server_database.rs::a_folder_belongs_to_one_database", "crates/smartspk-db/src/postgres/tests.rs::another_database_under_the_same_name_is_not_taken", "crates/smartspk-db/src/postgres/tests.rs::foreign_old_and_newer_databases_are_left_alone", "crates/smartspk-db/src/mysql/tests.rs::another_database_under_the_same_name_is_not_taken", "crates/smartspk-db/src/mysql/tests.rs::foreign_old_and_newer_databases_are_left_alone"]
+tests = ["crates/nasdepot/tests/server_database.rs::a_folder_belongs_to_one_database", "crates/nasdepot-db/src/postgres/tests.rs::another_database_under_the_same_name_is_not_taken", "crates/nasdepot-db/src/postgres/tests.rs::foreign_old_and_newer_databases_are_left_alone", "crates/nasdepot-db/src/mysql/tests.rs::another_database_under_the_same_name_is_not_taken", "crates/nasdepot-db/src/mysql/tests.rs::foreign_old_and_newer_databases_are_left_alone"]
 en = { failure = "Data folder used with another database", effect = "Nothing is offered, or versions are accepted twice", cause = "Wrong configuration, other server behind the name, restored copy", measure = "The folder names its database, checked when opening and with every connection; nothing is begun" }
 de = { failure = "Datenordner mit einer anderen Datenbank benutzt", effect = "Nichts wird angeboten, oder Versionen werden zweimal angenommen", cause = "Falsche Konfiguration, anderer Server hinter dem Namen, eingespielte Kopie", measure = "Der Ordner nennt seine Datenbank, geprüft beim Öffnen und bei jeder Verbindung; nichts wird begonnen" }
 
@@ -485,7 +485,7 @@ since = "0.8.0"
 severity = 7
 before = { occurrence = 6, detection = 5 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk-db/src/postgres/tests.rs::lost_connections_are_made_again_and_nothing_happens_twice", "crates/smartspk-db/src/postgres/tests.rs::who_cannot_be_reached_is_away", "crates/smartspk-db/src/postgres/tests.rs::whoever_takes_too_long_gets_no_lock", "crates/smartspk-db/src/mysql/tests.rs::lost_connections_are_made_again_and_nothing_happens_twice", "crates/smartspk-db/src/mysql/tests.rs::silent_connections_are_left_behind", "crates/smartspk-db/src/mysql/tests.rs::whoever_takes_too_long_gets_no_lock", "crates/smartspk-db/src/mysql/tests.rs::failures_leave_nothing"]
+tests = ["crates/nasdepot-db/src/postgres/tests.rs::lost_connections_are_made_again_and_nothing_happens_twice", "crates/nasdepot-db/src/postgres/tests.rs::who_cannot_be_reached_is_away", "crates/nasdepot-db/src/postgres/tests.rs::whoever_takes_too_long_gets_no_lock", "crates/nasdepot-db/src/mysql/tests.rs::lost_connections_are_made_again_and_nothing_happens_twice", "crates/nasdepot-db/src/mysql/tests.rs::silent_connections_are_left_behind", "crates/nasdepot-db/src/mysql/tests.rs::whoever_takes_too_long_gets_no_lock", "crates/nasdepot-db/src/mysql/tests.rs::failures_leave_nothing"]
 en = { failure = "Connection lost in the middle of a change", effect = "Change lost, or made twice", cause = "Network, restart of the server", measure = "One transaction each; repeated only before anything can have happened; limits for time" }
 de = { failure = "Verbindung mitten in einer Änderung verloren", effect = "Änderung verloren oder doppelt", cause = "Netz, Neustart des Servers", measure = "Je eine Transaktion; wiederholt nur, solange nichts geschehen sein kann; Grenzen für die Zeit" }
 
@@ -495,7 +495,7 @@ since = "0.8.0"
 severity = 9
 before = { occurrence = 5, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/server_database.rs::everything_can_be_moved_and_moved_back", "crates/smartspk/tests/server_database.rs::an_interrupted_move_loses_nothing", "crates/smartspk-db/src/postgres/tests.rs::everything_can_be_taken_along", "crates/smartspk-db/src/mysql/tests.rs::everything_can_be_taken_along", "crates/smartspk/tests/server_database.rs::everything_can_move_between_kinds_of_servers"]
+tests = ["crates/nasdepot/tests/server_database.rs::everything_can_be_moved_and_moved_back", "crates/nasdepot/tests/server_database.rs::an_interrupted_move_loses_nothing", "crates/nasdepot-db/src/postgres/tests.rs::everything_can_be_taken_along", "crates/nasdepot-db/src/mysql/tests.rs::everything_can_be_taken_along", "crates/nasdepot/tests/server_database.rs::everything_can_move_between_kinds_of_servers"]
 en = { failure = "Something gets lost when moving", effect = "Tokens, private feeds or the log are missing; private packages become public", cause = "Interruption, difference between databases, changes meanwhile", measure = "Complete comparison before the folder changes hands in one step; only while nobody uses it; the old one stays" }
 de = { failure = "Beim Umzug geht etwas verloren", effect = "Tokens, private Feeds oder das Protokoll fehlen; private Pakete werden öffentlich", cause = "Unterbrechung, Unterschied der Datenbanken, Änderungen währenddessen", measure = "Vollständiger Vergleich, bevor der Ordner in einem Schritt wechselt; nur solange ihn niemand benutzt; die alte bleibt" }
 
@@ -505,7 +505,7 @@ since = "0.8.0"
 severity = 8
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/server_database.rs::everything_works_as_with_a_file", "crates/smartspk/tests/server_database.rs::nobody_reads_along"]
+tests = ["crates/nasdepot/tests/server_database.rs::everything_works_as_with_a_file", "crates/nasdepot/tests/server_database.rs::nobody_reads_along"]
 en = { failure = "The database brings the network to the process that keeps everything", effect = "Whoever takes it over sends packages and secrets away", cause = "Connection made by the keeper itself", measure = "A process of its own connects and has nothing else; the keeper gets finished connections and still has no network" }
 de = { failure = "Die Datenbank bringt das Netz in den Prozess, der alles aufbewahrt", effect = "Wer ihn übernimmt, schickt Pakete und Geheimnisse hinaus", cause = "Der Keeper verbindet sich selbst", measure = "Ein eigener Prozess verbindet sich und hat sonst nichts; der Keeper bekommt fertige Verbindungen und hat weiterhin kein Netz" }
 
@@ -515,7 +515,7 @@ since = "0.9.0"
 severity = 9
 before = { occurrence = 3, detection = 7 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk-db/src/mysql/wire.rs::passwords_are_not_sent_readable", "crates/smartspk-db/src/mysql/wire.rs::files_are_not_given_away", "crates/smartspk-db/src/mysql/wire.rs::one_result_per_statement", "crates/smartspk-db/src/mysql/wire.rs::servers_that_cannot_do_enough_get_nothing", "crates/smartspk-db/src/mysql/wire.rs::answers_without_end_are_not_waited_for", "crates/smartspk/src/link.rs::greetings_are_read_with_care", "crates/smartspk-db/src/mysql/tests.rs::parameters_have_to_fit", "crates/smartspk-db/src/mysql/tests.rs::passwords_are_accepted_as_the_server_wants_them", "crates/smartspk/tests/server_database.rs::new_accounts_can_log_in"]
+tests = ["crates/nasdepot-db/src/mysql/wire.rs::passwords_are_not_sent_readable", "crates/nasdepot-db/src/mysql/wire.rs::files_are_not_given_away", "crates/nasdepot-db/src/mysql/wire.rs::one_result_per_statement", "crates/nasdepot-db/src/mysql/wire.rs::servers_that_cannot_do_enough_get_nothing", "crates/nasdepot-db/src/mysql/wire.rs::answers_without_end_are_not_waited_for", "crates/nasdepot/src/link.rs::greetings_are_read_with_care", "crates/nasdepot-db/src/mysql/tests.rs::parameters_have_to_fit", "crates/nasdepot-db/src/mysql/tests.rs::passwords_are_accepted_as_the_server_wants_them", "crates/nasdepot/tests/server_database.rs::new_accounts_can_log_in"]
 en = { failure = "A server of MariaDB or MySQL asks for more than it should", effect = "Files of the machine or the password are given away, statements are smuggled in", cause = "The protocol lets the server ask for files, for the password in plain text, and answer more than once", measure = "Files and several statements are not understood, values travel apart from statements, a password in plain text only over TLS or a Unix socket, more than one answer ends the connection" }
 de = { failure = "Ein Server von MariaDB oder MySQL verlangt mehr, als er soll", effect = "Dateien des Rechners oder das Passwort werden herausgegeben, Anweisungen eingeschleust", cause = "Das Protokoll lässt den Server Dateien und das Passwort im Klartext verlangen und mehrmals antworten", measure = "Dateien und mehrere Anweisungen werden nicht verstanden, Werte reisen getrennt von Anweisungen, ein Passwort im Klartext nur über TLS oder einen Unix-Socket, mehr als eine Antwort beendet die Verbindung" }
 
@@ -525,7 +525,7 @@ since = "0.9.0"
 severity = 8
 before = { occurrence = 3, detection = 6 }
 after = { occurrence = 2, detection = 3 }
-tests = ["crates/smartspk-db/src/mysql/tests.rs::tables_cannot_be_emptied_without_the_right_to_remove_them", "crates/smartspk-db/src/mysql/tests.rs::a_manipulated_database_is_noticed"]
+tests = ["crates/nasdepot-db/src/mysql/tests.rs::tables_cannot_be_emptied_without_the_right_to_remove_them", "crates/nasdepot-db/src/mysql/tests.rs::a_manipulated_database_is_noticed"]
 en = { failure = "A table of MariaDB or MySQL is emptied at once", effect = "Releases, tokens or the log are gone past every rule", cause = "TRUNCATE passes by triggers on these servers", measure = "The documented account has no right to remove tables, without which nobody can empty one; the log reveals what is missing" }
 de = { failure = "Eine Tabelle von MariaDB oder MySQL wird auf einmal geleert", effect = "Veröffentlichungen, Tokens oder das Protokoll sind an allen Regeln vorbei weg", cause = "TRUNCATE geht auf diesen Servern an Triggern vorbei", measure = "Das dokumentierte Konto hat kein Recht, Tabellen zu entfernen, ohne das niemand eine leeren kann; das Protokoll verrät, was fehlt" }
 
@@ -535,9 +535,39 @@ since = "0.9.0"
 severity = 7
 before = { occurrence = 4, detection = 5 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk-db/src/mysql/tests.rs::an_interrupted_step_is_finished_later", "crates/smartspk-db/src/mysql/schema.rs::steps_are_statements"]
+tests = ["crates/nasdepot-db/src/mysql/tests.rs::an_interrupted_step_is_finished_later", "crates/nasdepot-db/src/mysql/schema.rs::steps_are_statements"]
 en = { failure = "An update of the tables of MariaDB or MySQL is interrupted", effect = "Half changed tables, the service does not start", cause = "These servers cannot undo changes of tables", measure = "Every statement of a step can be repeated, a step only counts when it is complete, and is finished the next time" }
 de = { failure = "Ein Update der Tabellen von MariaDB oder MySQL wird unterbrochen", effect = "Halb geänderte Tabellen, der Dienst startet nicht", cause = "Diese Server können Änderungen an Tabellen nicht rückgängig machen", measure = "Jede Anweisung eines Schritts lässt sich wiederholen, ein Schritt zählt erst vollständig und wird beim nächsten Mal vollendet" }
+
+[[area.row]]
+id = "D18"
+since = "0.10.0"
+severity = 9
+before = { occurrence = 4, detection = 6 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/nasdepot/tests/storage.rs::a_folder_of_smartspk_is_taken_over"]
+en = { failure = "The data folder of smartspk is taken over wrongly", effect = "An empty database is begun, packages are offered twice or nothing is offered", cause = "Renamed while an older version still runs, interrupted, or the journal separated from the database", measure = "Renamed once under the locks of both names, the journal before the database, nothing decided if both names exist" }
+de = { failure = "Der Datenordner von smartspk wird falsch übernommen", effect = "Eine leere Datenbank wird begonnen, Pakete werden doppelt oder gar nicht angeboten", cause = "Umbenannt, während eine ältere Version noch läuft, unterbrochen, oder das Journal von der Datenbank getrennt", measure = "Einmal umbenannt unter den Sperren beider Namen, das Journal vor der Datenbank, nichts entschieden, wenn es beide Namen gibt" }
+
+[[area.row]]
+id = "D19"
+since = "0.10.0"
+severity = 9
+before = { occurrence = 4, detection = 5 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/nasdepot-db/src/postgres/tests.rs::a_database_of_smartspk_is_taken_over", "crates/nasdepot-db/src/mysql/tests.rs::a_database_of_smartspk_is_taken_over", "crates/nasdepot-db/src/postgres/tests.rs::published_steps_are_never_changed"]
+en = { failure = "A database of smartspk is not recognised, or loses its rules", effect = "It is refused, or changes are let in that the rules forbid", cause = "Schema and mark carry the old name, functions look in the old schema", measure = "Taken over in the same transaction, a new step for the functions, the published one unchanged, the lock the same for both versions" }
+de = { failure = "Eine Datenbank von smartspk wird nicht erkannt oder verliert ihre Regeln", effect = "Sie wird abgelehnt, oder Änderungen kommen durch, die die Regeln verbieten", cause = "Schema und Kennung tragen den alten Namen, Funktionen suchen im alten Schema", measure = "In derselben Transaktion übernommen, ein neuer Schritt für die Funktionen, der veröffentlichte unverändert, dieselbe Sperre für beide Versionen" }
+
+[[area.row]]
+id = "D20"
+since = "0.10.0"
+severity = 8
+before = { occurrence = 5, detection = 4 }
+after = { occurrence = 1, detection = 2 }
+tests = ["crates/nasdepot/src/token.rs::what_was_handed_out_under_the_old_name_stays_valid", "crates/nasdepot/tests/storage.rs::the_settings_of_smartspk_still_count", "crates/nasdepot/src/saved.rs::what_was_written_under_the_old_name_is_read"]
+en = { failure = "What was handed out or set under the old name stops working", effect = "Devices, workflows and containers lose access after an update", cause = "Prefixes of tokens, texts in hashes, environment variables and paths renamed", measure = "Old prefixes stay valid, texts in hashes never change, old variables and the old path of the configuration still count" }
+de = { failure = "Was unter dem alten Namen ausgegeben oder gesetzt wurde, funktioniert nicht mehr", effect = "Geräte, Workflows und Container verlieren nach einem Update den Zugang", cause = "Präfixe von Tokens, Texte in Prüfsummen, Umgebungsvariablen und Pfade umbenannt", measure = "Alte Präfixe bleiben gültig, Texte in Prüfsummen ändern sich nie, alte Variablen und der alte Pfad der Konfiguration gelten weiter" }
 
 [[area]]
 en = "Access and administration"
@@ -549,7 +579,7 @@ since = "0.3.0"
 severity = 9
 before = { occurrence = 3, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/uploads.rs::a_token_is_shown_once_and_stored_nowhere", "crates/smartspk/src/token.rs::tokens_are_random_recognizable_and_have_no_output"]
+tests = ["crates/nasdepot/tests/uploads.rs::a_token_is_shown_once_and_stored_nowhere", "crates/nasdepot/src/token.rs::tokens_are_random_recognizable_and_have_no_output"]
 en = { failure = "Token stored or logged in plain text", effect = "Abuse after a data leak", cause = "Programming error", measure = "Hash only, own type without output, recognizable prefix for secret scanners" }
 de = { failure = "Token im Klartext gespeichert oder protokolliert", effect = "Missbrauch nach Datenleck", cause = "Programmierfehler", measure = "Nur Hash, eigener Typ ohne Ausgabe, erkennbares Präfix für Secret-Scanner" }
 
@@ -559,7 +589,7 @@ since = "0.7.0"
 severity = 10
 before = { occurrence = 3, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/src/identity.rs::only_the_kind_of_the_key_decides_how_something_is_examined", "crates/smartspk/src/identity.rs::statements_are_for_one_recipient_and_a_short_time", "crates/smartspk/src/identity.rs::everything_that_an_identity_names_has_to_be_the_same", "crates/smartspk/src/identity.rs::what_openssl_signed_is_understood", "crates/smartspk/tests/identities.rs::statements_about_anything_else_are_refused", "crates/smartspk/tests/identities.rs::keys_come_only_from_the_server_that_was_named"]
+tests = ["crates/nasdepot/src/identity.rs::only_the_kind_of_the_key_decides_how_something_is_examined", "crates/nasdepot/src/identity.rs::statements_are_for_one_recipient_and_a_short_time", "crates/nasdepot/src/identity.rs::everything_that_an_identity_names_has_to_be_the_same", "crates/nasdepot/src/identity.rs::what_openssl_signed_is_understood", "crates/nasdepot/tests/identities.rs::statements_about_anything_else_are_refused", "crates/nasdepot/tests/identities.rs::keys_come_only_from_the_server_that_was_named"]
 en = { failure = "A forged OIDC token is accepted", effect = "Foreign CI publishes", cause = "Issuer, audience or repository not bound", measure = "Fixed issuers, audience, repository ID, workflow and environment; asymmetric algorithms only" }
 de = { failure = "Gefälschtes OIDC-Token akzeptiert", effect = "Fremde CI veröffentlicht", cause = "Aussteller, Empfänger oder Repository nicht gebunden", measure = "Feste Aussteller, Empfänger, Repository-ID, Workflow, Umgebung; nur asymmetrische Verfahren" }
 
@@ -569,7 +599,7 @@ since = "0.7.0"
 severity = 9
 before = { occurrence = 5, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/identities.rs::a_workflow_uploads_without_a_secret_and_can_do_nothing_else"]
+tests = ["crates/nasdepot/tests/identities.rs::a_workflow_uploads_without_a_secret_and_can_do_nothing_else"]
 en = { failure = "A workflow does more than uploading", effect = "Whoever takes over the CI gets something onto devices", cause = "Rights of the statement taken from its text", measure = "The identity stands for a token that may upload and nothing else; whoever uploads cannot release" }
 de = { failure = "Ein Workflow tut mehr als hochladen", effect = "Wer die CI übernimmt, bringt etwas auf Geräte", cause = "Rechte der Aussage aus ihrem Text übernommen", measure = "Die Identität steht für ein Token, das hochladen darf und sonst nichts; wer hochlädt, kann nicht freigeben" }
 
@@ -579,9 +609,9 @@ since = "0.7.0"
 severity = 7
 before = { occurrence = 6, detection = 5 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/identities.rs::strangers_cause_no_connections", "crates/smartspk/tests/identities.rs::keys_come_only_from_the_server_that_was_named"]
-en = { failure = "Strangers have smartspk ask servers of their choice", effect = "Access to one's own network, overload, foreign keys believed", cause = "Address of the keys taken from the statement", measure = "Only issuers of identities, keys only from the same server, no redirects, at most once a minute" }
-de = { failure = "Fremde lassen smartspk Server ihrer Wahl fragen", effect = "Zugriff auf das eigene Netz, Überlastung, fremden Schlüsseln geglaubt", cause = "Adresse der Schlüssel aus der Aussage", measure = "Nur Aussteller von Identitäten, Schlüssel nur vom selben Server, keine Weiterleitungen, höchstens einmal je Minute" }
+tests = ["crates/nasdepot/tests/identities.rs::strangers_cause_no_connections", "crates/nasdepot/tests/identities.rs::keys_come_only_from_the_server_that_was_named"]
+en = { failure = "Strangers have Smart NAS Depot ask servers of their choice", effect = "Access to one's own network, overload, foreign keys believed", cause = "Address of the keys taken from the statement", measure = "Only issuers of identities, keys only from the same server, no redirects, at most once a minute" }
+de = { failure = "Fremde lassen Smart NAS Depot Server ihrer Wahl fragen", effect = "Zugriff auf das eigene Netz, Überlastung, fremden Schlüsseln geglaubt", cause = "Adresse der Schlüssel aus der Aussage", measure = "Nur Aussteller von Identitäten, Schlüssel nur vom selben Server, keine Weiterleitungen, höchstens einmal je Minute" }
 
 [[area.row]]
 id = "Z3"
@@ -589,7 +619,7 @@ since = "0.1.0"
 severity = 6
 before = { occurrence = 5, detection = 5 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/src/server.rs::forwarded_addresses_count_only_from_trusted_proxies", "crates/smartspk/src/limiter.rs::ipv6_clients_share_the_limit_of_their_network", "crates/smartspk/tests/program.rs::networks_and_rates_are_limited"]
+tests = ["crates/nasdepot/src/server.rs::forwarded_addresses_count_only_from_trusted_proxies", "crates/nasdepot/src/limiter.rs::ipv6_clients_share_the_limit_of_their_network", "crates/nasdepot/tests/program.rs::networks_and_rates_are_limited"]
 en = { failure = "Limits are bypassed with X-Forwarded-For", effect = "Overload, network restriction bypassed", cause = "Proxy chain evaluated wrongly", measure = "Header counts only from named proxies, from the right; IPv6 per /64" }
 de = { failure = "Grenzen werden über X-Forwarded-For umgangen", effect = "Überlast, Netzbeschränkung umgangen", cause = "Proxy-Kette falsch ausgewertet", measure = "Kopfzeile zählt nur von genannten Proxys, von rechts; IPv6 je /64" }
 
@@ -599,7 +629,7 @@ since = "0.3.0"
 severity = 9
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/uploads.rs::guessing_is_stopped_early", "crates/smartspk/src/limiter.rs::asking_counts_nothing", "crates/smartspk/src/token.rs::tokens_are_random_recognizable_and_have_no_output"]
+tests = ["crates/nasdepot/tests/uploads.rs::guessing_is_stopped_early", "crates/nasdepot/src/limiter.rs::asking_counts_nothing", "crates/nasdepot/src/token.rs::tokens_are_random_recognizable_and_have_no_output"]
 en = { failure = "A token is guessed", effect = "Foreign packages are uploaded or released", cause = "Short or predictable secrets, no limit", measure = "256 random bits, checksum, ten wrong attempts per minute and address" }
 de = { failure = "Ein Token wird erraten", effect = "Fremde Pakete werden hochgeladen oder freigegeben", cause = "Kurze oder vorhersagbare Geheimnisse, keine Grenze", measure = "256 zufällige Bits, Prüfsumme, zehn Fehlversuche je Minute und Adresse" }
 
@@ -609,7 +639,7 @@ since = "0.3.0"
 severity = 9
 before = { occurrence = 4, detection = 7 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/src/token.rs::a_token_is_only_made_if_it_makes_sense", "crates/smartspk/tests/uploads.rs::an_upload_waits_until_somebody_else_releases_it", "crates/smartspk-db/src/sqlite/tests.rs::tokens_and_the_quarantine_cannot_be_changed_even_directly"]
+tests = ["crates/nasdepot/src/token.rs::a_token_is_only_made_if_it_makes_sense", "crates/nasdepot/tests/uploads.rs::an_upload_waits_until_somebody_else_releases_it", "crates/nasdepot-db/src/sqlite/tests.rs::tokens_and_the_quarantine_cannot_be_changed_even_directly"]
 en = { failure = "Whoever uploads also releases", effect = "No second look at a package", cause = "One secret for everything", measure = "A token cannot have both rights and cannot be changed afterwards" }
 de = { failure = "Wer hochlädt, gibt auch frei", effect = "Kein zweiter Blick auf ein Paket", cause = "Ein Geheimnis für alles", measure = "Ein Token kann nicht beide Rechte haben und ist nachträglich nicht änderbar" }
 
@@ -619,7 +649,7 @@ since = "0.3.0"
 severity = 9
 before = { occurrence = 5, detection = 6 }
 after = { occurrence = 2, detection = 3 }
-tests = ["crates/smartspk/src/config.rs::uploads_take_a_decision", "crates/smartspk/tests/uploads.rs::uploads_are_off_unless_switched_on"]
+tests = ["crates/nasdepot/src/config.rs::uploads_take_a_decision", "crates/nasdepot/tests/uploads.rs::uploads_are_off_unless_switched_on"]
 en = { failure = "A token travels unencrypted", effect = "It is read and abused", cause = "Server without https", measure = "Uploads are off by default and refuse to start without https; only a decision of its own changes that" }
 de = { failure = "Ein Token reist unverschlüsselt", effect = "Er wird gelesen und missbraucht", cause = "Server ohne https", measure = "Uploads sind ab Werk aus und starten ohne https nicht; nur eine eigene Entscheidung ändert das" }
 
@@ -629,7 +659,7 @@ since = "0.3.0"
 severity = 9
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/uploads.rs::tokens_do_not_come_back_with_a_backup", "crates/smartspk-db/src/sqlite/tests.rs::tokens_and_the_quarantine_cannot_be_changed_even_directly"]
+tests = ["crates/nasdepot/tests/uploads.rs::tokens_do_not_come_back_with_a_backup", "crates/nasdepot-db/src/sqlite/tests.rs::tokens_and_the_quarantine_cannot_be_changed_even_directly"]
 en = { failure = "A revoked token is valid again", effect = "Abuse after a theft that was noticed", cause = "An old backup is restored", measure = "Tokens are not part of a backup, and a revocation cannot be undone" }
 de = { failure = "Ein widerrufener Token gilt wieder", effect = "Missbrauch nach einem bemerkten Diebstahl", cause = "Ein altes Backup wird eingespielt", measure = "Tokens sind nicht Teil eines Backups, und ein Widerruf ist endgültig" }
 
@@ -643,7 +673,7 @@ since = "0.1.0"
 severity = 9
 before = { occurrence = 5, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/src/mcp.rs::nothing_outside_the_released_folders_can_be_reached", "crates/smartspk/src/mcp.rs::several_folders_are_kept_apart", "crates/smartspk/src/catalog.rs::links_and_pipes_are_never_followed", "crates/smartspk/src/catalog.rs::a_pipe_does_not_block_the_server"]
+tests = ["crates/nasdepot/src/mcp.rs::nothing_outside_the_released_folders_can_be_reached", "crates/nasdepot/src/mcp.rs::several_folders_are_kept_apart", "crates/nasdepot/src/catalog.rs::links_and_pipes_are_never_followed", "crates/nasdepot/src/catalog.rs::a_pipe_does_not_block_the_server"]
 en = { failure = "A client reads files outside the released folders", effect = "Data leak", cause = "Path traversal, links, race", measure = "Only plain relative names of SPK files, real path compared, no links, file sandbox, uniform answer" }
 de = { failure = "Client liest Dateien außerhalb der freigegebenen Ordner", effect = "Datenabfluss", cause = "Pfadausbruch, Verknüpfungen, Wettlauf", measure = "Nur einfache relative Namen von SPK-Dateien, echter Pfad verglichen, keine Verknüpfungen, Datei-Sandbox, einheitliche Antwort" }
 
@@ -653,7 +683,7 @@ since = "0.1.0"
 severity = 9
 before = { occurrence = 7, detection = 6 }
 after = { occurrence = 2, detection = 4 }
-tests = ["crates/smartspk/src/mcp.rs::texts_from_packages_stay_data"]
+tests = ["crates/nasdepot/src/mcp.rs::texts_from_packages_stay_data"]
 en = { failure = "A package contains instructions for the model", effect = "The model acts against the user's interest", cause = "Texts look like instructions", measure = "Texts only below data with a notice, hidden characters made visible, none in prompts; no tool can change anything" }
 de = { failure = "Paket enthält Anweisungen an das Modell", effect = "Modell handelt gegen das Interesse des Nutzers", cause = "Texte sehen wie Anweisungen aus", measure = "Texte nur unter data mit Hinweis, verborgene Zeichen sichtbar gemacht, keine in Prompts; kein Werkzeug kann etwas ändern" }
 
@@ -663,7 +693,7 @@ since = "0.1.0"
 severity = 10
 before = { occurrence = 4, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/src/mcp.rs::every_tool_only_reads_and_says_so"]
+tests = ["crates/nasdepot/src/mcp.rs::every_tool_only_reads_and_says_so"]
 en = { failure = "A tool changes something without a person deciding", effect = "Unwanted publication or deletion", cause = "Writing tool, wrong annotation", measure = "Only reading tools, enforced by the sandbox; later changing tools need a separate right and a confirmation" }
 de = { failure = "Werkzeug ändert etwas ohne Entscheidung eines Menschen", effect = "Ungewollte Veröffentlichung oder Löschung", cause = "Schreibendes Werkzeug, falsche Kennzeichnung", measure = "Nur lesende Werkzeuge, durch die Sandbox erzwungen; spätere ändernde brauchen ein eigenes Recht und eine Bestätigung" }
 
@@ -673,7 +703,7 @@ since = "0.1.0"
 severity = 5
 before = { occurrence = 5, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/src/mcp.rs::every_line_of_output_is_a_message_and_many_calls_are_queued", "crates/smartspk/tests/program.rs::the_mcp_server_speaks_only_the_protocol_and_ends_with_its_client"]
+tests = ["crates/nasdepot/src/mcp.rs::every_line_of_output_is_a_message_and_many_calls_are_queued", "crates/nasdepot/tests/program.rs::the_mcp_server_speaks_only_the_protocol_and_ends_with_its_client"]
 en = { failure = "Foreign output between the messages", effect = "Connection breaks", cause = "Log on standard output", measure = "Log on standard error only" }
 de = { failure = "Fremde Ausgaben zwischen den Nachrichten", effect = "Verbindung bricht ab", cause = "Protokoll auf der Standardausgabe", measure = "Protokoll nur auf der Standardfehlerausgabe" }
 
@@ -683,7 +713,7 @@ since = "0.1.0"
 severity = 6
 before = { occurrence = 5, detection = 4 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/src/mcp.rs::broken_and_oversized_messages_do_not_stop_the_server", "crates/smartspk/src/mcp.rs::wrong_arguments_are_refused", "crates/smartspk/src/mcp.rs::long_lists_come_in_pages"]
+tests = ["crates/nasdepot/src/mcp.rs::broken_and_oversized_messages_do_not_stop_the_server", "crates/nasdepot/src/mcp.rs::wrong_arguments_are_refused", "crates/nasdepot/src/mcp.rs::long_lists_come_in_pages"]
 en = { failure = "Messages exhaust memory or time", effect = "Server or computer stalls", cause = "No limits", measure = "Limits for messages, results, pages, parallel calls and time; strict arguments" }
 de = { failure = "Nachrichten erschöpfen Speicher oder Zeit", effect = "Server oder Rechner steht", cause = "Keine Grenzen", measure = "Grenzen für Nachrichten, Ergebnisse, Seiten, parallele Aufrufe und Zeit; strenge Argumente" }
 
@@ -693,7 +723,7 @@ since = "0.1.0"
 severity = 6
 before = { occurrence = 4, detection = 5 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/src/mcp.rs::both_protocol_generations_work", "crates/smartspk/src/mcp.rs::resources_prompts_and_completion_work"]
+tests = ["crates/nasdepot/src/mcp.rs::both_protocol_generations_work", "crates/nasdepot/src/mcp.rs::resources_prompts_and_completion_work"]
 en = { failure = "Client and server misunderstand each other", effect = "Wrong results or no connection", cause = "Protocol revisions differ", measure = "Official SDK; tests with plain messages for the current and the previous revision" }
 de = { failure = "Client und Server missverstehen sich", effect = "Falsche Ergebnisse oder keine Verbindung", cause = "Verschiedene Protokollfassungen", measure = "Offizielles SDK; Tests mit rohen Nachrichten für die aktuelle und die vorige Fassung" }
 
@@ -703,7 +733,7 @@ since = "0.7.0"
 severity = 10
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 1, detection = 3 }
-tests = ["crates/smartspk/tests/mcp_http.rs::strangers_learn_nothing", "crates/smartspk/tests/mcp_http.rs::web_pages_and_other_names_get_nowhere", "crates/smartspk/tests/mcp_http.rs::it_is_only_open_to_whom_it_was_opened", "crates/smartspk/tests/mcp_http.rs::tokens_end_at_once_and_for_good", "crates/smartspk/tests/mcp_http.rs::clients_with_a_token_get_the_same_tools_and_nothing_more"]
+tests = ["crates/nasdepot/tests/mcp_http.rs::strangers_learn_nothing", "crates/nasdepot/tests/mcp_http.rs::web_pages_and_other_names_get_nowhere", "crates/nasdepot/tests/mcp_http.rs::it_is_only_open_to_whom_it_was_opened", "crates/nasdepot/tests/mcp_http.rs::tokens_end_at_once_and_for_good", "crates/nasdepot/tests/mcp_http.rs::clients_with_a_token_get_the_same_tools_and_nothing_more"]
 en = { failure = "MCP over the network accepts a foreign token or origin", effect = "Foreign clients act for the user", cause = "Audience or origin not checked, DNS rebinding", measure = "Audience-bound tokens, origin and host check, never forwarding tokens, off by default" }
 de = { failure = "MCP über das Netz nimmt ein fremdes Token oder fremde Herkunft an", effect = "Fremde Clients handeln für den Nutzer", cause = "Empfänger oder Herkunft ungeprüft, DNS-Rebinding", measure = "Empfängergebundene Tokens, Prüfung von Herkunft und Host, nie Tokens weiterreichen, ab Werk aus" }
 
@@ -717,7 +747,7 @@ since = "0.1.0"
 severity = 9
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/src/listen.rs::a_socket_has_its_rights_from_the_start_and_leaves_nothing_behind", "crates/smartspk/src/listen.rs::access_rights_are_read_strictly", "crates/smartspk/src/mcp.rs::other_users_get_no_session", "crates/smartspk/tests/program.rs::a_unix_socket_admits_only_the_named_users"]
+tests = ["crates/nasdepot/src/listen.rs::a_socket_has_its_rights_from_the_start_and_leaves_nothing_behind", "crates/nasdepot/src/listen.rs::access_rights_are_read_strictly", "crates/nasdepot/src/mcp.rs::other_users_get_no_session", "crates/nasdepot/tests/program.rs::a_unix_socket_admits_only_the_named_users"]
 en = { failure = "A Unix socket admits foreign users", effect = "Other users read private packages or use MCP", cause = "Rights set too late or too wide", measure = "Socket appears only with its rights; the kernel names the user of every connection; private by default" }
 de = { failure = "Unix-Socket lässt fremde Benutzer ein", effect = "Andere Benutzer lesen private Pakete oder nutzen MCP", cause = "Rechte zu spät oder zu weit gesetzt", measure = "Socket erscheint erst mit seinen Rechten; der Kernel nennt den Benutzer jeder Verbindung; privat als Vorgabe" }
 
@@ -727,7 +757,7 @@ since = "0.1.0"
 severity = 9
 before = { occurrence = 4, detection = 8 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/src/listen.rs::the_user_that_stands_for_all_strangers_is_never_admitted", "crates/smartspk/src/config.rs::exposing_the_server_takes_a_decision", "crates/smartspk/tests/program.rs::mcp_never_listens_on_the_network"]
+tests = ["crates/nasdepot/src/listen.rs::the_user_that_stands_for_all_strangers_is_never_admitted", "crates/nasdepot/src/config.rs::exposing_the_server_takes_a_decision", "crates/nasdepot/tests/program.rs::mcp_never_listens_on_the_network"]
 en = { failure = "Strangers count as an admitted user", effect = "Everyone outside of a container or user namespace gets in", cause = "The kernel reports all of them as user 65534", measure = "That user can never be admitted; units without PrivateUsers; found while testing 0.1" }
 de = { failure = "Fremde zählen als zugelassener Benutzer", effect = "Alle außerhalb eines Containers oder Benutzer-Namensraums kommen hinein", cause = "Der Kernel meldet sie alle als Benutzer 65534", measure = "Dieser Benutzer lässt sich nie zulassen; Units ohne PrivateUsers; beim Testen von 0.1 gefunden" }
 
@@ -737,7 +767,7 @@ since = "0.1.0"
 severity = 8
 before = { occurrence = 3, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/src/listen.rs::foreign_files_are_never_replaced", "crates/smartspk/tests/program.rs::the_package_source_works_over_a_unix_socket"]
+tests = ["crates/nasdepot/src/listen.rs::foreign_files_are_never_replaced", "crates/nasdepot/tests/program.rs::the_package_source_works_over_a_unix_socket"]
 en = { failure = "A socket replaces a foreign file or a running server", effect = "Data lost, connections taken over", cause = "File at the path removed blindly", measure = "Only an abandoned socket of the same user is replaced; folders everyone can write to are refused" }
 de = { failure = "Socket ersetzt fremde Datei oder laufenden Server", effect = "Datenverlust, übernommene Verbindungen", cause = "Datei am Pfad blind gelöscht", measure = "Nur ein verwaister Socket desselben Benutzers wird ersetzt; für alle beschreibbare Ordner werden abgelehnt" }
 
@@ -747,7 +777,7 @@ since = "0.1.0"
 severity = 7
 before = { occurrence = 4, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/src/server.rs::a_socket_is_believed_only_if_that_was_decided", "crates/smartspk/tests/program.rs::addresses_behind_a_unix_socket_count_only_if_that_was_decided"]
+tests = ["crates/nasdepot/src/server.rs::a_socket_is_believed_only_if_that_was_decided", "crates/nasdepot/tests/program.rs::addresses_behind_a_unix_socket_count_only_if_that_was_decided"]
 en = { failure = "Faked client address through a Unix socket", effect = "Network restriction and limits bypassed", cause = "Every local connection counts as a proxy", measure = "Believed only with trust_socket_proxy, independent of trusted addresses" }
 de = { failure = "Gefälschte Client-Adresse über einen Unix-Socket", effect = "Netzbeschränkung und Grenzen umgangen", cause = "Jede lokale Verbindung gilt als Proxy", measure = "Geglaubt nur mit trust_socket_proxy, unabhängig von vertrauten Adressen" }
 
@@ -757,7 +787,7 @@ since = "0.1.0"
 severity = 8
 before = { occurrence = 3, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/program.rs::sockets_passed_by_systemd_are_used", "crates/smartspk/src/listen.rs::reads_every_kind_of_address"]
+tests = ["crates/nasdepot/tests/program.rs::sockets_passed_by_systemd_are_used", "crates/nasdepot/src/listen.rs::reads_every_kind_of_address"]
 en = { failure = "A socket from systemd bypasses the safety rules", effect = "Server open by accident", cause = "Address is not known from the configuration", measure = "Every passed socket is checked like a configured one; connections instead of sockets are refused" }
 de = { failure = "Socket von systemd umgeht die Sicherheitsregeln", effect = "Server versehentlich offen", cause = "Adresse steht nicht in der Konfiguration", measure = "Jeder übergebene Socket wird wie ein konfigurierter geprüft; Verbindungen statt Sockets werden abgelehnt" }
 
@@ -771,7 +801,7 @@ since = "0.5.0"
 severity = 8
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/imports.rs::private_networks_are_out_of_reach_unless_named", "crates/smartspk/src/fetch.rs::only_the_public_network_is_reachable", "crates/smartspk/src/fetch.rs::only_https_addresses_without_login_are_used"]
+tests = ["crates/nasdepot/tests/imports.rs::private_networks_are_out_of_reach_unless_named", "crates/nasdepot/src/fetch.rs::only_the_public_network_is_reachable", "crates/nasdepot/src/fetch.rs::only_https_addresses_without_login_are_used"]
 en = { failure = "Fetching reaches internal services (SSRF)", effect = "Internal services exposed", cause = "Redirect, changing DNS answer", measure = "Address checked after resolution and kept, private networks only if named" }
 de = { failure = "Abruf erreicht interne Dienste (SSRF)", effect = "Interne Dienste offengelegt", cause = "Weiterleitung, wechselnde DNS-Antwort", measure = "Adresse nach Auflösung geprüft und festgehalten, private Netze nur ausdrücklich" }
 
@@ -781,7 +811,7 @@ since = "0.7.0"
 severity = 10
 before = { occurrence = 3, detection = 8 }
 after = { occurrence = 2, detection = 4 }
-tests = ["crates/smartspk/tests/identities.rs::attestations_can_be_demanded", "crates/smartspk-db/src/sqlite/tests.rs::demands_cannot_be_avoided", "crates/smartspk/src/vouch.rs::whatever_is_changed_is_noticed", "crates/smartspk/tests/imports.rs::attestations_are_asked_for_where_the_package_comes_from", "crates/smartspk/src/storage.rs::statements_count_for_the_identity_they_fit"]
+tests = ["crates/nasdepot/tests/identities.rs::attestations_can_be_demanded", "crates/nasdepot-db/src/sqlite/tests.rs::demands_cannot_be_avoided", "crates/nasdepot/src/vouch.rs::whatever_is_changed_is_noticed", "crates/nasdepot/tests/imports.rs::attestations_are_asked_for_where_the_package_comes_from", "crates/nasdepot/src/storage.rs::statements_count_for_the_identity_they_fit"]
 en = { failure = "A source release was taken over", effect = "Malicious code is imported", cause = "Account of the source stolen", measure = "Same check and release as uploads, attestation can be required" }
 de = { failure = "Übernommenes Quell-Release", effect = "Schadcode wird eingespielt", cause = "Konto der Quelle gestohlen", measure = "Gleiche Prüfung und Freigabe wie beim Upload, Attestierung erzwingbar" }
 
@@ -791,7 +821,7 @@ since = "0.7.0"
 severity = 8
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 1, detection = 3 }
-tests = ["crates/smartspk/src/vouch.rs::whatever_is_changed_is_noticed", "crates/smartspk/src/vouch.rs::a_process_that_lies_or_hangs_is_not_believed", "crates/smartspk/src/vouch.rs::a_real_attestation_says_where_a_file_comes_from"]
+tests = ["crates/nasdepot/src/vouch.rs::whatever_is_changed_is_noticed", "crates/nasdepot/src/vouch.rs::a_process_that_lies_or_hangs_is_not_believed", "crates/nasdepot/src/vouch.rs::a_real_attestation_says_where_a_file_comes_from"]
 en = { failure = "A prepared attestation takes over the program that examines it", effect = "Forged provenance, access to the storage", cause = "Certificates and nested formats from strangers", measure = "Examined in a process of its own without files and network, with limits for memory, time and size, with the official library" }
 de = { failure = "Eine präparierte Attestierung übernimmt das prüfende Programm", effect = "Gefälschte Herkunft, Zugriff auf die Ablage", cause = "Zertifikate und verschachtelte Formate von Fremden", measure = "Geprüft in einem eigenen Prozess ohne Dateien und Netz, mit Grenzen für Speicher, Zeit und Größe, mit der offiziellen Bibliothek" }
 
@@ -801,7 +831,7 @@ since = "0.7.0"
 severity = 6
 before = { occurrence = 5, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/web.rs::provenance_is_shown_as_far_as_it_was_decided"]
+tests = ["crates/nasdepot/tests/web.rs::provenance_is_shown_as_far_as_it_was_decided"]
 en = { failure = "Provenance reveals a private repository", effect = "Breach of confidentiality", cause = "Repository and run shown on pages", measure = "Shown only for identities with --public; otherwise it does not even reach the server" }
 de = { failure = "Die Herkunft verrät ein privates Repository", effect = "Bruch der Vertraulichkeit", cause = "Repository und Lauf auf Seiten gezeigt", measure = "Gezeigt nur bei Identitäten mit --public; sonst gelangt sie nicht einmal zum Server" }
 
@@ -811,7 +841,7 @@ since = "0.5.0"
 severity = 9
 before = { occurrence = 4, detection = 7 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/imports.rs::the_access_token_does_not_follow_a_redirect", "crates/smartspk/tests/imports.rs::the_access_token_stays_with_its_server", "crates/smartspk/tests/imports.rs::only_https_to_a_server_that_can_prove_who_it_is", "crates/smartspk/src/fetch.rs::an_own_authority_replaces_the_usual_ones"]
+tests = ["crates/nasdepot/tests/imports.rs::the_access_token_does_not_follow_a_redirect", "crates/nasdepot/tests/imports.rs::the_access_token_stays_with_its_server", "crates/nasdepot/tests/imports.rs::only_https_to_a_server_that_can_prove_who_it_is", "crates/nasdepot/src/fetch.rs::an_own_authority_replaces_the_usual_ones"]
 en = { failure = "An access token reaches somebody else", effect = "Foreign access to private repositories", cause = "Redirect to another server, unverified certificate, logged or backed up", measure = "Sent only to the host and port it is for, only over verified TLS; kept in a file of its own and in no output" }
 de = { failure = "Ein Zugriffstoken gelangt an andere", effect = "Fremder Zugriff auf private Repositories", cause = "Weiterleitung zu einem anderen Server, ungeprüftes Zertifikat, protokolliert oder gesichert", measure = "Geht nur an Host und Port, für die es ist, nur über geprüftes TLS; liegt in einer eigenen Datei und in keiner Ausgabe" }
 
@@ -821,7 +851,7 @@ since = "0.5.0"
 severity = 8
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/imports.rs::a_webhook_has_its_source_asked_and_nothing_else", "crates/smartspk/tests/imports.rs::guessing_signatures_is_stopped_early", "crates/smartspk/src/view.rs::the_signature_is_hmac_sha256"]
+tests = ["crates/nasdepot/tests/imports.rs::a_webhook_has_its_source_asked_and_nothing_else", "crates/nasdepot/tests/imports.rs::guessing_signatures_is_stopped_early", "crates/nasdepot/src/view.rs::the_signature_is_hmac_sha256"]
 en = { failure = "A forged webhook has something imported", effect = "Foreign package, load on other servers", cause = "Signature not checked, or content believed", measure = "HMAC compared in constant time, content unused, a pause between two looks, limits for attempts" }
 de = { failure = "Ein gefälschter Webhook lässt etwas importieren", effect = "Fremdes Paket, Last auf anderen Servern", cause = "Signatur nicht geprüft oder Inhalt geglaubt", measure = "HMAC in konstanter Zeit verglichen, Inhalt ungenutzt, Pause zwischen zwei Blicken, Grenzen für Versuche" }
 
@@ -831,7 +861,7 @@ since = "0.5.0"
 severity = 7
 before = { occurrence = 5, detection = 5 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/imports.rs::a_server_that_behaves_badly_achieves_nothing", "crates/smartspk/tests/imports.rs::something_passing_is_tried_again", "crates/smartspk/tests/imports.rs::what_a_source_may_bring_is_limited"]
+tests = ["crates/nasdepot/tests/imports.rs::a_server_that_behaves_badly_achieves_nothing", "crates/nasdepot/tests/imports.rs::something_passing_is_tried_again", "crates/nasdepot/tests/imports.rs::what_a_source_may_bring_is_limited"]
 en = { failure = "The other server answers with nonsense or without end", effect = "Memory or disk fills up, process hangs", cause = "No limits, answers believed", measure = "Limits for lists, files, time, speed and redirects; size and checksum have to be as announced" }
 de = { failure = "Der andere Server antwortet mit Unsinn oder ohne Ende", effect = "Speicher oder Platte läuft voll, Prozess hängt", cause = "Keine Grenzen, Antworten geglaubt", measure = "Grenzen für Listen, Dateien, Zeit, Tempo und Weiterleitungen; Größe und Prüfsumme müssen der Ankündigung entsprechen" }
 
@@ -841,7 +871,7 @@ since = "0.5.0"
 severity = 5
 before = { occurrence = 6, detection = 5 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/imports.rs::releases_are_taken_over_into_the_quarantine_and_only_once", "crates/smartspk/tests/imports.rs::sources_are_asked_regularly_and_unchanged_lists_cost_nothing", "crates/smartspk/src/import.rs::a_list_counts_as_known_only_when_everything_is_done"]
+tests = ["crates/nasdepot/tests/imports.rs::releases_are_taken_over_into_the_quarantine_and_only_once", "crates/nasdepot/tests/imports.rs::sources_are_asked_regularly_and_unchanged_lists_cost_nothing", "crates/nasdepot/src/import.rs::a_list_counts_as_known_only_when_everything_is_done"]
 en = { failure = "The same file is fetched again and again", effect = "Wear, traffic, blocked by the other server", cause = "What was rejected is not remembered", measure = "Every file is remembered with what became of it; unchanged lists are recognized; asking writes nothing" }
 de = { failure = "Dieselbe Datei wird immer wieder geholt", effect = "Verschleiß, Datenverkehr, Sperre durch den anderen Server", cause = "Abgelehntes wird nicht gemerkt", measure = "Jede Datei wird mit ihrem Ergebnis gemerkt; unveränderte Listen werden erkannt; Fragen schreibt nichts" }
 
@@ -851,7 +881,7 @@ since = "0.5.0"
 severity = 10
 before = { occurrence = 3, detection = 7 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/imports.rs::the_process_with_the_network_has_nothing_else", "crates/smartspk/src/import.rs::a_lying_fetcher_is_not_believed", "crates/smartspk/src/sandbox.rs::the_fetcher_connects_and_does_nothing_else"]
+tests = ["crates/nasdepot/tests/imports.rs::the_process_with_the_network_has_nothing_else", "crates/nasdepot/src/import.rs::a_lying_fetcher_is_not_believed", "crates/nasdepot/src/sandbox.rs::the_fetcher_connects_and_does_nothing_else"]
 en = { failure = "The process that asks other servers is taken over", effect = "Data folder manipulated, packages released", cause = "It has more rights than it needs", measure = "A process of its own without files, database and programs; what it brings is examined and waits" }
 de = { failure = "Der Prozess, der andere Server fragt, wird übernommen", effect = "Datenordner manipuliert, Pakete freigegeben", cause = "Er hat mehr Rechte, als er braucht", measure = "Eigener Prozess ohne Dateien, Datenbank und Programme; was er bringt, wird geprüft und wartet" }
 
@@ -861,7 +891,7 @@ since = "0.5.0"
 severity = 9
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/imports.rs::a_revoked_or_removed_source_brings_nothing", "crates/smartspk-db/src/sqlite/tests.rs::sources_cannot_be_changed_even_directly"]
+tests = ["crates/nasdepot/tests/imports.rs::a_revoked_or_removed_source_brings_nothing", "crates/nasdepot-db/src/sqlite/tests.rs::sources_cannot_be_changed_even_directly"]
 en = { failure = "A source brings packages it is not for, or goes on after it was removed", effect = "Foreign package under a known name", cause = "Names not bound, or the source can be changed", measure = "Names are fixed in a token of its own; sources cannot be changed or revived" }
 de = { failure = "Eine Quelle bringt Pakete, für die sie nicht gilt, oder läuft nach dem Entfernen weiter", effect = "Fremdes Paket unter bekanntem Namen", cause = "Namen nicht gebunden, oder die Quelle ist änderbar", measure = "Namen stehen fest in einem eigenen Token; Quellen lassen sich weder ändern noch wiederbeleben" }
 
@@ -875,7 +905,7 @@ since = "0.1.0"
 severity = 4
 before = { occurrence = 7, detection = 3 }
 after = { occurrence = 4, detection = 1 }
-tests = ["crates/smartspk/src/config.rs::an_unreadable_file_is_explained_with_owner_and_mode", "crates/smartspk/tests/program.rs::an_unreadable_folder_is_explained"]
+tests = ["crates/nasdepot/src/config.rs::an_unreadable_file_is_explained_with_owner_and_mode", "crates/nasdepot/tests/program.rs::an_unreadable_folder_is_explained"]
 en = { failure = "A file or folder cannot be read", effect = "Start fails without a useful message", cause = "Mode 0600, wrong owner", measure = "The message names file, owner, mode and user" }
 de = { failure = "Datei oder Ordner nicht lesbar", effect = "Start scheitert ohne brauchbare Meldung", cause = "Modus 0600, falscher Besitzer", measure = "Meldung nennt Datei, Besitzer, Modus und Benutzer" }
 
@@ -885,7 +915,7 @@ since = "0.1.0"
 severity = 6
 before = { occurrence = 4, detection = 4 }
 after = { occurrence = 1, detection = 1 }
-tests = ["crates/smartspk/src/server.rs::a_panicking_request_does_not_take_the_server_down"]
+tests = ["crates/nasdepot/src/server.rs::a_panicking_request_does_not_take_the_server_down"]
 en = { failure = "A panic in a request ends the service", effect = "Outage", cause = "panic = \"abort\"", measure = "panic = \"unwind\", every request isolated" }
 de = { failure = "Panik in einer Anfrage beendet den Dienst", effect = "Ausfall", cause = "panic = \"abort\"", measure = "panic = \"unwind\", jede Anfrage isoliert" }
 
@@ -895,7 +925,7 @@ since = "0.1.0"
 severity = 8
 before = { occurrence = 5, detection = 6 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/src/config.rs::exposing_the_server_takes_a_decision", "crates/smartspk/src/config.rs::the_defaults_are_private", "crates/smartspk/tests/program.rs::unsafe_settings_do_not_start", "crates/smartspk/src/doctor.rs::names_what_is_wrong"]
+tests = ["crates/nasdepot/src/config.rs::exposing_the_server_takes_a_decision", "crates/nasdepot/src/config.rs::the_defaults_are_private", "crates/nasdepot/tests/program.rs::unsafe_settings_do_not_start", "crates/nasdepot/src/doctor.rs::names_what_is_wrong"]
 en = { failure = "Unsafe default or example", effect = "Server open to the internet by accident", cause = "Example used unchanged", measure = "Loopback by default, exposure takes two explicit settings, doctor" }
 de = { failure = "Unsichere Vorgabe oder unsicheres Beispiel", effect = "Server versehentlich offen im Internet", cause = "Beispiel unverändert übernommen", measure = "Loopback als Vorgabe, Öffnen braucht zwei ausdrückliche Angaben, doctor" }
 
@@ -905,7 +935,7 @@ since = "0.7.0"
 severity = 5
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 3, detection = 3 }
-tests = ["crates/smartspk/tests/identities.rs::keys_come_only_from_the_server_that_was_named", "crates/smartspk/src/keyring.rs::only_clocks_that_differ_too_much_are_worth_a_word"]
+tests = ["crates/nasdepot/tests/identities.rs::keys_come_only_from_the_server_that_was_named", "crates/nasdepot/src/keyring.rs::only_clocks_that_differ_too_much_are_worth_a_word"]
 en = { failure = "The clock of the server is wrong", effect = "Tokens invalid or valid too long", cause = "No NTP", measure = "Deviation is reported, tolerance limited" }
 de = { failure = "Uhr des Servers falsch", effect = "Tokens ungültig oder zu lange gültig", cause = "Kein NTP", measure = "Abweichung wird gemeldet, Toleranz begrenzt" }
 
@@ -915,7 +945,7 @@ since = "0.1.0"
 severity = 7
 before = { occurrence = 5, detection = 7 }
 after = { occurrence = 2, detection = 3 }
-tests = ["ci:SMARTSPK_REQUIRE", "crates/smartspk/src/sandbox.rs::the_call_filter_forbids_writing_programs_and_connections"]
+tests = ["ci:NASDEPOT_REQUIRE", "crates/nasdepot/src/sandbox.rs::the_call_filter_forbids_writing_programs_and_connections"]
 en = { failure = "The sandbox is inactive and nobody notices", effect = "Errors have more serious consequences", cause = "Kernel without Landlock, test skips itself", measure = "State is logged at every start; two independent layers; CI requires both" }
 de = { failure = "Sandbox ist inaktiv, und niemand merkt es", effect = "Fehler haben schwerere Folgen", cause = "Kernel ohne Landlock, Test überspringt sich", measure = "Zustand steht bei jedem Start im Protokoll; zwei unabhängige Schichten; CI verlangt beide" }
 
@@ -925,7 +955,7 @@ since = "0.1.0"
 severity = 5
 before = { occurrence = 4, detection = 5 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/program.rs::the_server_shuts_down_cleanly", "crates/smartspk/tests/program.rs::the_health_check_follows_the_server"]
+tests = ["crates/nasdepot/tests/program.rs::the_server_shuts_down_cleanly", "crates/nasdepot/tests/program.rs::the_health_check_follows_the_server"]
 en = { failure = "Stopping or supervising fails", effect = "Interrupted downloads, hanging container", cause = "Signals not handled", measure = "Clean shutdown on SIGTERM, health check without extra programs" }
 de = { failure = "Beenden oder Überwachen misslingt", effect = "Abgebrochene Downloads, hängender Container", cause = "Signale unbehandelt", measure = "Sauberes Ende bei SIGTERM, Zustandsprüfung ohne Zusatzprogramme" }
 
@@ -935,7 +965,7 @@ since = "0.1.0"
 severity = 5
 before = { occurrence = 9, detection = 7 }
 after = { occurrence = 1, detection = 2 }
-tests = ["crates/smartspk/tests/program.rs::an_idle_server_leaves_the_disk_alone", "crates/smartspk/src/watch.rs::only_changes_that_matter_are_reported"]
+tests = ["crates/nasdepot/tests/program.rs::an_idle_server_leaves_the_disk_alone", "crates/nasdepot/src/watch.rs::only_changes_that_matter_are_reported"]
 en = { failure = "The disk is read or written although nothing changes", effect = "Drives cannot sleep, wear, noise, power", cause = "Regular looks at the folder, access times, container health checks", measure = "Changes are reported by the system, lists and icons come from memory, reading leaves no access time, no health check in the image" }
 de = { failure = "Die Platte wird gelesen oder beschrieben, obwohl sich nichts ändert", effect = "Platten können nicht schlafen, Verschleiß, Lärm, Strom", cause = "Regelmäßiges Nachsehen, Zugriffszeiten, Zustandsprüfung im Container", measure = "Das System meldet Änderungen, Listen und Symbole kommen aus dem RAM, Lesen hinterlässt keine Zugriffszeit, keine Zustandsprüfung im Image" }
 
@@ -945,7 +975,7 @@ since = "0.1.0"
 severity = 7
 before = { occurrence = 5, detection = 6 }
 after = { occurrence = 2, detection = 3 }
-tests = ["crates/smartspk/src/server.rs::files_that_fall_into_the_gap_are_found", "crates/smartspk/tests/program.rs::folders_that_appear_later_are_noticed", "crates/smartspk/tests/program.rs::a_folder_can_also_be_read_regularly", "crates/smartspk/src/watch.rs::new_folders_are_followed_and_old_ones_forgotten"]
+tests = ["crates/nasdepot/src/server.rs::files_that_fall_into_the_gap_are_found", "crates/nasdepot/tests/program.rs::folders_that_appear_later_are_noticed", "crates/nasdepot/tests/program.rs::a_folder_can_also_be_read_regularly", "crates/nasdepot/src/watch.rs::new_folders_are_followed_and_old_ones_forgotten"]
 en = { failure = "A change in the folder goes unnoticed", effect = "A new package is missing or a removed one still offered", cause = "Race with new folders, network drive, limit of the system", measure = "Watched before reading, new folders read again, warning for network drives, regular reading or SIGHUP as an alternative; downloads check the file in any case" }
 de = { failure = "Eine Änderung im Ordner bleibt unbemerkt", effect = "Neues Paket fehlt, entferntes wird noch angeboten", cause = "Wettlauf mit neuen Ordnern, Netzlaufwerk, Grenze des Systems", measure = "Erst beobachten, dann lesen; neue Ordner nochmals lesen; Warnung bei Netzlaufwerken; regelmäßiges Lesen oder SIGHUP als Ausweg; Downloads prüfen die Datei in jedem Fall" }
 
@@ -955,7 +985,7 @@ since = "0.2.0"
 severity = 6
 before = { occurrence = 4, detection = 6 }
 after = { occurrence = 2, detection = 2 }
-tests = ["crates/smartspk/tests/storage.rs::the_server_goes_on_without_its_keeper", "crates/smartspk/tests/storage.rs::the_keeper_ends_with_its_server", "crates/smartspk/tests/storage.rs::the_server_waits_for_its_keeper_when_it_stops"]
+tests = ["crates/nasdepot/tests/storage.rs::the_server_goes_on_without_its_keeper", "crates/nasdepot/tests/storage.rs::the_keeper_ends_with_its_server", "crates/nasdepot/tests/storage.rs::the_server_waits_for_its_keeper_when_it_stops"]
 en = { failure = "The process that keeps the database is lost", effect = "No changes noticed any more", cause = "Crash, lack of memory", measure = "What is known is still offered; error in the log, health check fails" }
 de = { failure = "Der Prozess, der die Datenbank führt, geht verloren", effect = "Änderungen werden nicht mehr bemerkt", cause = "Absturz, Speichermangel", measure = "Bekanntes wird weiter angeboten; Fehler im Protokoll, Zustandsprüfung schlägt fehl" }
 
@@ -965,7 +995,7 @@ since = "0.2.0"
 severity = 9
 before = { occurrence = 3, detection = 6 }
 after = { occurrence = 1, detection = 3 }
-tests = ["crates/smartspk/src/sandbox.rs::the_keeper_writes_only_in_the_data_folder", "crates/smartspk/src/keeper.rs::the_keeper_reads_only_packages_in_the_folder", "crates/smartspk/tests/program.rs::sockets_passed_by_systemd_are_used"]
+tests = ["crates/nasdepot/src/sandbox.rs::the_keeper_writes_only_in_the_data_folder", "crates/nasdepot/src/keeper.rs::the_keeper_reads_only_packages_in_the_folder", "crates/nasdepot/tests/program.rs::sockets_passed_by_systemd_are_used"]
 en = { failure = "An attacker takes over the server process", effect = "Foreign packages stored, files read", cause = "Mistake in the HTTP part", measure = "The server cannot write and not start anything; the keeper reads only packages in the folder and has no network" }
 de = { failure = "Ein Angreifer übernimmt den Serverprozess", effect = "Fremde Pakete abgelegt, Dateien gelesen", cause = "Fehler im HTTP-Teil", measure = "Der Server kann nichts schreiben und nichts starten; der Keeper liest nur Pakete im Ordner und hat kein Netz" }
 
@@ -990,8 +1020,8 @@ severity = 10
 before = { occurrence = 2, detection = 8 }
 after = { occurrence = 1, detection = 3 }
 tests = ["ci:actions/attest@"]
-en = { failure = "Manipulated smartspk release", effect = "Every operator affected", cause = "CI or account taken over", measure = "Builds on GitHub Actions only, actions pinned by hash, protected environment, attestation, MFA" }
-de = { failure = "Manipuliertes smartspk-Release", effect = "Alle Betreiber betroffen", cause = "CI oder Konto übernommen", measure = "Builds nur in GitHub Actions, Actions per Hash, geschützte Umgebung, Attestierung, MFA" }
+en = { failure = "Manipulated Smart NAS Depot release", effect = "Every operator affected", cause = "CI or account taken over", measure = "Builds on GitHub Actions only, actions pinned by hash, protected environment, attestation, MFA" }
+de = { failure = "Manipuliertes nasdepot-Release", effect = "Alle Betreiber betroffen", cause = "CI oder Konto übernommen", measure = "Builds nur in GitHub Actions, Actions per Hash, geschützte Umgebung, Attestierung, MFA" }
 
 [[area.row]]
 id = "L2"
@@ -1019,7 +1049,7 @@ since = "0.1.0"
 severity = 6
 before = { occurrence = 5, detection = 6 }
 after = { occurrence = 1, detection = 2 }
-tests = ["ci:xtask fmea", "ci:xtask languages", "crates/smartspk/src/i18n.rs::german_and_english_have_the_same_messages_and_placeholders", "crates/smartspk/src/i18n.rs::every_finding_has_a_text_and_a_help_text"]
+tests = ["ci:xtask fmea", "ci:xtask languages", "crates/nasdepot/src/i18n.rs::german_and_english_have_the_same_messages_and_placeholders", "crates/nasdepot/src/i18n.rs::every_finding_has_a_text_and_a_help_text"]
 en = { failure = "Documentation, texts and FMEA fall behind the code", effect = "Wrong expectations, missing tests", cause = "No automatic comparison", measure = "CI compares languages, generated pages and the FMEA with the code" }
 de = { failure = "Doku, Texte und FMEA hinken dem Code hinterher", effect = "Falsche Erwartungen, fehlende Tests", cause = "Kein automatischer Abgleich", measure = "CI vergleicht Sprachen, erzeugte Seiten und FMEA mit dem Code" }
 
@@ -1029,6 +1059,6 @@ since = "0.1.1"
 severity = 6
 before = { occurrence = 6, detection = 8 }
 after = { occurrence = 1, detection = 2 }
-tests = ["ci:packaging/try-image.sh", "crates/smartspk/tests/program.rs::a_configuration_file_from_the_environment_is_optional"]
+tests = ["ci:packaging/try-image.sh", "crates/nasdepot/tests/program.rs::a_configuration_file_from_the_environment_is_optional"]
 en = { failure = "What is published does not work, although the tests pass", effect = "Operators cannot use a release", cause = "Only the program is tested, not the finished image; happened with 0.1.0", measure = "The finished image is tried the way people use it, before the upload and on every change" }
 de = { failure = "Veröffentlichtes funktioniert nicht, obwohl die Tests bestehen", effect = "Betreiber können ein Release nicht verwenden", cause = "Nur das Programm wird getestet, nicht das fertige Image; bei 0.1.0 geschehen", measure = "Das fertige Image wird so ausprobiert, wie es benutzt wird, vor dem Hochladen und bei jeder Änderung" }

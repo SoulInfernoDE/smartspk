@@ -2,7 +2,7 @@
 
 [Deutsch](../de/mcp.md)
 
-`smartspk mcp` offers the package checks to assistants that speak the
+`nasdepot mcp` offers the package checks to assistants that speak the
 [Model Context Protocol](https://modelcontextprotocol.io). It supports the
 revision 2026-07-28 and the earlier ones back to 2024-11-05, through the
 official Rust SDK.
@@ -15,8 +15,8 @@ There is no network port. The usual configuration looks like this:
 ```json
 {
   "mcpServers": {
-    "smartspk": {
-      "command": "smartspk",
+    "nasdepot": {
+      "command": "nasdepot",
       "args": ["mcp", "--root", "/srv/spk"]
     }
   }
@@ -29,11 +29,11 @@ the folder, for example `1:mypackage.spk`.
 Several clients can share one server over a Unix socket:
 
 ```sh
-smartspk mcp --root /srv/spk --socket unix:/run/smartspk/mcp.sock
+nasdepot mcp --root /srv/spk --socket unix:/run/nasdepot/mcp.sock
 ```
 
-Clients that can only start programs use `smartspk mcp-connect
-/run/smartspk/mcp.sock` as their command. Only the user of the server may
+Clients that can only start programs use `nasdepot mcp-connect
+/run/nasdepot/mcp.sock` as their command. Only the user of the server may
 connect, and those named with `--allow-user`. See [Sockets](sockets.md).
 
 ## What it offers
@@ -47,8 +47,8 @@ connect, and those named with `--allow-user`. See [Sockets](sockets.md).
 | `compare_packages` | Differences between two packages |
 | `explain_finding` | What a finding means and how to fix it |
 
-In addition there are the resources `smartspk://rules` and
-`smartspk://platforms`, the template `smartspk://package/{sha256}`, the prompts
+In addition there are the resources `nasdepot://rules` and
+`nasdepot://platforms`, the template `nasdepot://package/{sha256}`, the prompts
 `review_package` and `release_checklist`, completion for file names, structured
 results with schemas, and pages for long lists.
 
@@ -74,15 +74,15 @@ results with schemas, and pages for long lists.
 Off unless you ask for it. The tools are the same, and they only read:
 
 ```sh
-smartspk mcp-token create laptop --tokens /etc/smartspk/mcp-tokens --days 90
-smartspk mcp --root /srv/spk --listen 127.0.0.1:8900 \
-  --tokens /etc/smartspk/mcp-tokens --public-url https://mcp.example.com
+nasdepot mcp-token create laptop --tokens /etc/nasdepot/mcp-tokens --days 90
+nasdepot mcp --root /srv/spk --listen 127.0.0.1:8900 \
+  --tokens /etc/nasdepot/mcp-tokens --public-url https://mcp.example.com
 ```
 
 Clients connect to `https://mcp.example.com/mcp` and send the token as
 `Authorization: Bearer`. A proxy in front takes care of TLS.
 
-- **Tokens** of their own that begin with `smartspkmcp_` and open nothing else; tokens for
+- **Tokens** of their own that begin with `nasdepotmcp_` and open nothing else; tokens for
   uploads or private feeds are worth nothing here. The file only contains hashes, belongs
   to the user of the server (or root), and nobody else may write it. `mcp-token revoke`
   works at once, and the name is never free again.
@@ -97,5 +97,5 @@ Clients connect to `https://mcp.example.com/mcp` and send the token as
 ## What an assistant cannot do
 
 Deciding about uploads through MCP is not possible on purpose: an assistant can look
-at what is waiting (`--root /var/lib/smartspk/waiting`), and a person releases it with
-`smartspk approve`.
+at what is waiting (`--root /var/lib/nasdepot/waiting`), and a person releases it with
+`nasdepot approve`.

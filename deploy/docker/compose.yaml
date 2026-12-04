@@ -1,7 +1,7 @@
-# smartspk behind a reverse proxy that terminates HTTPS.
+# nasdepot behind a reverse proxy that terminates HTTPS.
 services:
-  smartspk:
-    image: ghcr.io/soulinfernode/smartspk:0.9.0
+  nasdepot:
+    image: ghcr.io/soulinfernode/nasdepot:0.10.0
     restart: unless-stopped
     # Only a proxy on this machine can connect. Remove "127.0.0.1:" if the proxy
     # runs on another one.
@@ -9,13 +9,13 @@ services:
       - "127.0.0.1:8085:8080"
     volumes:
       - ./packages:/packages:ro
-      - ./smartspk.toml:/etc/smartspk/smartspk.toml:ro
+      - ./nasdepot.toml:/etc/nasdepot/nasdepot.toml:ro
       # Optional: stored packages and the index. Has to be a local disk and to
       # belong to the user below: mkdir data && chown 65532 data && chmod 700 data
       # - ./data:/data
     # environment:
-    #   SMARTSPK_DATA: /data
-    # Files must be readable for this user, see `smartspk doctor`.
+    #   NASDEPOT_DATA: /data
+    # Files must be readable for this user, see `nasdepot doctor`.
     user: "65532:65532"
     read_only: true
     cap_drop: [ALL]
@@ -25,7 +25,7 @@ services:
     # Optional. Docker writes a few kilobytes to the disk for every check, so a
     # drive that should be able to sleep is better off without.
     # healthcheck:
-    #   test: ["CMD", "/smartspk", "healthcheck"]
+    #   test: ["CMD", "/nasdepot", "healthcheck"]
     #   interval: 5m
     # Optional; some NAS kernels do not support these and refuse to start:
     # pids_limit: 64

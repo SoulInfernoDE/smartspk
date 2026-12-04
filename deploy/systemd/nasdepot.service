@@ -1,0 +1,57 @@
+[Unit]
+Description=Smart NAS Depot, package source for Synology Package Center
+Documentation=https://github.com/SoulInfernoDE/synology-nas-depot
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/nasdepot serve --config /etc/nasdepot/nasdepot.toml
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5s
+
+# The folder with the packages has to be readable for this user, the data folder
+# belongs to it: runuser -u nasdepot -- nasdepot add --data /var/lib/nasdepot FILE
+User=nasdepot
+Group=nasdepot
+StateDirectory=nasdepot
+StateDirectoryMode=0700
+Environment=NASDEPOT_DATA=/var/lib/nasdepot
+# The server ends its other process itself.
+KillMode=mixed
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+# Not PrivateUsers=yes: with socket_users the server has to tell users apart.
+PrivateIPC=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+KeyringMode=private
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+# Named one by one: before version 255 systemd has no group for them, and without
+# them nasdepot cannot lock itself in.
+SystemCallFilter=@system-service landlock_create_ruleset landlock_add_rule landlock_restrict_self seccomp
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+UMask=0077
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

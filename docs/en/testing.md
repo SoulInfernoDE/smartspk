@@ -2,7 +2,7 @@
 
 [Deutsch](../de/testing.md)
 
-State of version 0.9.0. Honest about the gaps, so that you can decide whether it
+State of version 0.10.0. Honest about the gaps, so that you can decide whether it
 is enough for you.
 
 ## Automatic tests
@@ -115,5 +115,5 @@ to every other.
 - MCP with actual assistants, also over the network; only protocol messages were tested.
 - An upload by a real workflow of GitHub or Forgejo without a secret, and a real
   attestation of a package. Tried were the keys of github.com fetched by the service, a
-  real attestation of a release of smartspk, and a server of our own that signs statements.
+  real attestation of a release of Smart NAS Depot, and a server of our own that signs statements.
 - The image for arm64 beyond the program in it.

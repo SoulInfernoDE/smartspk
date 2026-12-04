@@ -26,7 +26,7 @@ jobs:
       - run: cargo xtask fmea && cargo xtask languages && cargo xtask private
       - run: cargo test --workspace --features spk-format/testing --locked
         env:
-          SMARTSPK_REQUIRE: landlock,seccomp,activation
+          NASDEPOT_REQUIRE: landlock,seccomp,activation
 
   # Protected: a person has to approve before anything leaves the repository,
   # the container image included.
@@ -68,5 +68,5 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           (cd dist && sha256sum -- * > SHA256SUMS)
-          gh release create "$TAG" --draft --verify-tag --title "smartspk ${TAG#v}" \
+          gh release create "$TAG" --draft --verify-tag --title "Smart NAS Depot ${TAG#v}" \
             --notes-file "docs/releases/$TAG.md" --prerelease dist/*

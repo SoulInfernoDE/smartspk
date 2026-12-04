@@ -3,7 +3,7 @@
 [Deutsch](README.de.md)
 
 Strict reader, device filter and linter for Synology SPK packages. Part of
-[smartspk](https://github.com/SoulInfernoDE/smartspk), usable on its own.
+[Smart NAS Depot](https://github.com/SoulInfernoDE/synology-nas-depot), usable on its own.
 
 - Reads an SPK without unpacking it, in bounded memory, without `unsafe`.
 - Reports everything two programs could read differently: a second `INFO`, a

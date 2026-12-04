@@ -2,7 +2,7 @@
 
 [Deutsch](../de/threat-model.md)
 
-What smartspk protects, against whom, and where the protection ends. Failures
+What Smart NAS Depot protects, against whom, and where the protection ends. Failures
 without an attacker are in the [FMEA](fmea.md). Written for version 0.8; it is
 reviewed before every minor version.
 
@@ -20,7 +20,7 @@ reviewed before every minor version.
 - Someone between server and device.
 - Someone who takes over the project's accounts or a dependency.
 
-Trusted are the person who runs smartspk, the machine's administrator and
+Trusted are the person who runs Smart NAS Depot, the machine's administrator and
 whoever may write to the folder or, as its owner, to the data folder.
 
 ## Attacks and answers (STRIDE)
@@ -43,9 +43,9 @@ whoever may write to the folder or, as its owner, to the data folder.
 | Spoofing | Forged statement of a CI, or one for somebody else | Issuer, recipient, numbers of repository and owner, workflow, ref and environment are compared; only asymmetric keys from the named server; it may upload and nothing else |
 | Spoofing | Forged or foreign attestation | Examined completely in a process without rights, compared with an identity; the database refuses releases without one where it is required |
 | Spoofing | A stranger or a web page uses MCP over the network | Tokens that open nothing else, only the named address, no `Origin`; off by default, read-only |
-| Information disclosure | Somebody reads along between smartspk and its database, or pretends to be it | TLS with a certificate that is examined, without a way back; the identity of the database is checked with every connection |
+| Information disclosure | Somebody reads along between Smart NAS Depot and its database, or pretends to be it | TLS with a certificate that is examined, without a way back; the identity of the database is checked with every connection |
 | Information disclosure | A server of MariaDB or MySQL asks for a file, for the password in plain text, or answers more than it was asked | Files and several statements are not understood; a password in plain text only over TLS or a Unix socket; more than one answer ends the connection |
-| Tampering | Somebody with the rights of smartspk empties a table of MariaDB or MySQL at once, past its rules | The account needs no right to remove tables, and without it nobody can empty one |
+| Tampering | Somebody with the rights of Smart NAS Depot empties a table of MariaDB or MySQL at once, past its rules | The account needs no right to remove tables, and without it nobody can empty one |
 | Tampering | Another database under the same name, or the same folder with another configuration | The folder names its database; nothing is opened and nothing begun otherwise |
 | Denial of service | The database cannot be reached | What was known last is offered, with a checksum, also after a restart |
 | Information disclosure | Asking another server reaches something in one's own network | Only public addresses unless others are named, checked after the name was looked up and for every redirect |
@@ -71,7 +71,7 @@ whoever may write to the folder or, as its owner, to the data folder.
   backup kept elsewhere reveals that.
 - **Who owns the data folder** can change everything in it, including the log. Only a
   backup kept elsewhere reveals that.
-- **Malicious but well-formed packages.** smartspk cannot recognize them.
+- **Malicious but well-formed packages.** Smart NAS Depot cannot recognize them.
 - **What DSM does.** DSM compares downloads with the MD5 checksum in the list,
   which detects damage but does not protect against an attacker.
 - **Other package sources on the same device.** DSM takes the highest version of
@@ -85,7 +85,7 @@ whoever may write to the folder or, as its owner, to the data folder.
   released is up to a person, who can require [attestations](identities.md). Whoever
   controls the repository and its workflow can attest as well.
 - **The process that asks other servers** may read `/etc`, because looking up names takes
-  that. Nothing secret that belongs to smartspk is there.
+  that. Nothing secret that belongs to Smart NAS Depot is there.
 - **A server that was taken over** sees tokens that pass through it and can use them.
   It gets nothing from the quarantine, and nothing without a token.
 - **Assistants** can be influenced by texts in packages, see [MCP](mcp.md).

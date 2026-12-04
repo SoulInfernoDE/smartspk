@@ -2,7 +2,7 @@
 
 [English](../en/testing.md)
 
-Stand von Version 0.9.0. Die Lücken stehen offen da, damit jeder entscheiden
+Stand von Version 0.10.0. Die Lücken stehen offen da, damit jeder entscheiden
 kann, ob es für den eigenen Zweck reicht.
 
 ## Automatische Tests
@@ -125,6 +125,6 @@ Art von Server zu jeder anderen.
 - MCP mit echten Assistenten, auch über das Netz; getestet wurden nur Protokollnachrichten.
 - Ein Upload durch einen echten Workflow von GitHub oder Forgejo ohne Geheimnis und eine
   echte Attestierung eines Pakets. Ausprobiert wurden die vom Dienst geholten Schlüssel von
-  github.com, eine echte Attestierung eines Releases von smartspk und ein eigener Server,
+  github.com, eine echte Attestierung eines Releases von Smart NAS Depot und ein eigener Server,
   der Aussagen signiert.
 - Das Image für arm64 über das Programm darin hinaus.

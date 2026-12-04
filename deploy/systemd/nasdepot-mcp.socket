@@ -1,0 +1,11 @@
+# MCP over a Unix socket. The service decides by the user's number who gets in.
+[Unit]
+Description=Socket of the Smart NAS Depot MCP server
+
+[Socket]
+ListenStream=/run/nasdepot/mcp.sock
+SocketMode=0666
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

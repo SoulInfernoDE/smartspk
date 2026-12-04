@@ -249,8 +249,8 @@ fn page(fmea: &Fmea, english: bool) -> String {
         ),
         pick("[Deutsch](../de/fmea.md)", "[English](../en/fmea.md)"),
         pick(
-            "Failure mode and effects analysis of smartspk, following the seven steps of the AIAG/VDA method. It covers **failures**; **attacks** are covered by the [threat model](threat-model.md). S = severity, O = occurrence, D = detection (10 = not noticed before the damage), RPN = S × O × D.",
-            "Fehlermöglichkeits- und Einflussanalyse von smartspk nach den sieben Schritten der AIAG/VDA-Methode. Sie behandelt **Fehler**; **Angriffe** behandelt das [Bedrohungsmodell](threat-model.md). S = Schwere, A = Auftreten, E = Entdeckung (10 = fällt vor dem Schaden nicht auf), RPZ = S × A × E."
+            "Failure mode and effects analysis of Smart NAS Depot, following the seven steps of the AIAG/VDA method. It covers **failures**; **attacks** are covered by the [threat model](threat-model.md). S = severity, O = occurrence, D = detection (10 = not noticed before the damage), RPN = S × O × D.",
+            "Fehlermöglichkeits- und Einflussanalyse von Smart NAS Depot nach den sieben Schritten der AIAG/VDA-Methode. Sie behandelt **Fehler**; **Angriffe** behandelt das [Bedrohungsmodell](threat-model.md). S = Schwere, A = Auftreten, E = Entdeckung (10 = fällt vor dem Schaden nicht auf), RPZ = S × A × E."
         ),
         pick(
             "Priority is *high* if S ≥ 9 and (O ≥ 3 or D ≥ 5), or if RPN ≥ 125; *medium* from RPN 60; otherwise *low*. This is a rule of its own, not the handbook's table of action priorities. The first rating is for a plain implementation, the second one with the measure. \"Since\" is the version that has to contain measure and tests; `cargo xtask fmea` fails if a due test is missing, skipped, or a priority stays high.",

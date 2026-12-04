@@ -1,0 +1,14 @@
+# Socket activation: systemd opens the socket, nasdepot only receives it and can
+# run without any network. Needs `listen = "systemd"` in nasdepot.toml.
+[Unit]
+Description=Socket of the Smart NAS Depot package source
+
+[Socket]
+ListenStream=/run/nasdepot/http.sock
+# Who may connect: root and the group of the reverse proxy.
+SocketMode=0660
+SocketGroup=www-data
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

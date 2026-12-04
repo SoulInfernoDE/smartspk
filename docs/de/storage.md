@@ -2,46 +2,46 @@
 
 [English](../en/storage.md)
 
-Mit einem Datenordner bewahrt smartspk Pakete dauerhaft auf und weiß nach einem
+Mit einem Datenordner bewahrt Smart NAS Depot Pakete dauerhaft auf und weiß nach einem
 Neustart noch, was es schon gelesen hat. Ohne ihn schreibt es überhaupt nichts.
 
 ```sh
-smartspk serve ./pakete --data /var/lib/smartspk
+nasdepot serve ./pakete --data /var/lib/nasdepot
 ```
 
-`--data`, die Variable `SMARTSPK_DATA` und `data` in der Konfiguration bedeuten
+`--data`, die Variable `NASDEPOT_DATA` und `data` in der Konfiguration bedeuten
 dasselbe. Das `.deb` setzt die Variable für den Dienst. Der Ordner muss dem
-Benutzer gehören, unter dem smartspk läuft, und niemandem sonst (`chmod 700`), auf
+Benutzer gehören, unter dem Smart NAS Depot läuft, und niemandem sonst (`chmod 700`), auf
 einer lokalen Platte liegen und darf nicht im Paketordner liegen. Alles andere
-verweigert smartspk.
+verweigert Smart NAS Depot.
 
 ## Befehle
 
 | Befehl | Was er tut |
 |---|---|
-| `smartspk add DATEI…` | Prüft Pakete und übernimmt eine Kopie |
-| `smartspk list` | Zeigt, was abgelegt ist |
-| `smartspk yank PAKET VERSION` | Zieht eine Version zurück; `unyank` hebt das auf |
-| `smartspk waiting` | Zeigt Uploads; `approve` und `reject` entscheiden, siehe [Uploads](uploads.md) |
-| `smartspk move` | Verschiebt eine Version in einen anderen Kanal, siehe [Kanäle](feeds.md) |
-| `smartspk feed` | Verwaltet private Feeds und ihre Schlüssel |
-| `smartspk source` | Verwaltet andere Server, deren Releases übernommen werden, siehe [Quellen](sources.md) |
-| `smartspk stats` | Zeigt, wie oft Pakete heruntergeladen wurden, siehe [Statistik](catalog.md) |
-| `smartspk move-database` | Zieht mit allem in eine andere Datenbank um, siehe [Datenbanken](databases.md) |
-| `smartspk identity` | Verwaltet vertraute Workflows, siehe [Workflows](identities.md) |
-| `smartspk attest` | Verwaltet Attestierungen, siehe [Workflows](identities.md) |
-| `smartspk token` | Verwaltet Tokens für Uploads |
-| `smartspk audit` | Zeigt, wer wann was getan hat |
-| `smartspk verify` | Untersucht die Datenbank und liest jedes abgelegte Paket |
-| `smartspk backup ORDNER` | Schreibt ein Backup und liest es zurück |
-| `smartspk restore ORDNER` | Spielt das neueste Backup in einen leeren Datenordner ein |
+| `nasdepot add DATEI…` | Prüft Pakete und übernimmt eine Kopie |
+| `nasdepot list` | Zeigt, was abgelegt ist |
+| `nasdepot yank PAKET VERSION` | Zieht eine Version zurück; `unyank` hebt das auf |
+| `nasdepot waiting` | Zeigt Uploads; `approve` und `reject` entscheiden, siehe [Uploads](uploads.md) |
+| `nasdepot move` | Verschiebt eine Version in einen anderen Kanal, siehe [Kanäle](feeds.md) |
+| `nasdepot feed` | Verwaltet private Feeds und ihre Schlüssel |
+| `nasdepot source` | Verwaltet andere Server, deren Releases übernommen werden, siehe [Quellen](sources.md) |
+| `nasdepot stats` | Zeigt, wie oft Pakete heruntergeladen wurden, siehe [Statistik](catalog.md) |
+| `nasdepot move-database` | Zieht mit allem in eine andere Datenbank um, siehe [Datenbanken](databases.md) |
+| `nasdepot identity` | Verwaltet vertraute Workflows, siehe [Workflows](identities.md) |
+| `nasdepot attest` | Verwaltet Attestierungen, siehe [Workflows](identities.md) |
+| `nasdepot token` | Verwaltet Tokens für Uploads |
+| `nasdepot audit` | Zeigt, wer wann was getan hat |
+| `nasdepot verify` | Untersucht die Datenbank und liest jedes abgelegte Paket |
+| `nasdepot backup ORDNER` | Schreibt ein Backup und liest es zurück |
+| `nasdepot restore ORDNER` | Spielt das neueste Backup in einen leeren Datenordner ein |
 
 `list` und `audit` können auch JSON (`--format json`). Die Befehle als Besitzer
 des Datenordners ausführen:
 
 ```sh
-runuser -u smartspk -- smartspk add --data /var/lib/smartspk /srv/spk/demo.spk
-docker exec smartspk /smartspk add /packages/demo.spk
+runuser -u nasdepot -- nasdepot add --data /var/lib/nasdepot /srv/spk/demo.spk
+docker exec nasdepot /nasdepot add /packages/demo.spk
 ```
 
 Ein laufender Server bemerkt Änderungen von selbst.
@@ -64,14 +64,14 @@ Ein laufender Server bemerkt Änderungen von selbst.
 
 ## Datenbank
 
-SQLite ist eingebaut und braucht keine Einrichtung. smartspk verweigert Fassungen
+SQLite ist eingebaut und braucht keine Einrichtung. Smart NAS Depot verweigert Fassungen
 von SQLite mit einem bekannten Fehler, der Dateien beschädigen kann, und untersucht
 die Datenbank bei jedem Start. Sie ist gehärtet: strenge Tabellen, Defensivmodus,
 kein ladbarer Code. Andere Datenbanken folgen in 0.8; ein Backup gehört zu keiner
 Datenbank und kann dorthin umziehen.
 
 Eine Datenbank einer älteren Version wird beim Start auf den neuen Stand gebracht.
-Davor entsteht daneben eine geprüfte Kopie (`smartspk.db.before-N`). Eine Datenbank
+Davor entsteht daneben eine geprüfte Kopie (`nasdepot.db.before-N`). Eine Datenbank
 einer neueren Version oder eines anderen Programms wird nicht angetastet.
 
 Ohne Änderung wird nichts geschrieben. Es gibt kein Write-Ahead-Log, deshalb lassen
@@ -81,7 +81,7 @@ Arbeitsspeicher.
 ## Backup
 
 ```sh
-runuser -u smartspk -- smartspk backup --data /var/lib/smartspk /backup/smartspk
+runuser -u nasdepot -- nasdepot backup --data /var/lib/nasdepot /backup/nasdepot
 ```
 
 Jeder Lauf schreibt eine Datei mit Veröffentlichungen und Protokoll sowie die
@@ -93,9 +93,9 @@ Backup, sondern einen Fehler.
 Das Einspielen üben, bevor es nötig wird:
 
 ```sh
-smartspk restore /backup/smartspk --data ./probe
-smartspk verify --data ./probe
-smartspk list --data ./probe
+nasdepot restore /backup/nasdepot --data ./probe
+nasdepot verify --data ./probe
+nasdepot list --data ./probe
 ```
 
 Tokens, Schlüssel privater Feeds, Quellen, Identitäten, Attestierungen, Statistik und was noch niemand freigegeben hat,

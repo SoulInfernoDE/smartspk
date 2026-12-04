@@ -19,19 +19,19 @@ catalog = false
 
 ## What the check is not
 
-smartspk checks the form of a package, not what it does. **It is no virus scanner.** A
+Smart NAS Depot checks the form of a package, not what it does. **It is no virus scanner.** A
 package without findings can still do harm, and every page of a package says so. If you
 want to have packages scanned before they are released, let the scanner of your choice
 look at the files that wait:
 
 ```sh
-smartspk waiting --format json
-clamscan /var/lib/smartspk/waiting/*.spk
+nasdepot waiting --format json
+clamscan /var/lib/nasdepot/waiting/*.spk
 ```
 
 ## Statistics
 
-Off by default. When switched on, smartspk counts packages that were delivered to the
+Off by default. When switched on, Smart NAS Depot counts packages that were delivered to the
 end, per day, package, version, platform, version of DSM, and whether they were installed
 or updated:
 
@@ -44,15 +44,15 @@ enabled = true
 ```
 
 ```sh
-smartspk stats
-smartspk stats --package demo --days 30 --format json
+nasdepot stats
+nasdepot stats --package demo --days 30 --format json
 ```
 
 - **No personal data:** no addresses, no keys, no models, no builds. Platforms nobody
   knows and strange versions are counted as `other`. In a private feed with a single
   device, numbers say something about that device; leave them unpublished there.
 - **Easy on disks:** numbers are gathered in memory and written at most every
-  `write_minutes`, and when smartspk is stopped. Without downloads nothing is written. If
+  `write_minutes`, and when Smart NAS Depot is stopped. Without downloads nothing is written. If
   it is killed, what was gathered is lost.
 - They need a data folder and are not part of a backup.
 
@@ -73,12 +73,12 @@ name neither packages nor clients.
 
 | Name | Meaning |
 |---|---|
-| `smartspk_requests_total` | Requests by `kind` and `result` |
-| `smartspk_downloads_total` | Packages delivered to the end |
-| `smartspk_sent_bytes_total` | Bytes of packages sent |
-| `smartspk_wrong_secrets_total` | Wrong tokens, keys and signatures |
-| `smartspk_packages_offered`, `smartspk_packages_refused` | Packages and refused files |
-| `smartspk_refreshes_total`, `smartspk_failed_refreshes_total` | How often packages were read |
-| `smartspk_ready`, `smartspk_keeper_up` | 1 if everything runs |
-| `smartspk_database_up` | 1 if the database can be reached |
-| `smartspk_uptime_seconds`, `smartspk_info` | Since when, and which version |
+| `nasdepot_requests_total` | Requests by `kind` and `result` |
+| `nasdepot_downloads_total` | Packages delivered to the end |
+| `nasdepot_sent_bytes_total` | Bytes of packages sent |
+| `nasdepot_wrong_secrets_total` | Wrong tokens, keys and signatures |
+| `nasdepot_packages_offered`, `nasdepot_packages_refused` | Packages and refused files |
+| `nasdepot_refreshes_total`, `nasdepot_failed_refreshes_total` | How often packages were read |
+| `nasdepot_ready`, `nasdepot_keeper_up` | 1 if everything runs |
+| `nasdepot_database_up` | 1 if the database can be reached |
+| `nasdepot_uptime_seconds`, `nasdepot_info` | Since when, and which version |

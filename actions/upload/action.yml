@@ -1,5 +1,5 @@
-name: smartspk upload
-description: Uploads SPK packages to a smartspk server, where they wait for their release
+name: Smart NAS Depot upload
+description: Uploads SPK packages to a Smart NAS Depot server, where they wait for their release
 inputs:
   url:
     description: Address of the server, for example https://packages.example.com
@@ -21,8 +21,8 @@ runs:
     - shell: bash
       # Through the environment, so that nothing is taken for a command.
       env:
-        SMARTSPK_URL: ${{ inputs.url }}
-        SMARTSPK_TOKEN: ${{ inputs.token }}
-        SMARTSPK_FILES: ${{ inputs.files }}
-        SMARTSPK_ATTESTATION: ${{ inputs.attestation }}
+        NASDEPOT_URL: ${{ inputs.url }}
+        NASDEPOT_TOKEN: ${{ inputs.token }}
+        NASDEPOT_FILES: ${{ inputs.files }}
+        NASDEPOT_ATTESTATION: ${{ inputs.attestation }}
       run: '"$GITHUB_ACTION_PATH/upload.sh"'

@@ -2,7 +2,7 @@
 
 [English](../en/protocol.md)
 
-Was DSM 7 an eine Paketquelle sendet und was smartspk antwortet. Die Anfrage
+Was DSM 7 an eine Paketquelle sendet und was Smart NAS Depot antwortet. Die Anfrage
 wurde auf DSM 7.4.1-90080 (Virtual DSM) gemessen. Die Antwort folgt den Feldern,
 die SynoCommunitys spkrepo für DSM 7 verwendet.
 

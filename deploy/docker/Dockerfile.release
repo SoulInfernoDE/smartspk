@@ -1,13 +1,13 @@
 FROM scratch
 ARG TARGETARCH
-COPY --chown=0:0 out/${TARGETARCH}/smartspk /smartspk
+COPY --chown=0:0 out/${TARGETARCH}/nasdepot /nasdepot
 USER 65532:65532
 EXPOSE 8080
-ENV SMARTSPK_CONFIG=/etc/smartspk/smartspk.toml
-LABEL org.opencontainers.image.source="https://github.com/SoulInfernoDE/smartspk" \
+ENV NASDEPOT_CONFIG=/etc/nasdepot/nasdepot.toml
+LABEL org.opencontainers.image.source="https://github.com/SoulInfernoDE/synology-nas-depot" \
       org.opencontainers.image.licenses="GPL-3.0-or-later" \
       org.opencontainers.image.description="Package registry for Synology Package Center"
 # No HEALTHCHECK: Docker writes to the disk for every single check. Whoever wants
 # one can set it, see deploy/docker/compose.yaml.
-ENTRYPOINT ["/smartspk"]
+ENTRYPOINT ["/nasdepot"]
 CMD ["serve", "/packages"]

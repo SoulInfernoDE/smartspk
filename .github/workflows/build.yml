@@ -35,7 +35,7 @@ jobs:
           export "CC_$(echo "$TARGET" | tr - _)=musl-gcc"
           export CFLAGS="-ffile-prefix-map=$PWD=/src -ffile-prefix-map=$HOME=/build"
           export RUSTFLAGS="--remap-path-prefix=$PWD=/src --remap-path-prefix=$HOME=/build"
-          cargo build --release --locked --target "$TARGET" -p smartspk
+          cargo build --release --locked --target "$TARGET" -p nasdepot
       - name: Package
         env:
           TARGET: ${{ matrix.target }}
@@ -43,16 +43,16 @@ jobs:
         run: |
           mkdir -p dist
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-          cp "target/$TARGET/release/smartspk" "dist/smartspk_${version}_linux_$ARCH"
-          packaging/build-deb.sh "target/$TARGET/release/smartspk" "$ARCH" dist
+          cp "target/$TARGET/release/nasdepot" "dist/nasdepot_${version}_linux_$ARCH"
+          packaging/build-deb.sh "target/$TARGET/release/nasdepot" "$ARCH" dist
           cargo install --locked --version 0.5.10 cargo-cyclonedx
-          cargo cyclonedx --manifest-path crates/smartspk/Cargo.toml --target "$TARGET" --format json
-          cp crates/smartspk/*.cdx.json "dist/smartspk_${version}_linux_$ARCH.cdx.json"
-          "dist/smartspk_${version}_linux_$ARCH" --version
+          cargo cyclonedx --manifest-path crates/nasdepot/Cargo.toml --target "$TARGET" --format json
+          cp crates/nasdepot/*.cdx.json "dist/nasdepot_${version}_linux_$ARCH.cdx.json"
+          "dist/nasdepot_${version}_linux_$ARCH" --version
       # Tried before it gets an attestation.
       - name: Try the .deb
         env:
-          SMARTSPK_REQUIRE: landlock
+          NASDEPOT_REQUIRE: landlock
         run: |
           cargo xtask corpus corpus
           for image in debian:12 debian:13 ubuntu:22.04 ubuntu:24.04; do
@@ -93,17 +93,17 @@ jobs:
           OWNER: ${{ github.repository_owner }}
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-          image="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/smartspk"
+          image="ghcr.io/$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')/nasdepot"
           for arch in amd64 arm64; do
-            install -Dm0755 "dist/smartspk_${version}_linux_$arch" "out/$arch/smartspk"
+            install -Dm0755 "dist/nasdepot_${version}_linux_$arch" "out/$arch/nasdepot"
           done
           docker buildx create --use
           # Tried before anything is uploaded.
           rustup toolchain install stable --profile minimal && rustup default stable
           cargo xtask corpus corpus
           docker buildx build --platform linux/amd64 --file deploy/docker/Dockerfile.release \
-            --provenance=false --tag smartspk:try --load .
-          packaging/try-image.sh smartspk:try corpus/ok.spk
+            --provenance=false --tag nasdepot:try --load .
+          packaging/try-image.sh nasdepot:try corpus/ok.spk
           echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker buildx build --platform linux/amd64,linux/arm64 \
             --file deploy/docker/Dockerfile.release --provenance=false \

@@ -14,9 +14,9 @@ Datenordner.
 | `canary` | `https://packages.example.com/canary/` | alles |
 
 ```sh
-smartspk add demo.spk --channel beta
-smartspk approve demo 2.0-1 --channel beta
-smartspk move demo 2.0-1 --channel stable
+nasdepot add demo.spk --channel beta
+nasdepot approve demo 2.0-1 --channel beta
+nasdepot move demo 2.0-1 --channel stable
 ```
 
 Wer hochlädt, schlägt einen Kanal vor (`POST /api/packages?channel=beta`), wer freigibt,
@@ -29,11 +29,11 @@ Geräten an, auf denen Beta-Aktualisierungen eingeschaltet sind, in jedem Kanal.
 ## Zurückziehen
 
 ```sh
-smartspk yank demo 2.0-1 --reason "verliert Daten"
+nasdepot yank demo 2.0-1 --reason "verliert Daten"
 ```
 
 Die Version verschwindet sofort aus jeder Liste und jedem Link. Der Grund steht in
-`smartspk list` und im Protokoll. Geräte, die sie haben, behalten sie: DSM installiert
+`nasdepot list` und im Protokoll. Geräte, die sie haben, behalten sie: DSM installiert
 keine ältere Version, also hilft ihnen nur eine neuere.
 
 ## Private Feeds
@@ -43,11 +43,11 @@ und auch dann nicht, wenn es im Ordner liegt. Namen, die sich nur in Groß- und
 Kleinschreibung unterscheiden, gelten als derselbe.
 
 ```sh
-smartspk feed create team
-smartspk feed add team demo
-smartspk feed key team nas-von-anna --from 192.0.2.0/24 --days 365
-smartspk feed list
-smartspk feed revoke team nas-von-anna
+nasdepot feed create team
+nasdepot feed add team demo
+nasdepot feed key team nas-von-anna --from 192.0.2.0/24 --days 365
+nasdepot feed list
+nasdepot feed revoke team nas-von-anna
 ```
 
 `feed key` gibt einmalig die Adresse aus, die im Paket-Zentrum einzutragen ist. Am besten
@@ -78,7 +78,7 @@ deshalb abgelehnt, sofern nicht `--make-public` dabeisteht.
   wegen falscher Schlüssel anderer abgewiesen.
 - **Nichts wird verwechselt:** Vorbereitete Antworten werden je Kanal und je Schlüssel
   aufbewahrt.
-- **smartspk protokolliert keine Adressen.** Der Proxy schon. Bei nginx hält das die
+- **Smart NAS Depot protokolliert keine Adressen.** Der Proxy schon. Bei nginx hält das die
   Schlüssel heraus:
 
 ```nginx
@@ -86,7 +86,7 @@ map $request_uri $logged_uri {
     ~^/f/  "/f/...";
     default $request_uri;
 }
-log_format smartspk '$remote_addr [$time_local] "$request_method $logged_uri" $status';
+log_format nasdepot '$remote_addr [$time_local] "$request_method $logged_uri" $status';
 ```
 
 - **Backups enthalten die Feeds und nicht die Schlüssel.** Was privat ist, bleibt es nach

@@ -11,7 +11,7 @@ Uploads are off by default. They need a data folder, and an https address, becau
 a token that travels readable is a stolen token:
 
 ```toml
-data = "/var/lib/smartspk"
+data = "/var/lib/nasdepot"
 public_url = "https://packages.example.com"
 
 [uploads]
@@ -20,16 +20,16 @@ enabled = true
 # allow_from = ["192.0.2.0/24"]    # only from these networks
 ```
 
-All settings are in [smartspk.example.toml](../../smartspk.example.toml). A proxy
+All settings are in [nasdepot.example.toml](../../nasdepot.example.toml). A proxy
 in front has to let large requests through (nginx: `client_max_body_size`).
 
 ## Tokens
 
 ```sh
-smartspk token create ci --right upload --package demo --days 90
-smartspk token create boss --right release --package demo --from 192.0.2.7
-smartspk token list
-smartspk token revoke ci
+nasdepot token create ci --right upload --package demo --days 90
+nasdepot token create boss --right release --package demo --from 192.0.2.7
+nasdepot token list
+nasdepot token revoke ci
 ```
 
 | Right | Allows |
@@ -45,7 +45,7 @@ smartspk token revoke ci
   of Synology's own packages are refused unless you insist, and so are names that
   differ from an existing one only in upper and lower case.
 - Every token expires, after 366 days at the latest, and can be limited to networks.
-- Only a hash is stored. The token is shown once, and it begins with `smartspk_` so
+- Only a hash is stored. The token is shown once, and it begins with `nasdepot_` so
   that secret scanners can recognize it. It is never part of a backup: a token that
   was revoked does not come back with an old one.
 
@@ -56,13 +56,13 @@ curl --fail-with-body --header @token-header.txt \
   --data-binary @demo.spk https://packages.example.com/api/packages
 ```
 
-`token-header.txt` contains `Authorization: Bearer smartspk_…`. In GitHub Actions:
+`token-header.txt` contains `Authorization: Bearer nasdepot_…`. In GitHub Actions:
 
 ```yaml
-- uses: SoulInfernoDE/smartspk/actions/upload@v0.9.0
+- uses: SoulInfernoDE/synology-nas-depot/actions/upload@v0.10.0
   with:
     url: https://packages.example.com
-    token: ${{ secrets.SMARTSPK_TOKEN }}
+    token: ${{ secrets.NASDEPOT_TOKEN }}
     files: dist/*.spk
 ```
 
@@ -71,7 +71,7 @@ Without any stored secret, see [Workflows](identities.md).
 With spksrc, `make publish` works as with spkrepo:
 
 ```sh
-make publish PUBLISH_URL=https://packages.example.com/api PUBLISH_API_KEY=smartspk_…
+make publish PUBLISH_URL=https://packages.example.com/api PUBLISH_API_KEY=nasdepot_…
 ```
 
 spksrc does not verify the certificate of the server when publishing. Somebody in
@@ -91,10 +91,10 @@ between could read the token, so use a short-lived one that is limited to a netw
 ## Releasing
 
 ```sh
-smartspk waiting
-smartspk lint /var/lib/smartspk/waiting/*.spk
-smartspk approve demo 1.0-1 --sha256 ab12…
-smartspk reject demo 1.0-1
+nasdepot waiting
+nasdepot lint /var/lib/nasdepot/waiting/*.spk
+nasdepot approve demo 1.0-1 --sha256 ab12…
+nasdepot reject demo 1.0-1
 ```
 
 Run these as the owner of the data folder, see [Storage](storage.md). Over the
@@ -116,7 +116,7 @@ What was rejected was never offered to anybody, so its version is free again. Wh
 nobody releases is thrown away after 30 days.
 
 An assistant can look at what is waiting, without being able to release anything:
-`smartspk mcp --root /var/lib/smartspk/waiting`, see [MCP](mcp.md).
+`nasdepot mcp --root /var/lib/nasdepot/waiting`, see [MCP](mcp.md).
 
 ## What protects you
 
@@ -124,7 +124,7 @@ An assistant can look at what is waiting, without being able to release anything
   has no network, looks up the token for every single action. Somebody who takes
   over the server cannot reach the quarantine, but can see and use tokens that pass
   through while they are there. Whoever wants to rule that out releases locally,
-  with `smartspk approve`.
+  with `nasdepot approve`.
 - **Limits** for wrong tokens, uploads per hour and token, uploads at the same time,
   what is waiting, total size, free disk space, time and speed. When they are
   reached, uploads stop, and devices do not notice.

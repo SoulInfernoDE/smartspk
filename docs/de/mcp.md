@@ -2,7 +2,7 @@
 
 [English](../en/mcp.md)
 
-`smartspk mcp` stellt die Paketprüfungen Assistenten bereit, die das
+`nasdepot mcp` stellt die Paketprüfungen Assistenten bereit, die das
 [Model Context Protocol](https://modelcontextprotocol.io) sprechen. Unterstützt
 werden die Fassung 2026-07-28 und die früheren bis zurück zu 2024-11-05, über
 das offizielle Rust-SDK.
@@ -16,8 +16,8 @@ aus:
 ```json
 {
   "mcpServers": {
-    "smartspk": {
-      "command": "smartspk",
+    "nasdepot": {
+      "command": "nasdepot",
       "args": ["mcp", "--root", "/srv/spk"]
     }
   }
@@ -30,11 +30,11 @@ Ordners, zum Beispiel `1:meinpaket.spk`.
 Mehrere Clients können sich einen Server über einen Unix-Socket teilen:
 
 ```sh
-smartspk mcp --root /srv/spk --socket unix:/run/smartspk/mcp.sock
+nasdepot mcp --root /srv/spk --socket unix:/run/nasdepot/mcp.sock
 ```
 
-Clients, die nur Programme starten können, verwenden als Befehl `smartspk
-mcp-connect /run/smartspk/mcp.sock`. Verbinden dürfen sich nur der Benutzer des
+Clients, die nur Programme starten können, verwenden als Befehl `nasdepot
+mcp-connect /run/nasdepot/mcp.sock`. Verbinden dürfen sich nur der Benutzer des
 Servers und die mit `--allow-user` genannten. Siehe [Sockets](sockets.md).
 
 ## Was er bietet
@@ -48,8 +48,8 @@ Servers und die mit `--allow-user` genannten. Siehe [Sockets](sockets.md).
 | `compare_packages` | Unterschiede zwischen zwei Paketen |
 | `explain_finding` | Was ein Befund bedeutet und wie er zu beheben ist |
 
-Dazu kommen die Ressourcen `smartspk://rules` und `smartspk://platforms`, die
-Vorlage `smartspk://package/{sha256}`, die Prompts `review_package` und
+Dazu kommen die Ressourcen `nasdepot://rules` und `nasdepot://platforms`, die
+Vorlage `nasdepot://package/{sha256}`, die Prompts `review_package` und
 `release_checklist`, Vervollständigung von Dateinamen, strukturierte Ergebnisse
 mit Schemas und Seiten für lange Listen.
 
@@ -78,15 +78,15 @@ mit Schemas und Seiten für lange Listen.
 Aus, solange es niemand verlangt. Die Werkzeuge sind dieselben, und sie lesen nur:
 
 ```sh
-smartspk mcp-token create laptop --tokens /etc/smartspk/mcp-tokens --days 90
-smartspk mcp --root /srv/spk --listen 127.0.0.1:8900 \
-  --tokens /etc/smartspk/mcp-tokens --public-url https://mcp.example.com
+nasdepot mcp-token create laptop --tokens /etc/nasdepot/mcp-tokens --days 90
+nasdepot mcp --root /srv/spk --listen 127.0.0.1:8900 \
+  --tokens /etc/nasdepot/mcp-tokens --public-url https://mcp.example.com
 ```
 
 Clients verbinden sich mit `https://mcp.example.com/mcp` und schicken den Token als
 `Authorization: Bearer`. Um TLS kümmert sich ein Proxy davor.
 
-- **Eigene Tokens,** die mit `smartspkmcp_` beginnen und sonst nichts öffnen; Tokens für
+- **Eigene Tokens,** die mit `nasdepotmcp_` beginnen und sonst nichts öffnen; Tokens für
   Uploads oder private Feeds sind hier nichts wert. Die Datei enthält nur Hashes, gehört
   dem Benutzer des Servers (oder root), und sonst darf sie niemand beschreiben.
   `mcp-token revoke` wirkt sofort, und der Name wird nie wieder frei.
@@ -101,5 +101,5 @@ Clients verbinden sich mit `https://mcp.example.com/mcp` und schicken den Token 
 ## Was ein Assistent nicht kann
 
 Über Uploads zu entscheiden, geht über MCP mit Absicht nicht: Ein Assistent kann ansehen,
-was wartet (`--root /var/lib/smartspk/waiting`), und ein Mensch gibt es mit
-`smartspk approve` frei.
+was wartet (`--root /var/lib/nasdepot/waiting`), und ein Mensch gibt es mit
+`nasdepot approve` frei.

@@ -3,7 +3,7 @@
 [English](README.md)
 
 Strenger Leser, Gerätefilter und Linter für Synology-SPK-Pakete. Teil von
-[smartspk](https://github.com/SoulInfernoDE/smartspk), auch einzeln nutzbar.
+[Smart NAS Depot](https://github.com/SoulInfernoDE/synology-nas-depot), auch einzeln nutzbar.
 
 - Liest ein SPK, ohne es zu entpacken, mit begrenztem Speicher und ohne `unsafe`.
 - Meldet alles, was zwei Programme verschieden lesen könnten: eine zweite

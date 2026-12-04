@@ -2,7 +2,7 @@
 
 [Deutsch](../de/protocol.md)
 
-What DSM 7 sends to a package source and what smartspk answers. The request was
+What DSM 7 sends to a package source and what Smart NAS Depot answers. The request was
 measured on DSM 7.4.1-90080 (Virtual DSM). The answer follows the fields
 SynoCommunity's spkrepo uses for DSM 7.
 

@@ -1,13 +1,13 @@
 #!/bin/bash
-# Uploads packages to a smartspk server. Settings come from the environment:
-# SMARTSPK_URL, SMARTSPK_FILES (patterns, one per line), SMARTSPK_TOKEN (without it
-# the workflow identifies itself) and SMARTSPK_ATTESTATION (optional).
+# Uploads packages to a nasdepot server. Settings come from the environment:
+# NASDEPOT_URL, NASDEPOT_FILES (patterns, one per line), NASDEPOT_TOKEN (without it
+# the workflow identifies itself) and NASDEPOT_ATTESTATION (optional).
 set -euo pipefail
 shopt -s nullglob globstar
 
-: "${SMARTSPK_URL:?}" "${SMARTSPK_FILES:?}"
-url=${SMARTSPK_URL%/}
-token=${SMARTSPK_TOKEN:-}
+: "${NASDEPOT_URL:?}" "${NASDEPOT_FILES:?}"
+url=${NASDEPOT_URL%/}
+token=${NASDEPOT_TOKEN:-}
 case $url in
     https://*) ;;
     # Without https the token could be read on the way.
@@ -32,7 +32,7 @@ while IFS= read -r pattern; do
     for file in "${found[@]}"; do
         [ -f "$file" ] && files+=("$file")
     done
-done <<<"$SMARTSPK_FILES"
+done <<<"$NASDEPOT_FILES"
 if [ ${#files[@]} -eq 0 ]; then
     echo "::error::No file matches."
     exit 1
@@ -81,9 +81,9 @@ for file in "${files[@]}"; do
         201 | 200) echo "$file: waits for its release." ;;
         *) report "$file" "$status"; continue ;;
     esac
-    [ -n "${SMARTSPK_ATTESTATION:-}" ] || continue
+    [ -n "${NASDEPOT_ATTESTATION:-}" ] || continue
     sum=$(sha256sum <"$file")
-    status=$(send "$SMARTSPK_ATTESTATION" "/api/packages/${sum%% *}/attestation" application/json)
+    status=$(send "$NASDEPOT_ATTESTATION" "/api/packages/${sum%% *}/attestation" application/json)
     case $status in
         200) echo "$file: attested." ;;
         *) report "$file (attestation)" "$status" ;;

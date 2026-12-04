@@ -1,12 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["crates/spk-format", "crates/smartspk", "crates/smartspk-db", "xtask"]
+members = ["crates/spk-format", "crates/nasdepot", "crates/nasdepot-db", "xtask"]
 
 [workspace.package]
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 rust-version = "1.99"
-repository = "https://github.com/SoulInfernoDE/smartspk"
+repository = "https://github.com/SoulInfernoDE/synology-nas-depot"
 authors = ["SoulInfernoDE <3682343+SoulInfernoDE@users.noreply.github.com>"]
 
 [workspace.lints.rust]

@@ -8,12 +8,12 @@ gebaut hat. Beides beruht auf einer Identität: der Beschreibung genau eines Wor
 ## Identitäten
 
 ```sh
-smartspk identity add demo-ci --kind github --repository owner/demo \
+nasdepot identity add demo-ci --kind github --repository owner/demo \
   --repository-id 123456 --owner-id 7890 \
   --workflow .github/workflows/release.yml --ref 'refs/tags/v*' \
   --environment release --package demo
-smartspk identity list
-smartspk identity remove demo-ci
+nasdepot identity list
+nasdepot identity remove demo-ci
 ```
 
 `gh api repos/owner/demo -q '.id, .owner.id'` gibt die beiden Nummern aus. Auf sie kommt
@@ -51,7 +51,7 @@ identities = true
 permissions:
   id-token: write
 steps:
-  - uses: SoulInfernoDE/smartspk/actions/upload@v0.9.0
+  - uses: SoulInfernoDE/synology-nas-depot/actions/upload@v0.10.0
     with:
       url: https://packages.example.com
       files: dist/*.spk
@@ -60,24 +60,24 @@ steps:
 Der Server der CI signiert eine Aussage, die einige Minuten und nur für diese Adresse
 gilt; sie wird als `Authorization: Bearer` geschickt. Eine Identität darf hochladen und
 sonst nichts: Sie gibt nichts frei, und was sie hochlädt, wartet wie alles. Welcher Lauf es
-war, steht im Protokoll (`smartspk audit`).
+war, steht im Protokoll (`nasdepot audit`).
 
-Um Aussagen zu prüfen, fragt smartspk den Server der CI nach seinen öffentlichen
+Um Aussagen zu prüfen, fragt Smart NAS Depot den Server der CI nach seinen öffentlichen
 Schlüsseln, und nur, wenn jemand mit der Aussage eines Servers hochlädt, der genannt wurde.
 Sie werden eine Stunde behalten.
 
 ## Attestierungen
 
-GitHub Actions kann attestieren, was es gebaut hat (`actions/attest`). smartspk prüft eine
+GitHub Actions kann attestieren, was es gebaut hat (`actions/attest`). Smart NAS Depot prüft eine
 solche Attestierung vollständig und ohne jemanden zu fragen: Signatur, Zertifikat, Eintrag
 im öffentlichen Protokoll und was sie sagt.
 
 ```sh
-smartspk attest require demo --identity demo-ci
-smartspk attest add demo.spk bundle.json
-smartspk attest list
-smartspk attest show SHA256 demo-ci
-smartspk attest waive demo
+nasdepot attest require demo --identity demo-ci
+nasdepot attest add demo.spk bundle.json
+nasdepot attest list
+nasdepot attest show SHA256 demo-ci
+nasdepot attest waive demo
 ```
 
 - **Gefordert** heißt: Die Datenbank lehnt jede Veröffentlichung dieses Pakets ab, die
@@ -86,7 +86,7 @@ smartspk attest waive demo
 - **Beim Hochladen** bekommt die Action
   `attestation: ${{ steps.attest.outputs.bundle-path }}`, oder man schickt sie an
   `/api/packages/SHA256/attestation`.
-- **Beim Übernehmen von Releases** von GitHub fragt smartspk dort selbst. War sie noch
+- **Beim Übernehmen von Releases** von GitHub fragt Smart NAS Depot dort selbst. War sie noch
   nicht da: `gh attestation download demo.spk --repo owner/demo`, dann `attest add`.
 - `add` nimmt eine Aussage oder eine je Zeile, wie `gh` sie schreibt.
 - Seiten sagen, dass ein Paket attestiert ist. Wo es gebaut wurde, sagen sie nur mit

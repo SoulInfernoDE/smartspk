@@ -1,0 +1,52 @@
+# Adjust the folder and the user with `systemctl edit nasdepot-mcp`.
+[Unit]
+Description=Smart NAS Depot MCP server
+Documentation=https://github.com/SoulInfernoDE/synology-nas-depot
+Requires=nasdepot-mcp.socket
+After=nasdepot-mcp.socket
+
+[Service]
+Environment=NASDEPOT_MCP_ROOT=/srv/spk
+Environment=NASDEPOT_MCP_USER=1000
+ExecStart=/usr/bin/nasdepot mcp --root ${NASDEPOT_MCP_ROOT} --socket systemd --allow-user ${NASDEPOT_MCP_USER}
+Restart=on-failure
+RestartSec=5s
+
+# A throw-away user. The folder with the packages has to be readable for everyone.
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+# Not PrivateUsers=yes: the kernel would report every client as the same user,
+# and the server could not tell them apart.
+PrivateIPC=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+KeyringMode=private
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+# Named one by one: before version 255 systemd has no group for them, and without
+# them nasdepot cannot lock itself in.
+SystemCallFilter=@system-service landlock_create_ruleset landlock_add_rule landlock_restrict_self seccomp
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+UMask=0077
+MemoryMax=256M
+TasksMax=64

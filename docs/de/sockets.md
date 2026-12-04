@@ -3,27 +3,27 @@
 [English](../en/sockets.md)
 
 Programme auf demselben Rechner brauchen keinen Netzwerkport, um miteinander zu
-sprechen. smartspk kann Unix-Sockets für die Paketquelle und für MCP verwenden
+sprechen. Smart NAS Depot kann Unix-Sockets für die Paketquelle und für MCP verwenden
 und Sockets von systemd übernehmen.
 
 ## Paketquelle
 
 ```toml
 folder = "/srv/spk"
-listen = "unix:/run/smartspk/http.sock"
+listen = "unix:/run/nasdepot/http.sock"
 public_url = "https://packages.example.com"
 socket_mode = "0660"
 trust_socket_proxy = true
 ```
 
-Mit `trust_socket_proxy` glaubt smartspk die Client-Adressen, die der Proxy
+Mit `trust_socket_proxy` glaubt Smart NAS Depot die Client-Adressen, die der Proxy
 weitergibt. Nur einschalten, wenn sich niemand außer dem Proxy verbinden kann.
 Ohne diese Einstellung teilen sich alle Geräte ein Anfragelimit, und
 `allow_from` wird abgelehnt. Für nginx:
 
 ```nginx
 location / {
-    proxy_pass http://unix:/run/smartspk/http.sock;
+    proxy_pass http://unix:/run/nasdepot/http.sock;
     proxy_set_header Host $host;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 }
@@ -31,12 +31,12 @@ location / {
 
 ## Socket-Aktivierung
 
-Mit `listen = "systemd"` öffnet systemd den Socket und startet smartspk bei der
+Mit `listen = "systemd"` öffnet systemd den Socket und startet Smart NAS Depot bei der
 ersten Verbindung. Der Dienst braucht dann gar kein Netz:
 
 ```sh
-systemctl enable --now smartspk.socket
-systemctl edit smartspk.service
+systemctl enable --now nasdepot.socket
+systemctl edit nasdepot.service
 ```
 
 ```ini
@@ -50,22 +50,22 @@ Für Sockets von systemd gelten dieselben Regeln wie für konfigurierte.
 
 ## MCP
 
-`smartspk-mcp.socket` und `smartspk-mcp.service` bieten MCP ganz ohne Netz.
-Ordner und Benutzer werden mit `systemctl edit smartspk-mcp.service` gesetzt:
+`nasdepot-mcp.socket` und `nasdepot-mcp.service` bieten MCP ganz ohne Netz.
+Ordner und Benutzer werden mit `systemctl edit nasdepot-mcp.service` gesetzt:
 
 ```ini
 [Service]
-Environment=SMARTSPK_MCP_ROOT=/srv/spk
-Environment=SMARTSPK_MCP_USER=1000
+Environment=NASDEPOT_MCP_ROOT=/srv/spk
+Environment=NASDEPOT_MCP_USER=1000
 ```
 
-Clients verwenden dann den Befehl `smartspk mcp-connect /run/smartspk/mcp.sock`.
+Clients verwenden dann den Befehl `nasdepot mcp-connect /run/nasdepot/mcp.sock`.
 
 ## Wer sich verbinden darf
 
 - Zuerst entscheiden die **Zugriffsrechte** des Sockets. Er erscheint unter seinem
   Namen erst, wenn sie gesetzt sind. Vorgabe ist 0660, für MCP 0600.
-- Mit `socket_users` oder `--allow-user` fragt smartspk außerdem den Kernel,
+- Mit `socket_users` oder `--allow-user` fragt Smart NAS Depot außerdem den Kernel,
   **welcher Benutzer** sich verbindet, und weist alle anderen ab, auch root.
 - Der Benutzer 65534 lässt sich nie zulassen. In Containern und
   Benutzer-Namensräumen verwendet der Kernel ihn für alle, die er nicht benennen

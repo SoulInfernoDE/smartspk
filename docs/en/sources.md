@@ -3,16 +3,16 @@
 [Deutsch](../de/sources.md)
 
 Whoever publishes packages as releases on GitHub, Forgejo or Gitea does not have to
-upload them a second time: smartspk looks there and takes new files over. They land in
+upload them a second time: Smart NAS Depot looks there and takes new files over. They land in
 the quarantine, are examined like an upload and wait for their release like one.
 
 ## Switching it on
 
-It is off by default, because then smartspk connects to other servers. It needs a data
+It is off by default, because then Smart NAS Depot connects to other servers. It needs a data
 folder:
 
 ```toml
-data = "/var/lib/smartspk"
+data = "/var/lib/nasdepot"
 
 [imports]
 enabled = true
@@ -22,14 +22,14 @@ every_minutes = 60    # 0: only when a webhook asks for it
 ## Sources
 
 ```sh
-smartspk source add demo --kind github --repository owner/demo --package demo
-smartspk source add tool --kind forgejo --url https://git.example.com \
+nasdepot source add demo --kind github --repository owner/demo --package demo
+nasdepot source add tool --kind forgejo --url https://git.example.com \
   --repository team/tool --package tool --prereleases beta
-smartspk source list
-smartspk source show demo
-smartspk source check demo
-smartspk source forget demo
-smartspk source remove demo
+nasdepot source list
+nasdepot source show demo
+nasdepot source check demo
+nasdepot source forget demo
+nasdepot source remove demo
 ```
 
 | Option | Meaning |

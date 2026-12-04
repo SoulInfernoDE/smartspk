@@ -1,0 +1,33 @@
+[package]
+name = "nasdepot-db"
+description = "Storage layer of nasdepot: one interface, SQLite built in"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+authors.workspace = true
+license = "GPL-3.0-or-later"
+publish = false
+
+[features]
+default = ["postgres", "mysql"]
+postgres = ["dep:tokio", "dep:tokio-postgres"]
+# flate2 is not used, but mysql_common needs a backend for it to build.
+mysql = ["dep:mysql_common", "dep:bytes", "dep:flate2"]
+# Statements as the owner of a server, for the tests of the program.
+testing = []
+
+[dependencies]
+bytes = { version = "1.12.2", default-features = false, optional = true }
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"], optional = true }
+mysql_common = { version = "0.38.2", default-features = false, optional = true }
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
+sha2 = "0.11.2"
+tokio = { version = "1.54.1", default-features = false, features = ["net", "rt", "time"], optional = true }
+tokio-postgres = { version = "0.7.18", default-features = false, optional = true }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[lints]
+workspace = true
