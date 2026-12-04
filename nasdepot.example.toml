@@ -20,7 +20,9 @@ listen = "127.0.0.1:8080"
 # trust_socket_proxy = true
 
 # Address under which devices reach the server. Required unless `listen` is a
-# loopback address.
+# loopback address. Links in lists use it for requests through a proxy or for its
+# host; a device that asks directly, such as Package Center on this NAS, gets links
+# to the host it asked for. A proxy has to pass on Host or X-Forwarded-For.
 # public_url = "https://packages.example.com"
 
 # Listening on anything but loopback takes one of these two decisions:

@@ -365,6 +365,26 @@ tests = ["crates/nasdepot/tests/web.rs::metrics_are_on_an_address_of_their_own_a
 en = { failure = "Metrics can be read by strangers or name packages and clients", effect = "Information for attackers, breach of privacy", cause = "On the same address as the feed, labels with names", measure = "An address of their own, off by default, only this machine and named networks, no names in them" }
 de = { failure = "Metriken sind für Fremde lesbar oder nennen Pakete und Clients", effect = "Hinweise für Angreifer, Verletzung der Privatsphäre", cause = "Auf derselben Adresse wie der Feed, Namen in den Labels", measure = "Eigene Adresse, ab Werk aus, nur dieser Rechner und genannte Netze, keine Namen darin" }
 
+[[area.row]]
+id = "F22"
+since = "0.10.1"
+severity = 7
+before = { occurrence = 6, detection = 7 }
+after = { occurrence = 1, detection = 3 }
+tests = ["crates/nasdepot/tests/feeds.rs::beta_versions_go_to_beta_devices_without_saying_so", "crates/nasdepot/src/feed.rs::renders_what_package_center_reads"]
+en = { failure = "A beta version is announced but cannot be installed", effect = "Devices with beta updates are stuck on the old version, the package is missing under Community", cause = "DSM files entries of other sources with \"beta\": true where Package Center does not look; tests went through the interfaces and not the user interface", measure = "The list never says beta; only devices that ask for beta versions get them" }
+de = { failure = "Eine Betaversion wird angekündigt, lässt sich aber nicht installieren", effect = "Geräte mit Beta-Aktualisierungen bleiben auf der alten Version, unter Community fehlt das Paket", cause = "DSM legt Einträge fremder Quellen mit \"beta\": true dort ab, wo das Paket-Zentrum nicht nachsieht; Tests liefen über die Schnittstellen und nicht über die Oberfläche", measure = "Die Liste sagt nie beta; nur Geräte, die nach Betaversionen fragen, bekommen sie" }
+
+[[area.row]]
+id = "F23"
+since = "0.10.1"
+severity = 7
+before = { occurrence = 5, detection = 6 }
+after = { occurrence = 2, detection = 3 }
+tests = ["crates/nasdepot/tests/feeds.rs::links_lead_back_the_way_the_device_came", "crates/nasdepot/src/server.rs::links_lead_back_the_way_the_device_came", "crates/nasdepot/tests/web.rs::every_link_on_every_page_works"]
+en = { failure = "Links lead to an address the device cannot reach", effect = "Installing and updating fail (4501) on the NAS itself or at home", cause = "Every list links to public_url, whose name does not resolve where the device asked", measure = "public_url only for requests through a proxy or for its host, else the host that was asked for; documented that a proxy passes on Host or X-Forwarded-For" }
+de = { failure = "Links führen zu einer Adresse, die das Gerät nicht erreicht", effect = "Installieren und Aktualisieren scheitern (4501) auf der NAS selbst oder im Heimnetz", cause = "Jede Liste verweist auf public_url, deren Name dort, wo das Gerät fragte, nicht auflöst", measure = "public_url nur für Anfragen über einen Proxy oder nach ihrem Host, sonst der Host, nach dem gefragt wurde; dokumentiert, dass ein Proxy Host oder X-Forwarded-For weitergibt" }
+
 [[area]]
 en = "Database"
 de = "Datenbank"

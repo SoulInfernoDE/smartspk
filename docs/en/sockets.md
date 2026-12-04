@@ -18,7 +18,9 @@ trust_socket_proxy = true
 
 `trust_socket_proxy` makes Smart NAS Depot believe the client addresses the proxy
 passes on. Switch it on only if nobody but the proxy can connect. Without it all
-devices share one rate limit, and `allow_from` is refused. For nginx:
+devices share one rate limit, and `allow_from` is refused. A proxy in front of a TCP
+port has to pass on `Host` or `X-Forwarded-For`, so that links use `public_url`.
+For nginx:
 
 ```nginx
 location / {

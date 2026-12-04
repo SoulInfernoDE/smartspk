@@ -7,6 +7,17 @@ patch versions only bring corrections.
 
 ## Unreleased
 
+## 0.10.1
+
+- Fixed: devices with beta updates switched on saw an update to a beta version that
+  could not be installed, and the package was missing under Community. DSM 7.4 files
+  entries of other sources that say `"beta": true` where Package Center does not look.
+  The list no longer says so; which devices get beta versions is decided as before.
+- Fixed: with `public_url`, Package Center on the NAS itself or at home got links to the
+  name from `public_url`, and installing failed (4501) where it did not resolve. Links
+  now lead back the way the list was asked for. A proxy in front of a TCP port has to
+  pass on `Host` or `X-Forwarded-For`.
+
 ## 0.10.0
 
 - smartspk is now called Smart NAS Depot: the command `nasdepot`, the package

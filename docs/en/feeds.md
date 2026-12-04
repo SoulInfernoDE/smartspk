@@ -22,8 +22,9 @@ Whoever uploads proposes a channel (`POST /api/packages?channel=beta`), whoever
 releases decides. Moving takes the right to release as well:
 `POST /api/packages/SHA256/move?channel=stable`. Files in the folder are `stable`.
 
-This has nothing to do with `beta="yes"` in a package: DSM offers those only to devices
-on which beta updates are switched on, in whatever channel they are.
+This has nothing to do with `beta="yes"` in a package: Smart NAS Depot offers those only
+to devices on which beta updates are switched on, in whatever channel they are (setting
+`beta`).
 
 ## Withdrawing
 

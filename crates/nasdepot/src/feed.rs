@@ -100,9 +100,9 @@ pub fn render(
             set(key, json!(value));
         }
     }
-    if package.beta {
-        set("beta", json!(true));
-    }
+    // No "beta": DSM 7.4 files such entries of other sources under beta_packages,
+    // where Package Center never looks, so updates could not be installed. Which
+    // devices get beta versions is decided when the list is made.
     Value::Object(out)
 }
 
@@ -165,7 +165,7 @@ mod tests {
         assert_eq!(value["recent_download_count"], 2);
         assert_eq!(value["dname"], "Vorführung");
         assert_eq!(value["desc"], "Demonstration package");
-        assert_eq!(value["beta"], true);
+        assert!(value.get("beta").is_none());
         assert_eq!(value["qinst"], true);
         assert_eq!(value["qstart"], false);
         assert_eq!(value["deppkgs"], "a>1.0:b");

@@ -592,3 +592,68 @@ fn a_withdrawn_version_disappears_everywhere() {
     let last = log.last().unwrap()["detail"].as_str().unwrap();
     assert!(last.ends_with("reason broken"), "{last}");
 }
+
+/// Package Center has to reach the links the way it reached the list. On the NAS
+/// itself or at home the name of `public_url` may not resolve (4501).
+#[test]
+fn links_lead_back_the_way_the_device_came() {
+    let place = Place::new();
+    place.add("demo", "1.0-1", &[]);
+    let server = place.serve("public_url = \"https://packages.example.com/spk/\"");
+    let link = |host: &str, headers: &str| {
+        let text = format!(
+            "GET {} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n{headers}\r\n",
+            at("/")
+        );
+        let (head, body) = request(server.address, &text);
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        value["packages"][0]["link"].as_str().unwrap().to_owned()
+    };
+    let own = server.address.to_string();
+    let direct = link(&own, "");
+    assert!(direct.starts_with(&format!("http://{own}/dl/")), "{direct}");
+    assert_eq!(status(&server, &server.path_of(&Value::from(direct))), 200);
+    let public = "https://packages.example.com/spk/dl/";
+    for headers in [
+        "X-Forwarded-For: 192.0.2.1\r\n",
+        "X-Forwarded-Proto: https\r\n",
+        "X-Forwarded-Host: packages.example.com\r\n",
+        "X-Real-IP: 192.0.2.1\r\n",
+        "Forwarded: for=192.0.2.1\r\n",
+    ] {
+        assert!(link(&own, headers).starts_with(public), "{headers}");
+    }
+    for host in ["packages.example.com", "PACKAGES.example.com:8443"] {
+        assert!(link(host, "").starts_with(public), "{host}");
+    }
+    // Another name is the way this device came.
+    let other = link("nas.example.com:5080", "");
+    assert!(
+        other.starts_with("http://nas.example.com:5080/dl/"),
+        "{other}"
+    );
+    // Nothing a device sends ends up in a link unchecked.
+    assert!(link("a\"b", "").starts_with(public));
+}
+
+/// DSM 7.4 files entries of other sources that say `"beta": true` under
+/// `beta_packages`, where Package Center never looks: updates could not be installed.
+#[test]
+fn beta_versions_go_to_beta_devices_without_saying_so() {
+    let place = Place::new();
+    let file = spk(
+        &place.path("in"),
+        "x.spk",
+        "trial",
+        "1.0-1",
+        "beta=\"yes\"\n",
+    );
+    place.good(&["add", file.to_str().unwrap()]);
+    let server = place.serve("");
+    assert_eq!(server.packages(&at("/")), [] as [Value; 0]);
+    let beta = at("/").replace("channel=stable", "channel=beta");
+    let listed = server.packages(&beta);
+    assert_eq!(listed.len(), 1);
+    assert!(listed[0].get("beta").is_none(), "{listed:?}");
+}

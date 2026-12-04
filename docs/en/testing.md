@@ -2,7 +2,7 @@
 
 [Deutsch](../de/testing.md)
 
-State of version 0.10.0. Honest about the gaps, so that you can decide whether it
+State of version 0.10.1. Honest about the gaps, so that you can decide whether it
 is enough for you.
 
 ## Automatic tests
@@ -73,6 +73,14 @@ to every other.
   for another network, the main feed switched off. This uncovered two mistakes, both
   corrected in 0.5.1: links became invalid with a restart although DSM keeps lists, and
   wrong keys also locked out devices with a good one behind the same address.
+- **Beta versions and links with Package Center of Virtual DSM 7.4.1,** with 0.10.0 and
+  0.10.1, the server on another machine and `public_url` set to a name that does not
+  resolve. With 0.10.0 DSM filed the beta version under `beta_packages`, where the code
+  of Package Center does not look for updates of other sources, and the download
+  through the link to that name failed. With 0.10.1 the entry was under `packages`,
+  the link led to the address DSM had asked, and the update from 1.0-1 to the beta
+  version 1.1-2 went through. The earlier tests had installed beta versions through the
+  interfaces and not the user interface, which is why this was not noticed.
 - **The systemd units** on Debian 13, from the `.deb`: the service with a port,
   socket activation without any network, and MCP over its socket, with admitted
   and refused users. This uncovered a real mistake: with `PrivateUsers=yes` the

@@ -10,7 +10,7 @@ Priorität ist *hoch*, wenn S ≥ 9 und (A ≥ 3 oder E ≥ 5), oder wenn RPZ �
 
 **Alle Bewertungen sind Schätzungen.** Sie ordnen die Arbeit und beweisen nichts. Sie werden vor jeder Minor-Version und nach jedem Vorfall überprüft.
 
-Ohne Maßnahmen hoch / mittel / niedrig: 93 / 9 / 0. Mit Maßnahmen: 0 / 5 / 97.
+Ohne Maßnahmen hoch / mittel / niedrig: 95 / 9 / 0. Mit Maßnahmen: 0 / 5 / 99.
 
 ## Upload
 
@@ -61,6 +61,8 @@ Ohne Maßnahmen hoch / mittel / niedrig: 93 / 9 / 0. Mit Maßnahmen: 0 / 5 / 97.
 | F19 | Die Statistik enthält personenbezogene Daten → Verletzung der Privatsphäre | Adressen, Modelle oder Schlüssel mitgezählt | 8 | 5·6 | **240** hoch | Nur bekannte Plattformen, zwei Stellen der DSM-Version und die Art; ab Werk aus, Veröffentlichen ist eine eigene Entscheidung | `downloads_are_counted_without_personal_data`, `only_harmless_facts_are_counted`, `numbers_are_shown_only_if_that_was_decided` | 0.6.0 | 1·2 | **16** niedrig |
 | F20 | Zählen hält Laufwerke wach, füllt den Speicher oder zählt falsch → Verschleiß, Ausfall, nutzlose Zahlen | Schreiben je Download, erfundene Namen, abgebrochene Downloads gezählt | 5 | 6·5 | **150** hoch | In begrenztem Speicher gesammelt und selten geschrieben; nur vollständige Downloads; der Keeper nimmt nur mögliche Zahlen an | `counting_leaves_the_disk_alone`, `only_complete_downloads_count`, `the_memory_for_numbers_is_bounded`, `only_numbers_that_can_be_are_kept`, `numbers_are_written_once_and_never_for_nothing`, `the_keeper_does_not_believe_every_number` | 0.6.0 | 1·2 | **10** niedrig |
 | F21 | Metriken sind für Fremde lesbar oder nennen Pakete und Clients → Hinweise für Angreifer, Verletzung der Privatsphäre | Auf derselben Adresse wie der Feed, Namen in den Labels | 7 | 5·6 | **210** hoch | Eigene Adresse, ab Werk aus, nur dieser Rechner und genannte Netze, keine Namen darin | `metrics_are_on_an_address_of_their_own_and_name_nobody`, `metrics_are_only_for_the_named_networks`, `numbers_take_a_decision` | 0.6.0 | 1·2 | **14** niedrig |
+| F22 | Eine Betaversion wird angekündigt, lässt sich aber nicht installieren → Geräte mit Beta-Aktualisierungen bleiben auf der alten Version, unter Community fehlt das Paket | DSM legt Einträge fremder Quellen mit "beta": true dort ab, wo das Paket-Zentrum nicht nachsieht; Tests liefen über die Schnittstellen und nicht über die Oberfläche | 7 | 6·7 | **294** hoch | Die Liste sagt nie beta; nur Geräte, die nach Betaversionen fragen, bekommen sie | `beta_versions_go_to_beta_devices_without_saying_so`, `renders_what_package_center_reads` | 0.10.1 | 1·3 | **21** niedrig |
+| F23 | Links führen zu einer Adresse, die das Gerät nicht erreicht → Installieren und Aktualisieren scheitern (4501) auf der NAS selbst oder im Heimnetz | Jede Liste verweist auf public_url, deren Name dort, wo das Gerät fragte, nicht auflöst | 7 | 5·6 | **210** hoch | public_url nur für Anfragen über einen Proxy oder nach ihrem Host, sonst der Host, nach dem gefragt wurde; dokumentiert, dass ein Proxy Host oder X-Forwarded-For weitergibt | `links_lead_back_the_way_the_device_came`, `links_lead_back_the_way_the_device_came`, `every_link_on_every_page_works` | 0.10.1 | 2·3 | **42** niedrig |
 
 ## Datenbank
 

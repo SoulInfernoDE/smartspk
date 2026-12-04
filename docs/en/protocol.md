@@ -47,8 +47,12 @@ Measured on DSM 7.4.1 through the interfaces Package Center itself uses.
   it (error 4501). The value comes from DSM's own copy of the list; what a
   client passes when it starts the installation is ignored.
 - **`checksum` in `INFO`:** a wrong MD5 of `package.tgz` is refused (4522).
-- **Beta:** entries with `"beta": true` are shown while beta updates are enabled,
-  and can be installed. On the stable channel DSM asks with `stable`.
+- **Beta:** DSM files entries of other sources with `"beta": true` under
+  `beta_packages`, where Package Center does not look: an installed package shows an
+  update, the button only opens it, and the package is missing under Community. The
+  list therefore never says `beta`; beta versions are only in the lists of devices
+  that ask with `package_update_channel=beta`. On the stable channel DSM asks with
+  `stable`.
 - **Older versions:** DSM refuses to replace a package with an older one (4546).
 - **Equal names:** if several sources offer the same package, the highest
   version wins, whoever offers it, and also as an update for a package that was
@@ -69,7 +73,12 @@ Measured on DSM 7.4.1 through the interfaces Package Center itself uses.
 - **Lists are kept** in `/run/synopkg/pkglist` and used again, with the links in them,
   unless a new one is asked for: still after 12 minutes, not any more after 31. Links
   therefore have to work for some time, also after the server was restarted.
-- **A link that does not work** ends the installation with the error 4501.
+- **A link that does not work** ends the installation with the error 4501. Package
+  Center on the NAS itself asks, for example, `http://127.0.0.1:5080/`, and at home a
+  name from the internet often does not resolve. Links therefore lead back the way the
+  list was asked for: `public_url` for requests through a proxy (a Unix socket, or one
+  of `Forwarded`, `X-Forwarded-For`, `X-Forwarded-Host`, `X-Forwarded-Proto`,
+  `X-Real-IP`) and for requests for its host, else the host that was asked for.
 - **A withdrawn version** disappears from the list and stays installed. Nothing is
   offered in its place.
 

@@ -95,6 +95,21 @@ fn status(server: &Server, path: &str) -> u16 {
     head.split(' ').nth(1).unwrap().parse().unwrap()
 }
 
+/// What a proxy in front adds to a request.
+const PROXY: &str = "Accept: text/html\r\nX-Forwarded-For: 192.0.2.1\r\n";
+
+/// A page asked for through a proxy.
+fn proxied(server: &Server, path: &str) -> String {
+    let (head, body) = get(server.address, path, PROXY);
+    assert!(head.starts_with("HTTP/1.1 200"), "{path}: {head}");
+    String::from_utf8(body).unwrap()
+}
+
+fn proxied_status(server: &Server, path: &str) -> u16 {
+    let (head, _) = get(server.address, path, PROXY);
+    head.split(' ').nth(1).unwrap().parse().unwrap()
+}
+
 /// Values of an attribute.
 fn all(html: &str, attribute: &str) -> Vec<String> {
     let start = format!("{attribute}=\"");
@@ -219,20 +234,20 @@ fn every_link_on_every_page_works() {
             if !seen.insert(path.clone()) {
                 continue;
             }
-            let text = html(&server, &path);
+            let text = proxied(&server, &path);
             for link in all(&text, "href").into_iter().chain(all(&text, "src")) {
                 if link.starts_with("http") {
                     continue;
                 }
                 if link.starts_with('?') {
                     let to = format!("{}{link}", path.split('?').next().unwrap());
-                    assert_eq!(status(&server, &to), 200, "{to}");
+                    assert_eq!(proxied_status(&server, &to), 200, "{to}");
                     continue;
                 }
                 assert!(link.starts_with(&format!("{prefix}/")), "{path}: {link}");
                 let link = inner(&link);
                 if link.starts_with("/dl/") || link.starts_with("/icon/") {
-                    assert_eq!(status(&server, &link), 200, "{path}: {link}");
+                    assert_eq!(proxied_status(&server, &link), 200, "{path}: {link}");
                 } else {
                     open.push(link);
                 }

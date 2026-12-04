@@ -19,7 +19,8 @@ trust_socket_proxy = true
 Mit `trust_socket_proxy` glaubt Smart NAS Depot die Client-Adressen, die der Proxy
 weitergibt. Nur einschalten, wenn sich niemand außer dem Proxy verbinden kann.
 Ohne diese Einstellung teilen sich alle Geräte ein Anfragelimit, und
-`allow_from` wird abgelehnt. Für nginx:
+`allow_from` wird abgelehnt. Ein Proxy vor einem TCP-Port muss `Host` oder
+`X-Forwarded-For` weitergeben, damit Links `public_url` verwenden. Für nginx:
 
 ```nginx
 location / {

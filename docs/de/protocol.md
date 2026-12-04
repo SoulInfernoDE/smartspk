@@ -51,9 +51,12 @@ verwendet.
   Liste; was ein Client beim Start der Installation übergibt, wird ignoriert.
 - **`checksum` in `INFO`:** Eine falsche MD5-Summe von `package.tgz` wird
   abgelehnt (4522).
-- **Beta:** Einträge mit `"beta": true` werden angezeigt, solange
-  Beta-Aktualisierungen eingeschaltet sind, und lassen sich installieren. Im
-  stabilen Kanal fragt DSM mit `stable`.
+- **Beta:** DSM legt Einträge fremder Quellen mit `"beta": true` unter
+  `beta_packages` ab, wo das Paket-Zentrum nicht nachsieht: Ein installiertes Paket
+  zeigt ein Update an, der Knopf öffnet es nur, und unter Community fehlt das Paket.
+  Die Liste sagt deshalb nie `beta`; Betaversionen stehen nur in den Listen von
+  Geräten, die mit `package_update_channel=beta` fragen. Im stabilen Kanal fragt DSM
+  mit `stable`.
 - **Ältere Versionen:** DSM ersetzt ein Paket nicht durch ein älteres (4546).
 - **Gleiche Namen:** Bieten mehrere Quellen dasselbe Paket an, gewinnt die
   höchste Version, egal von wem, und auch als Aktualisierung für ein Paket aus
@@ -76,6 +79,12 @@ verwendet.
   mehr. Links müssen also eine Zeit lang funktionieren, auch nach einem Neustart des
   Servers.
 - **Ein Link, der nicht funktioniert,** beendet die Installation mit dem Fehler 4501.
+  Das Paket-Zentrum auf der NAS selbst fragt zum Beispiel `http://127.0.0.1:5080/`, und
+  im Heimnetz löst ein Name aus dem Internet oft nicht auf. Links führen deshalb auf dem
+  Weg zurück, auf dem die Liste verlangt wurde: `public_url` bei Anfragen über einen
+  Proxy (ein Unix-Socket oder einer von `Forwarded`, `X-Forwarded-For`,
+  `X-Forwarded-Host`, `X-Forwarded-Proto`, `X-Real-IP`) und bei Anfragen nach ihrem
+  Host, sonst der Host, nach dem gefragt wurde.
 - **Eine zurückgezogene Version** verschwindet aus der Liste und bleibt installiert. An
   ihrer Stelle wird nichts angeboten.
 

@@ -23,8 +23,9 @@ Wer hochlädt, schlägt einen Kanal vor (`POST /api/packages?channel=beta`), wer
 entscheidet. Auch das Verschieben braucht das Recht zum Freigeben:
 `POST /api/packages/SHA256/move?channel=stable`. Dateien im Ordner sind `stable`.
 
-Mit `beta="yes"` in einem Paket hat das nichts zu tun: Solche Pakete bietet DSM nur
-Geräten an, auf denen Beta-Aktualisierungen eingeschaltet sind, in jedem Kanal.
+Mit `beta="yes"` in einem Paket hat das nichts zu tun: Solche Pakete bietet Smart NAS
+Depot nur Geräten an, auf denen Beta-Aktualisierungen eingeschaltet sind, in jedem Kanal
+(Einstellung `beta`).
 
 ## Zurückziehen
 

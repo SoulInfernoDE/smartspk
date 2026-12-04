@@ -60,7 +60,7 @@ curl --fail-with-body --header @token-header.txt \
 `token-header.txt` enthält `Authorization: Bearer nasdepot_…`. In GitHub Actions:
 
 ```yaml
-- uses: SoulInfernoDE/synology-nas-depot/actions/upload@v0.10.0
+- uses: SoulInfernoDE/synology-nas-depot/actions/upload@v0.10.1
   with:
     url: https://packages.example.com
     token: ${{ secrets.NASDEPOT_TOKEN }}

@@ -389,23 +389,57 @@ impl App {
         }
     }
 
-    /// Address for links: the configured one, else the host the client used.
-    /// Without a configured address the server only listens on loopback.
-    fn base(&self, headers: &HeaderMap) -> String {
-        if let Some(base) = self.config.base_url() {
+    /// Address for links. See [`link_base`].
+    fn base(&self, asked: &Asked) -> String {
+        link_base(self.config.base_url(), asked.peer, &asked.headers)
+    }
+}
+
+/// Address for links. A device has to reach them the way it reached the list:
+/// whoever came through a proxy or asked for the configured host gets the
+/// configured address; whoever asked directly, for example Package Center on
+/// the same NAS, gets the host it asked for. Without a configured address the
+/// server only listens on loopback.
+fn link_base(configured: Option<&str>, peer: Option<Peer>, headers: &HeaderMap) -> String {
+    let host = headers
+        .get(header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .filter(|h| {
+            h.len() <= 255
+                && !h.is_empty()
+                && h.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c))
+        });
+    if let Some(base) = configured {
+        let proxied =
+            peer == Some(Peer::Unix) || PROXY_HEADERS.iter().any(|h| headers.contains_key(*h));
+        let authority = base.split_once("://").map_or(base, |(_, rest)| rest);
+        let named = host.is_some_and(|host| {
+            host_name(host)
+                .eq_ignore_ascii_case(host_name(authority.split('/').next().unwrap_or_default()))
+        });
+        if proxied || named || host.is_none() {
             return base.to_owned();
         }
-        let host = headers
-            .get(header::HOST)
-            .and_then(|h| h.to_str().ok())
-            .filter(|h| {
-                h.len() <= 255
-                    && !h.is_empty()
-                    && h.chars()
-                        .all(|c| c.is_ascii_alphanumeric() || ".-:[]".contains(c))
-            });
-        format!("http://{}", host.unwrap_or("localhost"))
     }
+    format!("http://{}", host.unwrap_or("localhost"))
+}
+
+/// What a proxy adds to a request. Package Center adds none of them.
+const PROXY_HEADERS: [&str; 5] = [
+    "forwarded",
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-forwarded-proto",
+    "x-real-ip",
+];
+
+/// The host of `host:port`, `[v6]:port` or a host alone.
+fn host_name(authority: &str) -> &str {
+    if let Some(rest) = authority.strip_prefix('[') {
+        return rest.split(']').next().unwrap_or_default();
+    }
+    authority.split(':').next().unwrap_or_default()
 }
 
 /// Waits for some time, or forever.
@@ -718,6 +752,8 @@ async fn health(State(app): State<Arc<App>>) -> Response {
 #[derive(Debug)]
 struct Asked {
     method: Method,
+    /// Who sent it, where the connection said so.
+    peer: Option<Peer>,
     headers: HeaderMap,
     uri: Uri,
     body: Bytes,
@@ -728,6 +764,7 @@ impl<S: Send + Sync> axum::extract::FromRequest<S> for Asked {
 
     async fn from_request(request: Request, state: &S) -> Result<Self, Response> {
         let (parts, body) = request.into_parts();
+        let peer = parts.extensions.get::<Peer>().copied();
         let (method, headers, uri) = (
             parts.method.clone(),
             parts.headers.clone(),
@@ -738,6 +775,7 @@ impl<S: Send + Sync> axum::extract::FromRequest<S> for Asked {
             .map_err(IntoResponse::into_response)?;
         Ok(Self {
             method,
+            peer,
             headers,
             uri,
             body,
@@ -764,7 +802,7 @@ fn public_feed(app: &App, asked: &Asked, channel: Channel) -> Response {
     if !app.config.main_feed {
         return not_found();
     }
-    let base = app.base(&asked.headers);
+    let base = app.base(asked);
     let address = address_of(&base, None, channel);
     list(app, asked, &View::public(channel), None, &address)
 }
@@ -837,7 +875,7 @@ async fn package_page(
     let Some(channel) = Channel::from_name(name).filter(|_| app.config.main_feed) else {
         return not_found();
     };
-    let address = address_of(&app.base(&asked.headers), None, channel);
+    let address = address_of(&app.base(&asked), None, channel);
     let package = path.get("package").map(String::as_str);
     page(
         &app,
@@ -917,7 +955,7 @@ fn opened(
         feed: Some(key.feed.clone()),
         channel,
     };
-    let address = address_of(&app.base(&asked.headers), Some(text), channel);
+    let address = address_of(&app.base(asked), Some(text), channel);
     Ok((key, view, address))
 }
 
@@ -951,6 +989,7 @@ fn list(app: &App, asked: &Asked, view: &View, key: Option<&Key>, address: &str)
         headers,
         uri,
         body,
+        ..
     } = asked;
     let mut query = Query::<DeviceQuery>::try_from_uri(uri).map_or_default(|q| q.0);
     if *method == Method::POST
@@ -971,7 +1010,7 @@ fn list(app: &App, asked: &Asked, view: &View, key: Option<&Key>, address: &str)
         }
     };
     let published = app.published();
-    let base = app.base(headers);
+    let base = app.base(asked);
     let end = view::link_end(storage::now());
     let audience = Audience {
         view: view.clone(),
@@ -1190,6 +1229,61 @@ mod tests {
         assert_eq!(ip("198.51.100.1", &[]), "198.51.100.1");
         assert_eq!(ip("::ffff:198.51.100.1", &["203.0.113.9"]), "203.0.113.9");
         assert_eq!(ip("::1", &["::ffff:203.0.113.9"]), "203.0.113.9");
+    }
+
+    #[test]
+    fn links_lead_back_the_way_the_device_came() {
+        fn host(value: &str) -> Vec<(&'static str, &str)> {
+            vec![("host", value)]
+        }
+        let base =
+            |configured: Option<&str>, peer: Option<Peer>, pairs: &[(&'static str, &str)]| {
+                let mut map = HeaderMap::new();
+                for (name, value) in pairs {
+                    map.append(*name, HeaderValue::from_str(value).unwrap());
+                }
+                link_base(configured, peer, &map)
+            };
+        let tcp = Some(Peer::Tcp(IpAddr::V4(Ipv4Addr::LOCALHOST)));
+        let url = "https://packages.example.com/spk";
+        let public = Some(url);
+        assert_eq!(
+            base(None, tcp, &host("127.0.0.1:5080")),
+            "http://127.0.0.1:5080"
+        );
+        assert_eq!(base(None, tcp, &[]), "http://localhost");
+        assert_eq!(base(None, tcp, &host("a b")), "http://localhost");
+        assert_eq!(
+            base(public, tcp, &host("127.0.0.1:5080")),
+            "http://127.0.0.1:5080"
+        );
+        assert_eq!(
+            base(public, None, &host("nas.example.com")),
+            "http://nas.example.com"
+        );
+        for value in ["packages.example.com", "Packages.Example.COM:8443"] {
+            assert_eq!(base(public, tcp, &host(value)), url, "{value}");
+        }
+        assert_eq!(base(public, tcp, &[]), url);
+        assert_eq!(base(public, tcp, &host(&"a".repeat(256))), url);
+        assert_eq!(
+            base(public, Some(Peer::Unix), &host("nas.example.com")),
+            url
+        );
+        for name in PROXY_HEADERS {
+            let pairs = [("host", "127.0.0.1:5080"), (name, "for=192.0.2.1")];
+            assert_eq!(base(public, tcp, &pairs), url, "{name}");
+        }
+        let v6 = "https://[2001:db8::1]:8443";
+        let six = Some(v6);
+        assert_eq!(base(six, tcp, &host("[2001:DB8::1]")), v6);
+        assert_eq!(
+            base(six, tcp, &host("[2001:db8::2]:8443")),
+            "http://[2001:db8::2]:8443"
+        );
+        assert_eq!(host_name("[2001:db8::1]:80"), "2001:db8::1");
+        assert_eq!(host_name("example.com:80"), "example.com");
+        assert_eq!(host_name("example.com"), "example.com");
     }
 
     #[test]

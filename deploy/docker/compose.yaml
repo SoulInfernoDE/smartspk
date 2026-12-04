@@ -1,7 +1,7 @@
 # nasdepot behind a reverse proxy that terminates HTTPS.
 services:
   nasdepot:
-    image: ghcr.io/soulinfernode/nasdepot:0.10.0
+    image: ghcr.io/soulinfernode/nasdepot:0.10.1
     restart: unless-stopped
     # Only a proxy on this machine can connect. Remove "127.0.0.1:" if the proxy
     # runs on another one.

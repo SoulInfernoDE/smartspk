@@ -2,7 +2,7 @@
 
 [English](../en/testing.md)
 
-Stand von Version 0.10.0. Die Lücken stehen offen da, damit jeder entscheiden
+Stand von Version 0.10.1. Die Lücken stehen offen da, damit jeder entscheiden
 kann, ob es für den eigenen Zweck reicht.
 
 ## Automatische Tests
@@ -78,6 +78,14 @@ Art von Server zu jeder anderen.
   Fehler auf, beide in 0.5.1 behoben: Links wurden mit einem Neustart ungültig, obwohl DSM
   Listen aufbewahrt, und falsche Schlüssel sperrten auch Geräte mit gutem Schlüssel hinter
   derselben Adresse aus.
+- **Betaversionen und Links mit dem Paket-Zentrum von Virtual DSM 7.4.1,** mit 0.10.0
+  und 0.10.1, der Server auf einem anderen Rechner und `public_url` auf einen Namen, der
+  nicht auflöst. Mit 0.10.0 legte DSM die Betaversion unter `beta_packages` ab, wo der
+  Code des Paket-Zentrums nicht nach Updates fremder Quellen sucht, und der Download über
+  den Link auf diesen Namen scheiterte. Mit 0.10.1 stand der Eintrag unter `packages`,
+  der Link führte zu der Adresse, die DSM gefragt hatte, und das Update von 1.0-1 auf die
+  Betaversion 1.1-2 ging durch. Die früheren Tests hatten Betaversionen über die
+  Schnittstellen installiert und nicht über die Oberfläche; deshalb fiel es nicht auf.
 - **Die systemd-Units** unter Debian 13, aus dem `.deb`: der Dienst mit Port,
   Socket-Aktivierung ganz ohne Netz und MCP über seinen Socket, mit zugelassenen
   und abgewiesenen Benutzern. Dabei fiel ein echter Fehler auf: Mit
